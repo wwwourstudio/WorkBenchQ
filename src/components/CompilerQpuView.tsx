@@ -1,5 +1,5 @@
 import React, { lazy, Suspense, useEffect, useMemo, useState } from 'react';
-import { Activity, Check, Copy, Cpu, Globe, Network, Play, Plug, Send } from 'lucide-react';
+import { Activity, Check, Copy, Cpu, Download, Globe, Network, Play, Plug, Send } from 'lucide-react';
 import {
   AbBenchmarkComparison,
   CircuitGateKind,
@@ -27,6 +27,11 @@ import {
   synthesizeDragPulseEnvelope,
   transpileCircuitDialect,
 } from '../engine/transpiler';
+import {
+  compileOpenQasmToQirArtifacts,
+  QirCompileArtifact,
+  triggerQirArtifactDownload,
+} from '../engine/qirCompiler';
 import {
   computeZeroFluxBalance,
   evaluateDispatchRisk,
@@ -69,6 +74,7 @@ interface CompilerQpuViewProps {
   onOpenMeshSync: () => void;
   onDispatchDistributedRun: () => Promise<void>;
   onRecordJournalEvent: (kind: 'qpu_submit' | 'gate_envelope', summary: string, digest: string) => string;
+  onExportQir?: (format?: 'both' | 'bc' | 'll') => Promise<QirCompileArtifact | null>;
   onNavigateNeural?: () => void;
 }
 
@@ -101,6 +107,7 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
   onOpenMeshSync,
   onDispatchDistributedRun,
   onRecordJournalEvent,
+  onExportQir,
   onNavigateNeural,
 }) => {
   const [physicalErrP, setPhysicalErrP] = useState(0.0055);
@@ -113,6 +120,8 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
   const [dialect, setDialect] = useState<DialectKind>('openqasm3');
   const [telemetryTab, setTelemetryTab] = useState<'shots' | 'density' | 'pulse'>('shots');
   const [copiedDialect, setCopiedDialect] = useState(false);
+  const [exportingQir, setExportingQir] = useState(false);
+  const [exportedQirLabel, setExportedQirLabel] = useState<string | null>(null);
 
   // Live REST QPU Job Queue
   const [qpuJobs, setQpuJobs] = useState<QpuJobRecord[]>([]);
@@ -123,6 +132,10 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
   const transpiled = useMemo(
     () => transpileCircuitDialect(qasmSource, dialect, modality),
     [qasmSource, dialect, modality],
+  );
+  const qirArtifact = useMemo(
+    () => compileOpenQasmToQirArtifacts(qasmSource, selectedPresetId),
+    [qasmSource, selectedPresetId],
   );
   const densitySummary = useMemo(() => computeTwoQubitDensitySummary(qasmSource), [qasmSource]);
   const pulseSamples = useMemo(
@@ -333,6 +346,27 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
     }
   };
 
+  const handleExportQir = async (format: 'both' | 'bc' | 'll' = 'both') => {
+    if (exportingQir) return;
+    setExportingQir(true);
+    try {
+      let artifact: QirCompileArtifact | null = null;
+      if (onExportQir) {
+        artifact = await onExportQir(format);
+      } else {
+        artifact = qirArtifact;
+        triggerQirArtifactDownload(artifact, format);
+      }
+      if (artifact) {
+        const suffix = format === 'both' ? '.bc + .ll' : `.${format}`;
+        setExportedQirLabel(`${suffix} (${artifact.byteLength}B)`);
+        window.setTimeout(() => setExportedQirLabel(null), 2200);
+      }
+    } finally {
+      setExportingQir(false);
+    }
+  };
+
   const composerCols = Math.min(12, Math.max(8, gridData.maxCols + 1));
 
   return (
@@ -516,14 +550,26 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
                 OpenQASM 3.0 ↔ Quil ↔ LLVM QIR ↔ Native Basis + Quantum Hoare invariants.
               </p>
             </div>
-            <button
-              type="button"
-              onClick={onRunSolver}
-              className="flex items-center gap-1.5 rounded-lg bg-[#FF5516] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#FF6A33]"
-            >
-              <Play className="h-3.5 w-3.5" />
-              <span>Execute &amp; Pin</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => void handleExportQir('both')}
+                disabled={exportingQir}
+                title={`Compile active OpenQASM 3.0 to QIR Bitcode (${qirArtifact.byteLength} B .bc) & LLVM IR (.ll)`}
+                className="flex items-center gap-1.5 rounded-lg border border-cyan-500/45 bg-cyan-500/12 px-3 py-1.5 text-xs font-medium text-cyan-200 transition-colors hover:bg-cyan-500/20 disabled:opacity-50 whitespace-nowrap"
+              >
+                <Download className="h-3.5 w-3.5" />
+                <span>{exportedQirLabel ? `Exported ${exportedQirLabel}` : 'Export QIR (.bc + .ll)'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={onRunSolver}
+                className="flex items-center gap-1.5 rounded-lg bg-[#FF5516] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#FF6A33] whitespace-nowrap"
+              >
+                <Play className="h-3.5 w-3.5" />
+                <span>Execute &amp; Pin</span>
+              </button>
+            </div>
           </div>
 
           <div className="mt-3 inline-flex flex-wrap gap-0.5 rounded-lg bg-white/[0.04] p-0.5">
@@ -567,18 +613,41 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
                 </button>
               ))}
             </div>
-            <button
-              type="button"
-              onClick={() => {
-                navigator.clipboard?.writeText(transpiled.code).catch(() => {});
-                setCopiedDialect(true);
-                setTimeout(() => setCopiedDialect(false), 1200);
-              }}
-              className="flex items-center gap-1 rounded border border-white/[0.1] bg-[#111114] px-2 py-1 font-mono text-[10.5px] text-[#D4D4DC] hover:text-white"
-            >
-              {copiedDialect ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
-              <span>{copiedDialect ? 'Copied' : 'Copy'}</span>
-            </button>
+            <div className="flex items-center gap-1.5 font-mono text-[10.5px]">
+              <button
+                type="button"
+                onClick={() => void handleExportQir('bc')}
+                disabled={exportingQir}
+                title={`Download LLVM QIR Bitcode (${qirArtifact.byteLength} bytes)`}
+                className="flex items-center gap-1 rounded border border-cyan-500/35 bg-[#111114] px-2 py-1 text-cyan-300 hover:bg-cyan-500/15 disabled:opacity-50"
+              >
+                <Download className="h-3 w-3" />
+                <span>.bc</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleExportQir('ll')}
+                disabled={exportingQir}
+                title="Download LLVM QIR IR (.ll)"
+                className="flex items-center gap-1 rounded border border-cyan-500/35 bg-[#111114] px-2 py-1 text-cyan-300 hover:bg-cyan-500/15 disabled:opacity-50"
+              >
+                <Download className="h-3 w-3" />
+                <span>.ll</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const textToCopy = dialect === 'qir' ? qirArtifact.llvmIrText : transpiled.code;
+                  navigator.clipboard?.writeText(textToCopy).catch(() => {});
+                  setCopiedDialect(true);
+                  setTimeout(() => setCopiedDialect(false), 1200);
+                }}
+                className="flex items-center gap-1 rounded border border-white/[0.1] bg-[#111114] px-2 py-1 text-[#D4D4DC] hover:text-white"
+              >
+                {copiedDialect ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
+                <span>{copiedDialect ? 'Copied' : 'Copy'}</span>
+              </button>
+            </div>
           </div>
 
           {dialect === 'openqasm3' ? (
@@ -592,7 +661,7 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
             />
           ) : (
             <pre className="mt-2.5 max-h-[155px] overflow-auto rounded border border-white/[0.08] bg-[#111319] p-3 font-mono text-[11px] leading-relaxed text-[#D4D4DC]">
-              {transpiled.code}
+              {dialect === 'qir' ? qirArtifact.llvmIrText : transpiled.code}
             </pre>
           )}
 

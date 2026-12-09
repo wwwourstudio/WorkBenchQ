@@ -95,6 +95,11 @@ import {
   updateMeshQpuNodeTelemetry,
   upsertMeshQpuNode,
 } from '../services/firestoreService';
+import {
+  compileOpenQasmToQirArtifacts,
+  QirCompileArtifact,
+  triggerQirArtifactDownload,
+} from '../engine/qirCompiler';
 
 export interface SimulationState {
   activeTab: NavTab;
@@ -1852,6 +1857,28 @@ class SimulationStore {
     a.click();
     URL.revokeObjectURL(url);
     this.onToast?.('Exported complete WorkBench formal audit bundle');
+  };
+
+  exportQirArtifacts = async (
+    format: 'both' | 'bc' | 'll' = 'both',
+  ): Promise<QirCompileArtifact | null> => {
+    if (!(await this.billTokens('codegen_export'))) return null;
+    const s = this.state;
+    const artifact = compileOpenQasmToQirArtifacts(s.qasmSource, s.selectedPresetId);
+    triggerQirArtifactDownload(artifact, format);
+    this.recordJournalEvent(
+      'gate_envelope',
+      `QIR ${format === 'both' ? '.bc + .ll' : `.${format}`} compiled (${artifact.numQubits}Q, ${artifact.gateCount} gates, ${artifact.byteLength}B)`,
+      artifact.moduleDigestHex,
+    );
+    const label =
+      format === 'bc'
+        ? `${artifact.baseFilename}.bc (${artifact.byteLength} B)`
+        : format === 'll'
+          ? `${artifact.baseFilename}.ll`
+          : `${artifact.baseFilename}.bc (${artifact.byteLength} B) & .ll`;
+    this.onToast?.(`Compiled OpenQASM → ${label}`);
+    return artifact;
   };
 }
 

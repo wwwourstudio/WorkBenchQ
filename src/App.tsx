@@ -1178,6 +1178,7 @@ export default function App() {
           void simulationStore.runStressTest();
         },
       },
+      { id: 'export-qir', label: 'Export OpenQASM → QIR Bitcode & LLVM IR', detail: 'Compile active circuit to .bc & .ll', run: () => void simulationStore.exportQirArtifacts('both') },
       { id: 'export-bundle', label: 'Export Complete Audit Bundle', detail: 'JSON + Lean/Rust/WGSL', run: () => void simulationStore.exportFullBundle(userProfile) },
       { id: 'open-pricing', label: 'View Membership Plans & PAYG Tokens', detail: 'Starter $29 (7d free) · Pro $200 · Quantum Lab $1,000', run: () => setPricingOpen(true) },
     ],

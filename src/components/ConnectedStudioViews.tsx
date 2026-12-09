@@ -327,6 +327,7 @@ export const ConnectedCompilerTab: React.FC<{
         onOpenMeshSync={onOpenMeshSync}
         onDispatchDistributedRun={onDispatchDistributedRun}
         onRecordJournalEvent={simulationStore.recordJournalEvent}
+        onExportQir={simulationStore.exportQirArtifacts}
         onNavigateNeural={onNavigateNeural}
       />
     </Suspense>
