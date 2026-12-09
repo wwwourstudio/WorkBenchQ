@@ -8,6 +8,7 @@
 5. **Verified Auth Gate**: All reads/writes require `request.auth != null && request.auth.token.email_verified == true`.
 6. **Array & String Bounds**: `weightsQ15` is bounded to `size() == 4`; all strings enforce explicit `.size()` maxima.
 7. **Mesh Membership Gate**: Shared `/meshes/{meshId}/qpus/{qpuId}` telemetry is only readable by verified members present in `/meshes/{meshId}/members/{request.auth.uid}` (subcollection, never unbounded array) and `members` join requires matching the parent mesh's `joinCode`.
+8. **Membership-Gated PAYG Tokens & Monotonic Token Metering**: Users start on Starter ($29/mo) in `trialing` status with 7 free days (`25,000` included tokens). Purchasing Pay-As-You-Go tokens (`paygTokenBalance`) is strictly blocked (`PERMISSION_DENIED`) if `subscriptionStatus == 'canceled'` or if a trial has expired (`trialEndsAtMs <= request.time.toMillis()`), and token usage decrements cannot mint free tokens.
 
 ## 2. The Dirty Dozen Adversarial Payloads (Must Return PERMISSION_DENIED)
 1. **Unauthenticated User Profile Read**: `GET /users/userA` with `auth == null` -> DENIED.
@@ -20,6 +21,6 @@
 8. **Cross-Owner Message Injection**: `CREATE /threads/userAThread/messages/m2` by `userB` -> DENIED.
 9. **OwnerId Hijack Update**: `UPDATE /threads/t1` changing `ownerId` from `userA` to `userB` -> DENIED.
 10. **Forged Backdated Timestamp**: `CREATE /workspaces/w1` with `createdAt` != `request.time` -> DENIED.
-11. **Wrong JoinCode Mesh Infiltration**: `CREATE /meshes/m1/members/userB` with mismatched `joinCode` -> DENIED.
-12. **Poisoned Document ID**: `CREATE /meshes/m1/qpus/invalid$$$id` -> DENIED (`isValidId` regex mismatch).
+11. **Non-Member PAYG Token Top-Up**: `UPDATE /users/userA` adding `paygTokenBalance` while `subscriptionStatus == 'canceled'` or expired trial -> DENIED.
+12. **Free Token Minting Abuse**: `UPDATE /users/userA` increasing `tokenBalance` alongside usage deduction or exceeding tier allowance -> DENIED.
 

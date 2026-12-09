@@ -28,8 +28,14 @@ import {
   UserProfileDoc,
   WgpuAdapterDiagnostics,
 } from '../types/workbench';
-import { TIER_DEFINITIONS } from '../config/tiers';
-import { getTodayUtcDate } from '../services/firestoreService';
+import {
+  formatTokenCount,
+  getTotalAvailableTokens,
+  getTrialDaysRemaining,
+  hasActiveMembership,
+  TIER_DEFINITIONS,
+  TOKEN_FEE_SCHEDULE,
+} from '../config/tiers';
 import { MarkdownRenderer } from './MarkdownRenderer';
 
 export interface ParsedWorkBenchAction {
@@ -55,8 +61,8 @@ interface ChatFirstViewProps {
   activeThreadId: string | null;
   messages: LocalChatMessage[];
   workspaces: QuantumWorkspaceDoc[];
-  guestPromptsUsed: number;
-  guestPromptLimit: number;
+  guestTokensUsed: number;
+  guestTokenLimit: number;
   telemetryContext?: string;
   onSelectThread: (threadId: string) => Promise<void>;
   onNewThread: () => void;
@@ -279,8 +285,8 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
   activeThreadId,
   messages,
   workspaces,
-  guestPromptsUsed,
-  guestPromptLimit,
+  guestTokensUsed,
+  guestTokenLimit,
   onSelectThread,
   onNewThread,
   onDeleteThread,
@@ -358,13 +364,15 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
 
   const activeTier: SubscriptionTier = userProfile?.tier ?? 'free';
   const tierDef = TIER_DEFINITIONS[activeTier];
-  const todayUtc = getTodayUtcDate();
-  const dailyUsed = userProfile
-    ? userProfile.usageDate === todayUtc
-      ? userProfile.dailyPromptCount
-      : 0
-    : guestPromptsUsed;
-  const dailyMax = userProfile ? tierDef.dailyPromptLimit : guestPromptLimit;
+  const memberActive = hasActiveMembership(userProfile);
+  const trialDaysLeft = getTrialDaysRemaining(userProfile);
+  const availableTokens = userProfile
+    ? getTotalAvailableTokens(userProfile)
+    : Math.max(0, guestTokenLimit - guestTokensUsed);
+  const includedPool = userProfile ? tierDef.includedMonthlyTokens : guestTokenLimit;
+  const activeChatAction =
+    thinkingMode === 'low' ? 'chat_low' : thinkingMode === 'high' ? 'chat_high' : 'chat_medium';
+  const activeTurnFee = TOKEN_FEE_SCHEDULE[activeChatAction].tokens;
 
   const hasConnectedQpu = fleetNodes.length > 0;
 
@@ -507,25 +515,32 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
 
           <div className="border-t border-white/[0.06] px-4 py-3.5">
             <div className="flex items-center justify-between text-xs">
-              <span className="font-medium text-[#D4D4DC]">{tierDef.name} Plan</span>
-              <span className="font-mono text-[11px] text-[#FF5516] tabular-nums">
-                {dailyUsed}/{dailyMax >= 10000 ? '∞' : dailyMax}
+              <span className="font-medium text-[#D4D4DC]">
+                {tierDef.name}
+                {trialDaysLeft > 0 ? ` (${trialDaysLeft}d trial)` : !memberActive ? ' (Inactive)' : ''}
+              </span>
+              <span className="font-mono text-[11px] text-cyan-300 tabular-nums">
+                {formatTokenCount(availableTokens)} tok
               </span>
             </div>
             <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-white/[0.07]">
               <div
                 className="h-full bg-[#FF5516] transition-all duration-300"
                 style={{
-                  width: `${Math.min(100, (dailyUsed / Math.max(1, dailyMax)) * 100)}%`,
+                  width: `${Math.min(100, (availableTokens / Math.max(1, includedPool)) * 100)}%`,
                 }}
               />
+            </div>
+            <div className="mt-1.5 flex items-center justify-between font-mono text-[10px] text-[#7D8291] tabular-nums">
+              <span>{formatTokenCount(userProfile?.paygTokenBalance ?? 0)} PAYG</span>
+              <span>{formatTokenCount(userProfile?.tokensUsed ?? 0)} used</span>
             </div>
             <button
               type="button"
               onClick={onOpenPricing}
               className="mt-3 w-full rounded-lg border border-white/[0.09] bg-[#0E0E13] py-1.5 text-[11.5px] font-medium text-white transition-colors hover:border-[#FF5516]/60 hover:bg-[#14141A]"
             >
-              {activeTier === 'lab' ? 'Manage Plan' : 'Upgrade Plan'}
+              {memberActive ? 'Add PAYG Tokens / Plan' : 'Activate Membership'}
             </button>
           </div>
         </aside>
@@ -609,16 +624,16 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
                     >
                       {(
                         [
-                          { id: 'low', label: 'Fast' },
-                          { id: 'medium', label: 'Balanced' },
-                          { id: 'high', label: 'Deep' },
+                          { id: 'low', label: 'Fast · 150t' },
+                          { id: 'medium', label: 'Balanced · 350t' },
+                          { id: 'high', label: 'Deep · 800t' },
                         ] as const
                       ).map((m) => (
                         <button
                           key={m.id}
                           type="button"
                           onClick={() => setThinkingMode(m.id)}
-                          className={`rounded px-2 py-0.5 transition-colors ${
+                          className={`rounded px-2 py-0.5 whitespace-nowrap transition-colors ${
                             thinkingMode === m.id
                               ? 'bg-[#FF5516] text-white'
                               : 'text-[#8E8E98] hover:text-white'
@@ -717,31 +732,29 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
                 <div className="mb-2 flex items-center justify-between px-1">
                   <div className="flex items-center gap-1.5 font-mono text-[10.5px] text-[#9499A8]">
                     <span>Depth:</span>
-                    {(
-                      [
-                        { id: 'low', label: 'Fast' },
-                        { id: 'medium', label: 'Balanced' },
-                        { id: 'high', label: 'Deep' },
-                      ] as const
-                    ).map((m) => (
-                      <button
-                        key={m.id}
-                        type="button"
-                        onClick={() => setThinkingMode(m.id)}
-                        className={`rounded border px-2 py-0.5 transition-colors ${
-                          thinkingMode === m.id
-                            ? 'border-[#FF5516]/70 bg-[#FF5516]/15 text-white'
-                            : 'border-white/[0.08] bg-[#191B22] text-[#9499A8] hover:text-white'
-                        }`}
-                      >
-                        {m.label}
-                      </button>
-                    ))}
+                      {[
+                        { id: 'low', label: 'Fast · 150t' },
+                        { id: 'medium', label: 'Balanced · 350t' },
+                        { id: 'high', label: 'Deep · 800t' },
+                      ].map((m) => (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => setThinkingMode(m.id as 'low' | 'medium' | 'high')}
+                          className={`rounded border px-2 py-0.5 whitespace-nowrap transition-colors ${
+                            thinkingMode === m.id
+                              ? 'border-[#FF5516]/70 bg-[#FF5516]/15 text-white'
+                              : 'border-white/[0.08] bg-[#191B22] text-[#9499A8] hover:text-white'
+                          }`}
+                        >
+                          {m.label}
+                        </button>
+                      ))}
+                    </div>
+                    <span className="font-mono text-[10.5px] text-[#8C919F] tabular-nums">
+                      {formatTokenCount(availableTokens)} tok · {includeTelemetry ? 'Context ON' : 'Context OFF'}
+                    </span>
                   </div>
-                  <span className="font-mono text-[10.5px] text-[#8C919F]">
-                    {includeTelemetry ? 'Context ON' : 'Context OFF'}
-                  </span>
-                </div>
                 <div className="flex items-end gap-2.5 rounded-2xl border border-white/[0.12] bg-[#181A22] px-3.5 py-2.5 transition-colors focus-within:border-[#FF5516]/60">
                   <button
                     type="button"
@@ -798,10 +811,10 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
         )}
 
         {!hasMessages && (
-          <div className="pb-4 text-center text-[11.5px] text-[#52525B]">
+          <div className="pb-4 text-center font-mono text-[11px] text-[#6B7080] tabular-nums">
             {userProfile
-              ? `${tierDef.name} plan · ${dailyUsed}/${dailyMax >= 10000 ? 'unlimited' : dailyMax} daily prompts`
-              : `Guest preview · ${guestPromptsUsed}/${guestPromptLimit} free prompts`}
+              ? `${tierDef.name}${trialDaysLeft > 0 ? ` (${trialDaysLeft}d free trial)` : ''} · ${formatTokenCount(availableTokens)} tokens left · ${activeTurnFee} tok/turn`
+              : `Guest preview · ${formatTokenCount(availableTokens)}/${formatTokenCount(guestTokenLimit)} free tokens remaining · ${activeTurnFee} tok/turn`}
           </div>
         )}
       </div>

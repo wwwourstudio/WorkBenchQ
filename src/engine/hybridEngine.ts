@@ -37,6 +37,14 @@ interface GpuCommandEncoderLike {
   finish(): unknown;
 }
 
+interface GpuShaderModuleLike {
+  getCompilationInfo?: () => Promise<{ messages?: Array<{ type?: string; message?: string }> }>;
+}
+
+interface GpuComputePipelineLike {
+  getBindGroupLayout(idx: number): GpuBindGroupLayoutLike;
+}
+
 interface GpuDeviceLike {
   limits: { maxStorageBufferBindingSize: number };
   lost?: Promise<{ reason?: string; message?: string }>;
@@ -44,10 +52,17 @@ interface GpuDeviceLike {
     writeBuffer(buffer: GpuBufferLike, offset: number, data: BufferSource): void;
     submit(cmds: unknown[]): void;
   };
-  createShaderModule(desc: { label?: string; code: string }): unknown;
-  createComputePipeline(desc: { label?: string; layout: 'auto'; compute: { module: unknown; entryPoint: string } }): {
-    getBindGroupLayout(idx: number): GpuBindGroupLayoutLike;
-  };
+  createShaderModule(desc: { label?: string; code: string }): GpuShaderModuleLike;
+  createComputePipeline(desc: {
+    label?: string;
+    layout: 'auto';
+    compute: { module: GpuShaderModuleLike; entryPoint: string };
+  }): GpuComputePipelineLike;
+  createComputePipelineAsync?: (desc: {
+    label?: string;
+    layout: 'auto';
+    compute: { module: GpuShaderModuleLike; entryPoint: string };
+  }) => Promise<GpuComputePipelineLike>;
   createBuffer(desc: { label?: string; size: number; usage: number }): GpuBufferLike;
   createBindGroup(desc: {
     label?: string;
@@ -56,6 +71,22 @@ interface GpuDeviceLike {
   }): GpuBindGroupLike;
   createCommandEncoder(): GpuCommandEncoderLike;
 }
+
+function hashWgslKey(source: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < source.length; i++) {
+    h ^= source.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return `leap_${(h >>> 0).toString(16).padStart(8, '0')}`;
+}
+
+interface DeviceShaderCacheEntry {
+  modules: Map<string, GpuShaderModuleLike>;
+  pipelines: Map<string, Promise<GpuComputePipelineLike>>;
+}
+
+const gaterDeviceShaderCache = new WeakMap<GpuDeviceLike, DeviceShaderCacheEntry>();
 
 const GPU_BUFFER_USAGE = {
   MAP_READ: 0x0001,
@@ -265,6 +296,7 @@ export class HybridGaterEngine {
         return 'cpu';
       }
 
+      const existingDevice = this.gpu?.device ?? null;
       this.disposeGpu();
 
       try {
@@ -301,13 +333,47 @@ export class HybridGaterEngine {
           return 'cpu';
         }
 
-        const device = await adapter.requestDevice();
-        const module = device.createShaderModule({ label: 'workbench-leap-gater', code: WGSL_LEAP_GATER });
-        const pipeline = device.createComputePipeline({
-          label: 'workbench-gate-packed',
-          layout: 'auto',
-          compute: { module, entryPoint: 'gate_packed' },
-        });
+        const device = existingDevice ?? (await adapter.requestDevice());
+        let cacheEntry = gaterDeviceShaderCache.get(device);
+        if (!cacheEntry) {
+          cacheEntry = { modules: new Map(), pipelines: new Map() };
+          gaterDeviceShaderCache.set(device, cacheEntry);
+        }
+
+        const wgslHash = hashWgslKey(WGSL_LEAP_GATER);
+        const pipelineKey = `${wgslHash}:gate_packed`;
+        let pipelinePromise = cacheEntry.pipelines.get(pipelineKey);
+        if (!pipelinePromise) {
+          let module = cacheEntry.modules.get(wgslHash);
+          if (!module) {
+            module = device.createShaderModule({ label: `workbench-leap-${wgslHash}`, code: WGSL_LEAP_GATER });
+            cacheEntry.modules.set(wgslHash, module);
+          }
+          const compiledModule = module;
+          pipelinePromise = (async () => {
+            if (typeof device.createComputePipelineAsync === 'function') {
+              return device.createComputePipelineAsync({
+                label: 'workbench-gate-packed',
+                layout: 'auto',
+                compute: { module: compiledModule, entryPoint: 'gate_packed' },
+              });
+            }
+            return device.createComputePipeline({
+              label: 'workbench-gate-packed',
+              layout: 'auto',
+              compute: { module: compiledModule, entryPoint: 'gate_packed' },
+            });
+          })();
+          cacheEntry.pipelines.set(pipelineKey, pipelinePromise);
+        }
+
+        let pipeline: GpuComputePipelineLike;
+        try {
+          pipeline = await pipelinePromise;
+        } catch (err) {
+          cacheEntry.pipelines.delete(pipelineKey);
+          throw err;
+        }
 
         const bitmaskWords = Math.ceil(cap / 32);
         const tileBytes = cap * 4;

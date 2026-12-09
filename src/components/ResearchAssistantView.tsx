@@ -29,8 +29,10 @@ import {
   ResearchInteractionSnapshot,
   ResearchToolScope,
   SavedResearchReport,
+  TokenActionKey,
   UserProfileDoc,
 } from '../types/workbench';
+import { TOKEN_FEE_SCHEDULE } from '../config/tiers';
 import { MarkdownRenderer } from './MarkdownRenderer';
 
 interface ResearchAssistantViewProps {
@@ -41,6 +43,7 @@ interface ResearchAssistantViewProps {
   onDeleteReport?: (reportId: string) => Promise<void>;
   onDiscussInChat?: (summary: string) => void;
   onLoadQasmToComposer?: (qasm: string) => void;
+  onBillTokenAction?: (action: TokenActionKey) => Promise<boolean>;
 }
 
 const RESEARCH_PRESETS = [
@@ -132,6 +135,7 @@ export const ResearchAssistantView: React.FC<ResearchAssistantViewProps> = ({
   onDeleteReport,
   onDiscussInChat,
   onLoadQasmToComposer,
+  onBillTokenAction,
 }) => {
   const [question, setQuestion] = useState('');
   const [agentModel, setAgentModel] = useState<ResearchAgentModel>('deep-research-preview-04-2026');
@@ -271,6 +275,11 @@ export const ResearchAssistantView: React.FC<ResearchAssistantViewProps> = ({
     const prompt = (overridePrompt ?? question).trim();
     if (!prompt) return;
 
+    if (onBillTokenAction) {
+      const approved = await onBillTokenAction('research_launch');
+      if (!approved) return;
+    }
+
     stopPolling();
     setErrorBanner(null);
     setFollowups([]);
@@ -390,6 +399,11 @@ export const ResearchAssistantView: React.FC<ResearchAssistantViewProps> = ({
     const q = followupInput.trim();
     const prevId = lastFollowupInteractionId || session?.interactionId;
     if (!q || !prevId || followupBusy) return;
+
+    if (onBillTokenAction) {
+      const approved = await onBillTokenAction('research_followup');
+      if (!approved) return;
+    }
 
     setFollowupInput('');
     const userTurn: ResearchFollowupTurn = {
@@ -695,7 +709,11 @@ export const ResearchAssistantView: React.FC<ResearchAssistantViewProps> = ({
               ) : (
                 <Sparkles className="h-3.5 w-3.5" />
               )}
-              <span>{isRunning ? 'Investigating...' : 'Start Research'}</span>
+              <span>
+                {isRunning
+                  ? 'Investigating...'
+                  : `Start Research · ${TOKEN_FEE_SCHEDULE.research_launch.tokens.toLocaleString('en-US')} tok`}
+              </span>
             </button>
           </div>
         </div>
@@ -1183,7 +1201,7 @@ export const ResearchAssistantView: React.FC<ResearchAssistantViewProps> = ({
                         void handleAskFollowup();
                       }
                     }}
-                    placeholder="Ask for deeper detail, methodology breakdown, or source verification..."
+                    placeholder={`Ask a follow-up (${TOKEN_FEE_SCHEDULE.research_followup.unitLabel})...`}
                     className="min-w-0 flex-1 rounded-lg border border-white/[0.1] bg-[#111319] px-3.5 py-2 text-xs text-white placeholder-[#6B6B76] focus:border-[#FF5516] focus:outline-none"
                   />
                   <button

@@ -1,7 +1,7 @@
 import React from 'react';
 import { LogOut, Network, Plug, Settings } from 'lucide-react';
 import { NavTab, UserProfileDoc } from '../types/workbench';
-import { TIER_DEFINITIONS } from '../config/tiers';
+import { formatTokenCount, getTotalAvailableTokens, TIER_DEFINITIONS } from '../config/tiers';
 import { WorkBenchWordmark } from './WorkBenchLogo';
 
 interface TopBarProps {
@@ -82,9 +82,20 @@ export const TopBar: React.FC<TopBarProps> = ({
           <button
             type="button"
             onClick={onOpenPricing}
-            className="text-[12.5px] font-medium text-[#A1A1AA] whitespace-nowrap shrink-0 transition-colors duration-150 hover:text-white focus-visible:outline-2 focus-visible:outline-[#FF5516]"
+            className="flex items-center gap-1.5 text-[12.5px] font-medium text-[#A1A1AA] whitespace-nowrap shrink-0 transition-colors duration-150 hover:text-white focus-visible:outline-2 focus-visible:outline-[#FF5516]"
+            title="Manage membership, 7-day trial, and PAYG token packs"
           >
-            {userProfile ? tierName : 'Plans'}
+            {userProfile ? (
+              <>
+                <span>{tierName}</span>
+                <span aria-hidden="true" className="text-white/25">·</span>
+                <span className="font-mono text-[11.5px] text-cyan-300 tabular-nums">
+                  {formatTokenCount(getTotalAvailableTokens(userProfile))} tok
+                </span>
+              </>
+            ) : (
+              'Plans · $29+'
+            )}
           </button>
 
           <span className="hidden sm:inline-block h-3.5 w-px bg-white/[0.1]" aria-hidden="true" />

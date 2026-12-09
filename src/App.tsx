@@ -16,6 +16,7 @@ import {
   ConnectedQpuNode,
   ModalityKind,
   NavTab,
+  PaygTokenPack,
   QpuConnectionProfile,
   QpuProviderId,
   QuantumMeshDoc,
@@ -23,6 +24,7 @@ import {
   QuantumWorkspaceDoc,
   SavedResearchReport,
   SubscriptionTier,
+  TokenActionKey,
   UserProfileDoc,
   UserWorkspacePrefs,
   WgpuTransportMode,
@@ -30,18 +32,20 @@ import {
 import { auth, googleProvider } from './lib/firebase';
 import {
   appendChatTurnAtomic,
+  cancelUserMembership,
+  consumeUserTokens,
   createChatThread,
   createQuantumMesh,
   deleteChatThread,
   deleteResearchReport,
   ensureUserProfile,
   getTodayUtcDate,
-  incrementDailyPromptUsage,
   joinQuantumMesh,
   loadOwnedMeshes,
   loadQuantumWorkspaces,
   loadResearchReports,
   loadThreadMessages,
+  purchasePaygTokenPack,
   removeMeshQpuNode,
   saveQuantumWorkspace,
   saveResearchReport,
@@ -55,7 +59,15 @@ import {
   updateMeshQpuNodeTelemetry,
   upsertMeshQpuNode,
 } from './services/firestoreService';
-import { TIER_DEFINITIONS } from './config/tiers';
+import {
+  formatTokenCount,
+  getTotalAvailableTokens,
+  GUEST_TOKEN_ALLOWANCE,
+  hasActiveMembership,
+  STARTER_TRIAL_DAYS,
+  TIER_DEFINITIONS,
+  TOKEN_FEE_SCHEDULE,
+} from './config/tiers';
 import { AppSidebar } from './components/AppSidebar';
 import { ChatFirstView, LocalChatMessage, ParsedWorkBenchAction } from './components/ChatFirstView';
 import type { CommandPaletteAction } from './components/CommandPalette';
@@ -91,7 +103,6 @@ const PricingModal = lazy(() =>
   import('./components/PricingModal').then((m) => ({ default: m.PricingModal })),
 );
 
-const GUEST_PROMPT_LIMIT = 3;
 const PREFS_STORAGE_KEY = 'workbench_user_prefs_v1';
 const VALID_NAV_TABS = new Set<NavTab>([
   'chat',
@@ -138,9 +149,13 @@ function makeFallbackProfile(user: User): UserProfileDoc {
     photoUrl: user.photoURL || undefined,
     tier: 'free',
     billingCycle: 'monthly',
-    subscriptionStatus: 'active',
+    subscriptionStatus: 'trialing',
     dailyPromptCount: 0,
     usageDate: getTodayUtcDate(),
+    tokenBalance: TIER_DEFINITIONS.free.includedMonthlyTokens,
+    paygTokenBalance: 0,
+    tokensUsed: 0,
+    trialEndsAtMs: Date.now() + STARTER_TRIAL_DAYS * 86_400_000,
   };
 }
 
@@ -187,7 +202,7 @@ export default function App() {
   const chatMessagesRef = useRef<LocalChatMessage[]>(chatMessages);
   chatMessagesRef.current = chatMessages;
   const [chatStreaming, setChatStreaming] = useState(false);
-  const [guestPromptsUsed, setGuestPromptsUsed] = useState(0);
+  const [guestTokensUsed, setGuestTokensUsed] = useState(0);
   const [savedWorkspaces, setSavedWorkspaces] = useState<QuantumWorkspaceDoc[]>([]);
   const [savedReports, setSavedReports] = useState<SavedResearchReport[]>([]);
   const chatAbortRef = useRef<AbortController | null>(null);
@@ -529,6 +544,73 @@ export default function App() {
     showToast('Signed out of WorkBench');
   }, [showToast]);
 
+  const handleBillTokenAction = useCallback(
+    async (action: TokenActionKey): Promise<boolean> => {
+      const entry = TOKEN_FEE_SCHEDULE[action];
+      const fee = entry.tokens;
+
+      if (!firebaseUser || !userProfile) {
+        if (guestTokensUsed + fee > GUEST_TOKEN_ALLOWANCE) {
+          setAuthReason(
+            `Guest token allowance (${formatTokenCount(GUEST_TOKEN_ALLOWANCE)} tok) exhausted. Sign up for Starter ($29/mo with 7 free days + 25,000 tokens).`,
+          );
+          setAuthModalMode('signup');
+          setAuthModalOpen(true);
+          return false;
+        }
+        setGuestTokensUsed((used) => used + fee);
+        return true;
+      }
+
+      if (!hasActiveMembership(userProfile)) {
+        showToast('An active or 7-day trialing membership is required. Reactivate a plan to continue.');
+        setPricingOpen(true);
+        return false;
+      }
+
+      const available = getTotalAvailableTokens(userProfile);
+      if (available < fee) {
+        showToast(
+          `${entry.label} costs ${formatTokenCount(fee)} tok (${formatTokenCount(available)} remaining). Top up PAYG tokens or upgrade.`,
+        );
+        setPricingOpen(true);
+        return false;
+      }
+
+      if (firebaseUser.emailVerified) {
+        try {
+          const updated = await consumeUserTokens(firebaseUser.uid, userProfile, fee);
+          setUserProfile((prev) => (prev ? { ...prev, ...updated } : prev));
+          return true;
+        } catch {
+          showToast('Token meter sync interrupted; check membership balance.');
+          return false;
+        }
+      }
+
+      // Unverified email local trial balance deduction
+      const fromPlan = Math.min(userProfile.tokenBalance, fee);
+      const rem = fee - fromPlan;
+      setUserProfile((prev) =>
+        prev
+          ? {
+              ...prev,
+              tokenBalance: Math.max(0, prev.tokenBalance - fromPlan),
+              paygTokenBalance: Math.max(0, prev.paygTokenBalance - rem),
+              tokensUsed: prev.tokensUsed + fee,
+            }
+          : prev,
+      );
+      return true;
+    },
+    [firebaseUser, guestTokensUsed, showToast, userProfile],
+  );
+
+  useEffect(() => {
+    simulationStore.setTokenBillingHandler(handleBillTokenAction);
+    return () => simulationStore.setTokenBillingHandler(null);
+  }, [handleBillTokenAction]);
+
   const handleSelectPlan = useCallback(
     async (tier: SubscriptionTier, cycle: BillingCycle) => {
       if (!firebaseUser || !userProfile) {
@@ -537,22 +619,82 @@ export default function App() {
         return;
       }
       try {
-        if (tier === userProfile.tier) {
+        if (tier === userProfile.tier && hasActiveMembership(userProfile)) {
           await updateUserBillingCycle(firebaseUser.uid, cycle);
           setUserProfile((prev) => (prev ? { ...prev, billingCycle: cycle } : prev));
           showToast(`Updated billing cycle to ${cycle}`);
           return;
         }
-        await updateUserTier(firebaseUser.uid, tier, cycle);
+        const res = await updateUserTier(firebaseUser.uid, tier, cycle);
         setUserProfile((prev) =>
-          prev ? { ...prev, tier, billingCycle: cycle, subscriptionStatus: 'active' } : prev,
+          prev
+            ? {
+                ...prev,
+                tier: res.tier,
+                billingCycle: res.billingCycle,
+                subscriptionStatus: res.subscriptionStatus,
+                tokenBalance: res.tokenBalance,
+                trialEndsAtMs: res.trialEndsAtMs,
+              }
+            : prev,
         );
-        showToast(`Activated ${TIER_DEFINITIONS[tier].name} (${cycle}) plan`);
+        showToast(
+          tier === 'free'
+            ? `Started 7-day free Starter trial (+${formatTokenCount(res.tokenBalance)} tokens)`
+            : `Activated ${TIER_DEFINITIONS[tier].name} (${cycle}) with ${formatTokenCount(res.tokenBalance)} tokens`,
+        );
       } catch {
-        showToast('Plan tier changes require verified checkout or admin provisioning.');
+        showToast('Unable to update membership right now. Verify your email or try again.');
       }
     },
     [firebaseUser, userProfile, showToast],
+  );
+
+  const handleCancelMembership = useCallback(async () => {
+    if (!firebaseUser || !userProfile) return;
+    try {
+      await cancelUserMembership(firebaseUser.uid);
+      setUserProfile((prev) =>
+        prev
+          ? {
+              ...prev,
+              tier: 'free',
+              billingCycle: 'monthly',
+              subscriptionStatus: 'canceled',
+              tokenBalance: 0,
+              trialEndsAtMs: undefined,
+            }
+          : prev,
+      );
+      showToast('Membership canceled. PAYG top-ups are disabled until you resubscribe.');
+    } catch {
+      showToast('Unable to cancel membership right now.');
+    }
+  }, [firebaseUser, showToast, userProfile]);
+
+  const handleBuyPaygTokens = useCallback(
+    async (pack: PaygTokenPack) => {
+      if (!firebaseUser || !userProfile) {
+        setAuthModalMode('signin');
+        setAuthModalOpen(true);
+        return;
+      }
+      if (!hasActiveMembership(userProfile)) {
+        showToast('Active membership or 7-day trial required before purchasing PAYG tokens.');
+        setPricingOpen(true);
+        return;
+      }
+      try {
+        const res = await purchasePaygTokenPack(firebaseUser.uid, userProfile, pack.tokens);
+        setUserProfile((prev) =>
+          prev ? { ...prev, paygTokenBalance: res.paygTokenBalance } : prev,
+        );
+        showToast(`Added +${formatTokenCount(pack.tokens)} PAYG tokens ($${pack.priceUsd})`);
+      } catch {
+        showToast('PAYG token purchase blocked. Confirm an active membership and verified email.');
+      }
+    },
+    [firebaseUser, showToast, userProfile],
   );
 
   const handleSaveWorkspace = useCallback(
@@ -831,25 +973,12 @@ export default function App() {
       includeTelemetry: boolean,
       thinkingModeOverride?: 'low' | 'medium' | 'high',
     ) => {
-      if (!firebaseUser || !userProfile) {
-        if (guestPromptsUsed >= GUEST_PROMPT_LIMIT) {
-          setAuthReason(
-            `You reached the ${GUEST_PROMPT_LIMIT}-message guest preview limit. Sign in or create an account for 15 free prompts/day or upgrade anytime.`,
-          );
-          setAuthModalMode('signup');
-          setAuthModalOpen(true);
-          return;
-        }
-      } else {
-        const today = getTodayUtcDate();
-        const effectiveUsed = userProfile.usageDate === today ? userProfile.dailyPromptCount : 0;
-        const limit = TIER_DEFINITIONS[userProfile.tier].dailyPromptLimit;
-        if (effectiveUsed >= limit) {
-          showToast(`Daily limit (${limit}) reached on ${TIER_DEFINITIONS[userProfile.tier].name} plan`);
-          setPricingOpen(true);
-          return;
-        }
-      }
+      const tierMode = thinkingModeOverride ?? TIER_DEFINITIONS[userProfile?.tier ?? 'free'].thinkingMode;
+      const chatAction: TokenActionKey =
+        tierMode === 'low' ? 'chat_low' : tierMode === 'high' ? 'chat_high' : 'chat_medium';
+
+      const billed = await handleBillTokenAction(chatAction);
+      if (!billed) return;
 
       const baseMessages = chatMessagesRef.current;
       const turnBaseCount = baseMessages.length;
@@ -882,22 +1011,13 @@ export default function App() {
             turnBaseCount + 1,
             turnBaseCount === 0 ? text.slice(0, 72) : undefined,
           );
-          const updatedUsage = await incrementDailyPromptUsage(
-            firebaseUser.uid,
-            userProfile.dailyPromptCount,
-            userProfile.usageDate,
-          );
-          setUserProfile((prev) => (prev ? { ...prev, ...updatedUsage } : prev));
         } catch {
           showToast('Chat persistence temporarily unavailable; continuing locally.');
         }
-      } else {
-        setGuestPromptsUsed((g) => g + 1);
       }
 
       const controller = new AbortController();
       chatAbortRef.current = controller;
-      const tierMode = thinkingModeOverride ?? TIER_DEFINITIONS[userProfile?.tier ?? 'free'].thinkingMode;
       const currentFleet = activeMesh ? meshNodes : simulationStore.getState().localFleetNodes;
       const telemetryContext = includeTelemetry
         ? simulationStore.buildTelemetryContext(userProfile, currentFleet)
@@ -1025,7 +1145,7 @@ export default function App() {
       activeThreadId,
       applyChatAction,
       firebaseUser,
-      guestPromptsUsed,
+      handleBillTokenAction,
       meshNodes,
       showToast,
       userProfile,
@@ -1058,8 +1178,8 @@ export default function App() {
           void simulationStore.runStressTest();
         },
       },
-      { id: 'export-bundle', label: 'Export Complete Audit Bundle', detail: 'JSON + Lean/Rust/WGSL', run: () => simulationStore.exportFullBundle(userProfile) },
-      { id: 'open-pricing', label: 'View Monthly Plans', detail: 'Starter, Pro ($29), Quantum Lab ($149)', run: () => setPricingOpen(true) },
+      { id: 'export-bundle', label: 'Export Complete Audit Bundle', detail: 'JSON + Lean/Rust/WGSL', run: () => void simulationStore.exportFullBundle(userProfile) },
+      { id: 'open-pricing', label: 'View Membership Plans & PAYG Tokens', detail: 'Starter $29 (7d free) · Pro $200 · Quantum Lab $1,000', run: () => setPricingOpen(true) },
     ],
     [handleSelectTab, userProfile],
   );
@@ -1148,8 +1268,8 @@ export default function App() {
                 activeThreadId={activeThreadId}
                 messages={chatMessages}
                 workspaces={savedWorkspaces}
-                guestPromptsUsed={guestPromptsUsed}
-                guestPromptLimit={GUEST_PROMPT_LIMIT}
+                guestTokensUsed={guestTokensUsed}
+                guestTokenLimit={GUEST_TOKEN_ALLOWANCE}
                 onSelectThread={handleSelectThread}
                 onNewThread={() => {
                   setActiveThreadId(null);
@@ -1192,6 +1312,7 @@ export default function App() {
                   handleSelectTab('chat');
                   void handleSendChatMessage(summary, true, 'high');
                 }}
+                onBillTokenAction={handleBillTokenAction}
               />
             )}
 
@@ -1219,6 +1340,8 @@ export default function App() {
                 onRemoveNode={handleRemoveNode}
                 onSaveWorkspace={handleSaveWorkspace}
                 onLoadWorkspace={simulationStore.loadWorkspace}
+                onBuyPaygTokens={handleBuyPaygTokens}
+                onCancelMembership={handleCancelMembership}
               />
             )}
 
@@ -1343,15 +1466,18 @@ export default function App() {
           <PricingModal
             open={pricingOpen}
             onClose={closePricingModal}
+            userProfile={userProfile}
             currentTier={userProfile?.tier ?? 'free'}
             currentCycle={userProfile?.billingCycle ?? 'monthly'}
             isSignedIn={Boolean(userProfile)}
             onRequireAuth={() => {
-              setAuthReason('Sign in or create an account to activate or manage your WorkBench monthly tier.');
+              setAuthReason('Sign in or create an account to start your 7-day free trial or manage memberships.');
               setAuthModalMode('signin');
               setAuthModalOpen(true);
             }}
             onSelectPlan={handleSelectPlan}
+            onCancelMembership={handleCancelMembership}
+            onBuyPaygTokens={handleBuyPaygTokens}
           />
         </Suspense>
       )}

@@ -1,6 +1,5 @@
 import 'dotenv/config';
 import express from 'express';
-import type { NextFunction, Request, Response } from 'express';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI, ThinkingLevel } from '@google/genai';
@@ -9,9 +8,12 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT) || 3000;
-const isProduction = process.env.NODE_ENV === 'production';
+const isProduction =
+  process.env.NODE_ENV === 'production' ||
+  Boolean(process.env.K_SERVICE) ||
+  process.env.npm_lifecycle_event === 'start';
 
-function getSessionScope(req: Request): string {
+function getSessionScope(req: express.Request): string {
   const raw = req.header('x-wb-session-id')?.trim() ?? '';
   return /^[a-zA-Z0-9_-]{8,64}$/.test(raw) ? raw : 'anon';
 }
@@ -55,7 +57,7 @@ interface RateEntry {
 function createRateLimiter(maxRequests: number, windowMs: number) {
   const buckets = new Map<string, RateEntry>();
 
-  return (req: Request, res: Response, next: NextFunction) => {
+  return (req: express.Request, res: express.Response, next: express.NextFunction) => {
     const key = req.ip || req.socket.remoteAddress || 'local';
     const now = Date.now();
     const cutoff = now - windowMs;
@@ -831,7 +833,7 @@ async function startServer() {
     }
   });
 
-  app.use((err: unknown, _req: Request, res: Response, next: NextFunction) => {
+  app.use((err: unknown, _req: express.Request, res: express.Response, next: express.NextFunction) => {
     if (err instanceof SyntaxError && 'body' in err) {
       res.status(400).json({ error: 'Malformed JSON request body.' });
       return;

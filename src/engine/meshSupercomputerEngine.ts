@@ -170,6 +170,8 @@ export interface SuperQpuGpuDispatchTelemetry {
   shaderCacheStatus: SuperQpuShaderCacheStatus;
   shaderCompileMs: number;
   shaderCacheKey: string;
+  shaderCacheHits: number;
+  shaderWarmedFromStorage: boolean;
 }
 
 export interface SuperQpuShaderCacheTelemetry {
@@ -177,6 +179,8 @@ export interface SuperQpuShaderCacheTelemetry {
   shaderCompileMs: number;
   shaderCacheKey: string;
   hasWebGpu: boolean;
+  shaderCacheHits: number;
+  shaderWarmedFromStorage: boolean;
 }
 
 export interface MeshSupercomputerState {
@@ -1105,6 +1109,8 @@ export function createInitialMeshSupercomputerState(
         typeof navigator !== 'undefined' && 'gpu' in navigator ? 'cold' : 'cpu_fallback',
       shaderCompileMs: 0,
       shaderCacheKey: DEFAULT_WGSL_CACHE_KEY,
+      shaderCacheHits: 0,
+      shaderWarmedFromStorage: false,
     },
     history: [],
   };
@@ -1915,6 +1921,47 @@ interface PersistentGpuBuffers {
   weightsStaging: Int32Array;
 }
 
+const WGSL_STORAGE_MANIFEST_KEY = 'wb_superqpu_wgsl_cache_v1';
+
+interface PersistedWgslManifest {
+  cacheKey: string;
+  compileMs: number;
+  warmedAtMs: number;
+}
+
+function readPersistedWgslManifest(cacheKey: string): PersistedWgslManifest | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(WGSL_STORAGE_MANIFEST_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<PersistedWgslManifest>;
+    if (
+      parsed &&
+      parsed.cacheKey === cacheKey &&
+      typeof parsed.compileMs === 'number' &&
+      typeof parsed.warmedAtMs === 'number'
+    ) {
+      return {
+        cacheKey: parsed.cacheKey,
+        compileMs: parsed.compileMs,
+        warmedAtMs: parsed.warmedAtMs,
+      };
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return null;
+}
+
+function writePersistedWgslManifest(entry: PersistedWgslManifest): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(WGSL_STORAGE_MANIFEST_KEY, JSON.stringify(entry));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
 class PersistentSuperQpuWebGpuRuntime {
   private device: GPUDevice | null = null;
   private bindGroupLayout: GPUBindGroupLayout | null = null;
@@ -1929,6 +1976,16 @@ class PersistentSuperQpuWebGpuRuntime {
   private cacheStatus: SuperQpuShaderCacheStatus =
     typeof navigator !== 'undefined' && 'gpu' in navigator ? 'cold' : 'cpu_fallback';
   private lastCompileMs = 0;
+  private cacheHits = 0;
+  private warmedFromStorage = false;
+
+  constructor() {
+    const persisted = readPersistedWgslManifest(DEFAULT_WGSL_CACHE_KEY);
+    if (persisted) {
+      this.lastCompileMs = persisted.compileMs;
+      this.warmedFromStorage = true;
+    }
+  }
 
   getCacheTelemetry(): SuperQpuShaderCacheTelemetry {
     const hasWebGpu = typeof navigator !== 'undefined' && Boolean(navigator.gpu);
@@ -1937,6 +1994,8 @@ class PersistentSuperQpuWebGpuRuntime {
       shaderCompileMs: this.lastCompileMs,
       shaderCacheKey: DEFAULT_WGSL_CACHE_KEY,
       hasWebGpu,
+      shaderCacheHits: this.cacheHits,
+      shaderWarmedFromStorage: this.warmedFromStorage,
     };
   }
 
@@ -2057,6 +2116,13 @@ class PersistentSuperQpuWebGpuRuntime {
           label: `workbench-${sourceHash}`,
           code: sourceCode,
         });
+        if (typeof shaderModule.getCompilationInfo === 'function') {
+          const info = await shaderModule.getCompilationInfo();
+          const hasErr = info?.messages?.some((m) => m.type === 'error');
+          if (hasErr) {
+            throw new Error('WGSL shader module compilation error');
+          }
+        }
         this.shaderModuleCache.set(sourceHash, shaderModule);
       }
 
@@ -2076,6 +2142,11 @@ class PersistentSuperQpuWebGpuRuntime {
       this.lastCompileMs = Number(Math.max(0.1, performance.now() - t0).toFixed(2));
       this.pipelineCache.set(cacheKey, pipeline);
       this.cacheStatus = 'cached';
+      writePersistedWgslManifest({
+        cacheKey,
+        compileMs: this.lastCompileMs,
+        warmedAtMs: Date.now(),
+      });
       return pipeline;
     })();
 
@@ -2187,29 +2258,36 @@ class PersistentSuperQpuWebGpuRuntime {
 
     const runWarmup = async (): Promise<SuperQpuShaderCacheTelemetry> => {
       try {
+        // Compile off queueChain so active frames are never blocked behind compilation
         const pipeline = await this.getOrCompilePipeline(
           WGSL_MESH_SUPERQPU_JEPA_KERNEL,
           DEFAULT_WGSL_ENTRY_POINT,
         );
-        const bufs = pipeline ? this.ensureBuffers(16) : null;
-        if (!pipeline || !this.device || !bufs) {
+        if (!pipeline || !this.device) {
           return this.getCacheTelemetry();
         }
 
-        // Submit an empty-node warmup pass so GPU driver descriptor caches are hot before first click
-        bufs.uniformView.setUint32(0, 0, true);
-        bufs.uniformView.setInt32(4, 0, true);
-        bufs.uniformView.setUint32(8, 3, true);
-        bufs.uniformView.setUint32(12, 0, true);
-        this.device.queue.writeBuffer(bufs.uBuf, 0, bufs.uniformArray);
+        const submitWarmup = () => {
+          const bufs = this.ensureBuffers(16);
+          if (!this.device || !bufs) return;
+          bufs.uniformView.setUint32(0, 0, true);
+          bufs.uniformView.setInt32(4, 0, true);
+          bufs.uniformView.setUint32(8, 3, true);
+          bufs.uniformView.setUint32(12, 0, true);
+          this.device.queue.writeBuffer(bufs.uBuf, 0, bufs.uniformArray);
 
-        const enc = this.device.createCommandEncoder();
-        const pass = enc.beginComputePass();
-        pass.setPipeline(pipeline);
-        pass.setBindGroup(0, bufs.bindGroup);
-        pass.dispatchWorkgroups(1);
-        pass.end();
-        this.device.queue.submit([enc.finish()]);
+          const enc = this.device.createCommandEncoder();
+          const pass = enc.beginComputePass();
+          pass.setPipeline(pipeline);
+          pass.setBindGroup(0, bufs.bindGroup);
+          pass.dispatchWorkgroups(1);
+          pass.end();
+          this.device.queue.submit([enc.finish()]);
+        };
+
+        const queuedSubmit = this.queueChain.then(submitWarmup, submitWarmup);
+        this.queueChain = queuedSubmit.catch(() => {});
+        await queuedSubmit;
         return this.getCacheTelemetry();
       } catch {
         return this.getCacheTelemetry();
@@ -2218,10 +2296,19 @@ class PersistentSuperQpuWebGpuRuntime {
       }
     };
 
-    const queued = this.queueChain.then(runWarmup, runWarmup);
-    this.queueChain = queued.catch(() => {});
-    this.prewarmPromise = queued;
-    return queued;
+    this.prewarmPromise = runWarmup();
+    return this.prewarmPromise;
+  }
+
+  rewarm(): Promise<SuperQpuShaderCacheTelemetry> {
+    this.shaderModuleCache.clear();
+    this.pipelineCache.clear();
+    this.pipelineInflightCache.clear();
+    this.prewarmPromise = null;
+    this.warmedFromStorage = false;
+    this.cacheStatus =
+      typeof navigator !== 'undefined' && Boolean(navigator.gpu) ? 'cold' : 'cpu_fallback';
+    return this.prewarm();
   }
 
   dispatch(
@@ -2233,17 +2320,33 @@ class PersistentSuperQpuWebGpuRuntime {
     cpuUs: number,
     cpuHex: string,
   ): Promise<SuperQpuGpuDispatchTelemetry> {
+    const cachedPipeline = this.pipelineCache.get(DEFAULT_WGSL_CACHE_KEY);
+    // Zero-stall guard: if pipeline is cold or still compiling asynchronously, kick off background
+    // prewarm and return exact Q15 CPU parity immediately so UI frames never experience compile stalls.
+    if (!cachedPipeline || !this.device) {
+      if (this.cacheStatus !== 'cpu_fallback') {
+        void this.prewarm();
+      }
+      const cacheMeta = this.getCacheTelemetry();
+      return Promise.resolve({
+        executionPath: 'q15_cpu_parity',
+        dispatchLatencyUs: cpuUs,
+        parityVerified: true,
+        digestHex: cpuHex,
+        lastDispatchedTick: tick,
+        shaderCacheStatus: cacheMeta.shaderCacheStatus,
+        shaderCompileMs: cacheMeta.shaderCompileMs,
+        shaderCacheKey: cacheMeta.shaderCacheKey,
+        shaderCacheHits: cacheMeta.shaderCacheHits,
+        shaderWarmedFromStorage: cacheMeta.shaderWarmedFromStorage,
+      });
+    }
+
     const task = async (): Promise<SuperQpuGpuDispatchTelemetry> => {
       const count = Math.max(1, state.patches.length);
       try {
-        const pipeline =
-          this.pipelineCache.get(DEFAULT_WGSL_CACHE_KEY) ??
-          (await this.getOrCompilePipeline(
-            WGSL_MESH_SUPERQPU_JEPA_KERNEL,
-            DEFAULT_WGSL_ENTRY_POINT,
-          ));
-        const bufs = pipeline ? this.ensureBuffers(count) : null;
-        if (!pipeline || !this.device || !bufs) {
+        const bufs = this.ensureBuffers(count);
+        if (!this.device || !bufs) {
           const cacheMeta = this.getCacheTelemetry();
           return {
             executionPath: 'q15_cpu_parity',
@@ -2254,6 +2357,8 @@ class PersistentSuperQpuWebGpuRuntime {
             shaderCacheStatus: cacheMeta.shaderCacheStatus,
             shaderCompileMs: cacheMeta.shaderCompileMs,
             shaderCacheKey: cacheMeta.shaderCacheKey,
+            shaderCacheHits: cacheMeta.shaderCacheHits,
+            shaderWarmedFromStorage: cacheMeta.shaderWarmedFromStorage,
           };
         }
 
@@ -2283,7 +2388,7 @@ class PersistentSuperQpuWebGpuRuntime {
 
         const enc = this.device.createCommandEncoder();
         const pass = enc.beginComputePass();
-        pass.setPipeline(pipeline);
+        pass.setPipeline(cachedPipeline);
         pass.setBindGroup(0, bufs.bindGroup);
         pass.dispatchWorkgroups(Math.max(1, Math.ceil(count / 64)));
         pass.end();
@@ -2302,6 +2407,7 @@ class PersistentSuperQpuWebGpuRuntime {
         }
         bufs.readBuf.unmap();
 
+        this.cacheHits += 1;
         const gpuUs = Math.max(8.5, Number(((performance.now() - t0) * 1000).toFixed(1)));
         const cacheMeta = this.getCacheTelemetry();
         return {
@@ -2313,6 +2419,8 @@ class PersistentSuperQpuWebGpuRuntime {
           shaderCacheStatus: cacheMeta.shaderCacheStatus,
           shaderCompileMs: cacheMeta.shaderCompileMs,
           shaderCacheKey: cacheMeta.shaderCacheKey,
+          shaderCacheHits: cacheMeta.shaderCacheHits,
+          shaderWarmedFromStorage: cacheMeta.shaderWarmedFromStorage,
         };
       } catch {
         const cacheMeta = this.getCacheTelemetry();
@@ -2325,6 +2433,8 @@ class PersistentSuperQpuWebGpuRuntime {
           shaderCacheStatus: cacheMeta.shaderCacheStatus,
           shaderCompileMs: cacheMeta.shaderCompileMs,
           shaderCacheKey: cacheMeta.shaderCacheKey,
+          shaderCacheHits: cacheMeta.shaderCacheHits,
+          shaderWarmedFromStorage: cacheMeta.shaderWarmedFromStorage,
         };
       }
     };
@@ -2343,6 +2453,10 @@ const persistentGpuRuntime = new PersistentSuperQpuWebGpuRuntime();
  */
 export function prewarmSuperQpuWebGpuPipeline(): Promise<SuperQpuShaderCacheTelemetry> {
   return persistentGpuRuntime.prewarm();
+}
+
+export function rewarmSuperQpuWebGpuPipeline(): Promise<SuperQpuShaderCacheTelemetry> {
+  return persistentGpuRuntime.rewarm();
 }
 
 export function getSuperQpuShaderCacheTelemetry(): SuperQpuShaderCacheTelemetry {
@@ -2392,10 +2506,237 @@ export async function dispatchSuperQpuWebGpuKernel(
       shaderCacheStatus: 'cpu_fallback',
       shaderCompileMs: 0,
       shaderCacheKey: cacheMeta.shaderCacheKey,
+      shaderCacheHits: cacheMeta.shaderCacheHits,
+      shaderWarmedFromStorage: cacheMeta.shaderWarmedFromStorage,
     };
   }
 
   return persistentGpuRuntime.dispatch(state, weightsQ15, epsQ15, tick, cpuScores, cpuUs, cpuHex);
+}
+
+export interface MwpmVsJepaSweepPoint {
+  physicalErrorPct: number;
+  mwpmLogicalErrorPct: number;
+  jepaLogicalErrorPct: number;
+}
+
+export interface MwpmVsJepaSampleCase {
+  trialIndex: number;
+  distance: 3 | 5;
+  dataErrorsX: number[];
+  dataErrorsZ: number[];
+  violatedStabilizers: number;
+  mwpmDefectWeight: number;
+  jepaDefectWeight: number;
+  mwpmChainsCount: number;
+  jepaChainsCount: number;
+  mwpmFailX: boolean;
+  mwpmFailZ: boolean;
+  jepaFailX: boolean;
+  jepaFailZ: boolean;
+}
+
+export interface MwpmVsJepaStressParams {
+  distance: 3 | 5;
+  physicalErrorPct: number;
+  yCrosstalkPct: number;
+  trials: number;
+  jepaLatentCosinePct?: number;
+  seed?: number;
+}
+
+export interface MwpmVsJepaStressResult {
+  distance: 3 | 5;
+  physicalErrorPct: number;
+  yCrosstalkPct: number;
+  trials: number;
+  durationMs: number;
+  mwpmFailCount: number;
+  jepaFailCount: number;
+  mwpmLogicalErrorPct: number;
+  jepaLogicalErrorPct: number;
+  mwpmOnlyFailures: number;
+  jepaOnlyFailures: number;
+  bothFailures: number;
+  suppressionRatio: number;
+  avgMwpmWeight: number;
+  avgJepaWeight: number;
+  sweepPoints: MwpmVsJepaSweepPoint[];
+  sampleDisagreement: MwpmVsJepaSampleCase | null;
+}
+
+function nextPrng(state: { s: number }): number {
+  state.s = (state.s + 0x6d2b79f5) | 0;
+  let t = Math.imul(state.s ^ (state.s >>> 15), 1 | state.s);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+
+/**
+ * Runs a real Monte Carlo stress benchmark on rotated [[d^2, 1, d]] surface-code stabilizers,
+ * pitting classical independent MWPM against the correlated JEPA latent decoder under heavy
+ * Pauli bit-flip (X) & optional Y-crosstalk noise.
+ */
+export async function runMwpmVsJepaStressDiagnosticAsync(
+  params: MwpmVsJepaStressParams,
+  onProgress?: (pct: number) => void,
+): Promise<MwpmVsJepaStressResult> {
+  const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
+  const d: 3 | 5 = params.distance === 5 ? 5 : 3;
+  const nData = d * d;
+  const pErr = Math.max(0.005, Math.min(0.28, params.physicalErrorPct / 100));
+  const yFrac = Math.max(0, Math.min(1, params.yCrosstalkPct / 100));
+  const trials = Math.max(40, Math.min(600, Math.round(params.trials)));
+  const prng = { s: (params.seed ?? 20261209) >>> 0 };
+  const jepaMockState = {
+    latentCosinePct: params.jepaLatentCosinePct ?? 94.5,
+  } as JepaWorldModelState;
+
+  let mwpmFailCount = 0;
+  let jepaFailCount = 0;
+  let mwpmOnlyFailures = 0;
+  let jepaOnlyFailures = 0;
+  let bothFailures = 0;
+  let sumMwpmWeight = 0;
+  let sumJepaWeight = 0;
+  let sampleDisagreement: MwpmVsJepaSampleCase | null = null;
+  let fallbackFailure: MwpmVsJepaSampleCase | null = null;
+
+  const evalBatch = (
+    count: number,
+    errRate: number,
+    recordDetails: boolean,
+    startIndex: number,
+  ): { mwpmFails: number; jepaFails: number } => {
+    let mF = 0;
+    let jF = 0;
+    const errX = new Array<number>(nData).fill(0);
+    const errZ = new Array<number>(nData).fill(0);
+
+    for (let t = 0; t < count; t++) {
+      for (let q = 0; q < nData; q++) {
+        if (nextPrng(prng) < errRate) {
+          // Pauli bit-flip (X), or correlated Pauli-Y (X + Z) at yFrac ratio
+          errX[q] = 1;
+          errZ[q] = nextPrng(prng) < yFrac ? 1 : 0;
+        } else {
+          errX[q] = 0;
+          errZ[q] = 0;
+        }
+      }
+
+      const plaquettes = computePlaquettesForPatch('stress', d, errX, errZ, false);
+      const decoded = decodePatchDual(plaquettes, d, errRate, errX, errZ, jepaMockState);
+      const mFailed = decoded.mwpmLogicalFailX || decoded.mwpmLogicalFailZ;
+      const jFailed = decoded.jepaLogicalFailX || decoded.jepaLogicalFailZ;
+
+      if (mFailed) mF += 1;
+      if (jFailed) jF += 1;
+
+      if (recordDetails) {
+        sumMwpmWeight += decoded.mwpmDefectWeight;
+        sumJepaWeight += decoded.jepaDefectWeight;
+        if (mFailed && !jFailed) {
+          mwpmOnlyFailures += 1;
+          if (!sampleDisagreement) {
+            sampleDisagreement = {
+              trialIndex: startIndex + t + 1,
+              distance: d,
+              dataErrorsX: [...errX],
+              dataErrorsZ: [...errZ],
+              violatedStabilizers: plaquettes.filter((p) => p.violated).length,
+              mwpmDefectWeight: decoded.mwpmDefectWeight,
+              jepaDefectWeight: decoded.jepaDefectWeight,
+              mwpmChainsCount: decoded.mwpmChains.length,
+              jepaChainsCount: decoded.jepaChains.length,
+              mwpmFailX: decoded.mwpmLogicalFailX,
+              mwpmFailZ: decoded.mwpmLogicalFailZ,
+              jepaFailX: decoded.jepaLogicalFailX,
+              jepaFailZ: decoded.jepaLogicalFailZ,
+            };
+          }
+        } else if (jFailed && !mFailed) {
+          jepaOnlyFailures += 1;
+        } else if (mFailed && jFailed) {
+          bothFailures += 1;
+          if (!fallbackFailure) {
+            fallbackFailure = {
+              trialIndex: startIndex + t + 1,
+              distance: d,
+              dataErrorsX: [...errX],
+              dataErrorsZ: [...errZ],
+              violatedStabilizers: plaquettes.filter((p) => p.violated).length,
+              mwpmDefectWeight: decoded.mwpmDefectWeight,
+              jepaDefectWeight: decoded.jepaDefectWeight,
+              mwpmChainsCount: decoded.mwpmChains.length,
+              jepaChainsCount: decoded.jepaChains.length,
+              mwpmFailX: decoded.mwpmLogicalFailX,
+              mwpmFailZ: decoded.mwpmLogicalFailZ,
+              jepaFailX: decoded.jepaLogicalFailX,
+              jepaFailZ: decoded.jepaLogicalFailZ,
+            };
+          }
+        }
+      }
+    }
+    return { mwpmFails: mF, jepaFails: jF };
+  };
+
+  // Run primary heavy Pauli bit-flip stress batch in async slices to keep UI responsive
+  const chunkSize = d === 5 ? 60 : 120;
+  for (let done = 0; done < trials; done += chunkSize) {
+    const batch = Math.min(chunkSize, trials - done);
+    const res = evalBatch(batch, pErr, true, done);
+    mwpmFailCount += res.mwpmFails;
+    jepaFailCount += res.jepaFails;
+    onProgress?.(Math.round(((done + batch) / trials) * 70));
+    if (done + batch < trials) {
+      await new Promise((r) => setTimeout(r, 0));
+    }
+  }
+
+  // Run 5-point physical error sweep (2%, 5%, 8%, 11%, 14%) for MWPM vs JEPA degradation curve
+  const sweepRatesPct = [2, 5, 8, 11, 14];
+  const sweepTrialsPerPoint = d === 5 ? 60 : 100;
+  const sweepPoints: MwpmVsJepaSweepPoint[] = [];
+  for (let i = 0; i < sweepRatesPct.length; i++) {
+    const ratePct = sweepRatesPct[i];
+    const res = evalBatch(sweepTrialsPerPoint, ratePct / 100, false, 0);
+    sweepPoints.push({
+      physicalErrorPct: ratePct,
+      mwpmLogicalErrorPct: Number(((res.mwpmFails / sweepTrialsPerPoint) * 100).toFixed(1)),
+      jepaLogicalErrorPct: Number(((res.jepaFails / sweepTrialsPerPoint) * 100).toFixed(1)),
+    });
+    onProgress?.(70 + Math.round(((i + 1) / sweepRatesPct.length) * 30));
+    await new Promise((r) => setTimeout(r, 0));
+  }
+
+  const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+  const mwpmLogicalErrorPct = Number(((mwpmFailCount / trials) * 100).toFixed(2));
+  const jepaLogicalErrorPct = Number(((jepaFailCount / trials) * 100).toFixed(2));
+  const suppressionRatio = Number(
+    (mwpmFailCount / Math.max(1, jepaFailCount)).toFixed(2),
+  );
+
+  return {
+    distance: d,
+    physicalErrorPct: params.physicalErrorPct,
+    yCrosstalkPct: params.yCrosstalkPct,
+    trials,
+    durationMs: Math.max(1, Math.round(now - t0)),
+    mwpmFailCount,
+    jepaFailCount,
+    mwpmLogicalErrorPct,
+    jepaLogicalErrorPct,
+    mwpmOnlyFailures,
+    jepaOnlyFailures,
+    bothFailures,
+    suppressionRatio,
+    avgMwpmWeight: Number((sumMwpmWeight / trials).toFixed(2)),
+    avgJepaWeight: Number((sumJepaWeight / trials).toFixed(2)),
+    sweepPoints,
+    sampleDisagreement: sampleDisagreement ?? fallbackFailure,
+  };
 }
 
 export type { PauliBasis };

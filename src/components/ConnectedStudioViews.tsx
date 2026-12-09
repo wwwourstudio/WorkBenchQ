@@ -4,12 +4,14 @@ import {
   ConnectedQpuNode,
   ModalityKind,
   NavTab,
+  PaygTokenPack,
   QpuConnectionProfile,
   QpuProviderId,
   QuantumMeshDoc,
   QuantumMeshOpDoc,
   QuantumWorkspaceDoc,
   SavedResearchReport,
+  TokenActionKey,
   UserProfileDoc,
   UserWorkspacePrefs,
   WgpuTransportMode,
@@ -409,6 +411,9 @@ export const ConnectedMeshTab: React.FC<{
       superQpuState: s.superQpuState,
       envelope: s.envelope,
       solverResult: s.solverResult,
+      meshStressResult: s.meshStressResult,
+      meshStressRunning: s.meshStressRunning,
+      meshStressProgress: s.meshStressProgress,
     }),
     shallowEqualObject,
   );
@@ -447,6 +452,11 @@ export const ConnectedMeshTab: React.FC<{
         onOpenQpuWizard={onOpenQpuWizard}
         onOpenMeshSync={onOpenMeshSync}
         onOpenCompiler={onOpenCompiler}
+        stressResult={slice.meshStressResult}
+        stressRunning={slice.meshStressRunning}
+        stressProgress={slice.meshStressProgress}
+        onRunDecoderStress={simulationStore.runMeshDecoderStress}
+        onRewarmShaderCache={simulationStore.rewarmMeshWebGpu}
       />
     </Suspense>
   );
@@ -568,6 +578,8 @@ export const ConnectedAccountTab: React.FC<{
   onRemoveNode: (nodeId: string) => Promise<void>;
   onSaveWorkspace: (name: string) => Promise<void>;
   onLoadWorkspace: (ws: QuantumWorkspaceDoc) => void;
+  onBuyPaygTokens?: (pack: PaygTokenPack) => Promise<void>;
+  onCancelMembership?: () => Promise<void>;
 }> = (props) => {
   const slice = useSimSelector(
     (s) => ({
@@ -623,6 +635,8 @@ export const ConnectedAccountTab: React.FC<{
         onRemoveNode={props.onRemoveNode}
         onSaveWorkspace={props.onSaveWorkspace}
         onLoadWorkspace={props.onLoadWorkspace}
+        onBuyPaygTokens={props.onBuyPaygTokens}
+        onCancelMembership={props.onCancelMembership}
       />
     </Suspense>
   );
@@ -635,6 +649,7 @@ export const ConnectedResearchTab: React.FC<{
   onSaveReport: (report: Omit<SavedResearchReport, 'ownerId' | 'updatedAtMs'>) => Promise<void>;
   onDeleteReport: (reportId: string) => Promise<void>;
   onDiscussInChat: (summary: string) => void;
+  onBillTokenAction?: (action: TokenActionKey) => Promise<boolean>;
 }> = (props) => (
   <Suspense fallback={<StudioViewSkeleton />}>
     <ResearchAssistantView
@@ -645,6 +660,7 @@ export const ConnectedResearchTab: React.FC<{
       onDeleteReport={props.onDeleteReport}
       onDiscussInChat={props.onDiscussInChat}
       onLoadQasmToComposer={(qasm) => simulationStore.loadQasmToComposer(qasm, false)}
+      onBillTokenAction={props.onBillTokenAction}
     />
   </Suspense>
 );

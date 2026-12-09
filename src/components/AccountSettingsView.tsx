@@ -25,15 +25,22 @@ import {
   CouplingRegime,
   GateEnvelope,
   ModalityKind,
+  PaygTokenPack,
   QuantumMeshDoc,
   QuantumWorkspaceDoc,
   UserProfileDoc,
   UserWorkspacePrefs,
   WgpuAdapterDiagnostics,
 } from '../types/workbench';
-import { TIER_DEFINITIONS } from '../config/tiers';
+import {
+  formatTokenCount,
+  getTotalAvailableTokens,
+  getTrialDaysRemaining,
+  hasActiveMembership,
+  PAYG_TOKEN_PACKS,
+  TIER_DEFINITIONS,
+} from '../config/tiers';
 import { ENVELOPE_PRESETS } from '../engine/leanSpecs';
-import { getTodayUtcDate } from '../services/firestoreService';
 
 interface AccountSettingsViewProps {
   firebaseUser: User | null;
@@ -72,6 +79,8 @@ interface AccountSettingsViewProps {
   onRemoveNode: (nodeId: string) => Promise<void>;
   onSaveWorkspace: (name: string) => Promise<void>;
   onLoadWorkspace: (ws: QuantumWorkspaceDoc) => void;
+  onBuyPaygTokens?: (pack: PaygTokenPack) => Promise<void>;
+  onCancelMembership?: () => Promise<void>;
 }
 
 export const AccountSettingsView: React.FC<AccountSettingsViewProps> = ({
@@ -111,10 +120,14 @@ export const AccountSettingsView: React.FC<AccountSettingsViewProps> = ({
   onRemoveNode,
   onSaveWorkspace,
   onLoadWorkspace,
+  onBuyPaygTokens,
+  onCancelMembership,
 }) => {
   const [section, setSection] = useState<'account' | 'systems' | 'settings'>('account');
   const [displayNameDraft, setDisplayNameDraft] = useState(userProfile?.displayName ?? '');
   const [savingName, setSavingName] = useState(false);
+  const [buyingPackId, setBuyingPackId] = useState<string | null>(null);
+  const [cancelingPlan, setCancelingPlan] = useState(false);
   const [probingGpu, setProbingGpu] = useState(false);
   const [gpuProbeSettled, setGpuProbeSettled] = useState(false);
   const [pingingNodeId, setPingingNodeId] = useState<string | null>(null);
@@ -226,9 +239,13 @@ export const AccountSettingsView: React.FC<AccountSettingsViewProps> = ({
   }
 
   const tierDef = TIER_DEFINITIONS[userProfile.tier];
-  const todayUtc = getTodayUtcDate();
-  const dailyUsed = userProfile.usageDate === todayUtc ? userProfile.dailyPromptCount : 0;
-  const dailyPct = Math.min(100, Math.round((dailyUsed / Math.max(1, tierDef.dailyPromptLimit)) * 100));
+  const memberActive = hasActiveMembership(userProfile);
+  const trialDaysLeft = getTrialDaysRemaining(userProfile);
+  const availableTokens = getTotalAvailableTokens(userProfile);
+  const tokenPoolPct = Math.min(
+    100,
+    Math.round((availableTokens / Math.max(1, tierDef.includedMonthlyTokens)) * 100),
+  );
   const providers = firebaseUser.providerData.map((p) =>
     p.providerId === 'google.com' ? 'Google' : p.providerId === 'password' ? 'Email & Password' : p.providerId,
   );
@@ -530,12 +547,12 @@ export const AccountSettingsView: React.FC<AccountSettingsViewProps> = ({
             </div>
           </div>
 
-          {/* Right Column: Subscription & Usage Quota */}
+          {/* Right Column: Membership, Token Pool & PAYG Top-Ups */}
           <div className="space-y-6 lg:col-span-5">
             <div className="rounded-xl border border-white/[0.08] bg-[#181A21]/92 p-5 space-y-4">
               <div className="flex items-center justify-between">
                 <h2 className="font-display text-base font-semibold text-white">
-                  Plan &amp; Daily Quota
+                  Membership &amp; Token Pool
                 </h2>
                 <span className="font-mono text-xs text-[#FF5516]">
                   {tierDef.name} · {userProfile.billingCycle}
@@ -544,16 +561,21 @@ export const AccountSettingsView: React.FC<AccountSettingsViewProps> = ({
 
               <div>
                 <div className="flex justify-between text-xs">
-                  <span className="text-[#8E8E98]">AI prompts used today (UTC)</span>
-                  <span className="font-mono text-white tabular-nums">
-                    {dailyUsed} / {tierDef.dailyPromptLimit}
+                  <span className="text-[#8E8E98]">Available tokens (Plan + PAYG)</span>
+                  <span className="font-mono text-cyan-300 tabular-nums">
+                    {formatTokenCount(availableTokens)} tok
                   </span>
                 </div>
                 <div className="mt-2 h-2 overflow-hidden rounded-full bg-white/[0.07]">
                   <div
                     className="h-full rounded-full bg-[#FF5516] transition-all"
-                    style={{ width: `${dailyPct}%` }}
+                    style={{ width: `${tokenPoolPct}%` }}
                   />
+                </div>
+                <div className="mt-1.5 flex justify-between font-mono text-[10.5px] text-[#6B6B76] tabular-nums">
+                  <span>Plan: {formatTokenCount(userProfile.tokenBalance)}</span>
+                  <span>PAYG: {formatTokenCount(userProfile.paygTokenBalance)}</span>
+                  <span>Used: {formatTokenCount(userProfile.tokensUsed)}</span>
                 </div>
               </div>
 
@@ -563,18 +585,75 @@ export const AccountSettingsView: React.FC<AccountSettingsViewProps> = ({
                   <div className="mt-1 text-sm font-semibold text-white">{tierDef.maxTiles}</div>
                 </div>
                 <div className="rounded-lg border border-white/[0.06] bg-[#111319] p-3">
-                  <div className="text-[11px] text-[#6B6B76]">Gemini Thinking</div>
-                  <div className="mt-1 text-sm font-semibold text-white">{tierDef.thinkingMode}</div>
+                  <div className="text-[11px] text-[#6B6B76]">Membership Status</div>
+                  <div className={`mt-1 text-sm font-semibold ${memberActive ? 'text-emerald-400' : 'text-rose-400'}`}>
+                    {userProfile.subscriptionStatus === 'trialing'
+                      ? trialDaysLeft > 0
+                        ? `Trial (${trialDaysLeft}d left)`
+                        : 'Trial Expired'
+                      : userProfile.subscriptionStatus}
+                  </div>
                 </div>
               </div>
 
-              <button
-                type="button"
-                onClick={onOpenPricing}
-                className="w-full rounded-lg bg-white px-4 py-2 text-xs font-semibold text-[#050505] hover:bg-[#E4E4EA]"
-              >
-                Compare &amp; Upgrade Plans
-              </button>
+              {/* Membership-Gated PAYG Packs */}
+              <div className="border-t border-white/[0.07] pt-3.5">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-semibold text-white">Pay-As-You-Go Token Packs</span>
+                  <span className={`font-mono text-[10.5px] ${memberActive ? 'text-emerald-400' : 'text-amber-300'}`}>
+                    {memberActive ? 'Unlocked for Member' : 'Membership Required'}
+                  </span>
+                </div>
+                <div className="mt-2 grid grid-cols-3 gap-2">
+                  {PAYG_TOKEN_PACKS.map((pack) => (
+                    <button
+                      key={pack.id}
+                      type="button"
+                      disabled={!memberActive || !onBuyPaygTokens || buyingPackId === pack.id}
+                      onClick={() => {
+                        if (!onBuyPaygTokens) return;
+                        setBuyingPackId(pack.id);
+                        void onBuyPaygTokens(pack).finally(() => setBuyingPackId(null));
+                      }}
+                      className={`rounded-lg border p-2.5 text-left font-mono transition-colors ${
+                        memberActive
+                          ? 'border-white/[0.12] bg-[#111319] hover:border-[#FF5516]'
+                          : 'cursor-not-allowed border-white/[0.06] bg-[#111319] opacity-50'
+                      }`}
+                    >
+                      <div className="text-[11px] font-semibold text-white tabular-nums">
+                        +{formatTokenCount(pack.tokens)}
+                      </div>
+                      <div className="mt-0.5 text-[10px] text-[#FF875A]">
+                        {buyingPackId === pack.id ? 'Adding...' : `$${pack.priceUsd}`}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={onOpenPricing}
+                  className="flex-1 rounded-lg bg-white px-4 py-2 text-xs font-semibold text-[#050505] hover:bg-[#E4E4EA]"
+                >
+                  {memberActive ? 'Change Tier / View Fees' : 'Start 7-Day Free Trial'}
+                </button>
+                {memberActive && onCancelMembership && (
+                  <button
+                    type="button"
+                    disabled={cancelingPlan}
+                    onClick={() => {
+                      setCancelingPlan(true);
+                      void onCancelMembership().finally(() => setCancelingPlan(false));
+                    }}
+                    className="rounded-lg border border-rose-500/35 px-3 py-2 text-xs font-medium text-rose-300 hover:bg-rose-500/15 disabled:opacity-50"
+                  >
+                    {cancelingPlan ? 'Canceling...' : 'Cancel'}
+                  </button>
+                )}
+              </div>
             </div>
 
             <div className="rounded-xl border border-white/[0.08] bg-[#181A21]/92 p-5 space-y-2.5 text-xs">
@@ -588,7 +667,9 @@ export const AccountSettingsView: React.FC<AccountSettingsViewProps> = ({
               </div>
               <div className="flex justify-between text-[#8E8E98]">
                 <span>Subscription Status</span>
-                <span className="font-mono text-emerald-400">{userProfile.subscriptionStatus}</span>
+                <span className={`font-mono ${memberActive ? 'text-emerald-400' : 'text-amber-300'}`}>
+                  {userProfile.subscriptionStatus}
+                </span>
               </div>
               <div className="flex justify-between text-[#8E8E98]">
                 <span>Active Compute Backend</span>

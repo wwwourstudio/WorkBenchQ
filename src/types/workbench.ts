@@ -253,6 +253,27 @@ export interface AbBenchmarkComparison {
 export type SubscriptionTier = 'free' | 'pro' | 'lab';
 export type BillingCycle = 'monthly' | 'annual';
 
+export type TokenActionKey =
+  | 'chat_low'
+  | 'chat_medium'
+  | 'chat_high'
+  | 'research_launch'
+  | 'research_followup'
+  | 'qpu_dispatch'
+  | 'mesh_sync'
+  | 'mesh_fault_op'
+  | 'stress_audit'
+  | 'auto_distill'
+  | 'codegen_export';
+
+export interface PaygTokenPack {
+  id: 'pack_50k' | 'pack_250k' | 'pack_1m';
+  label: string;
+  tokens: number;
+  priceUsd: number;
+  ratePer1kUsd: string;
+}
+
 export interface UserProfileDoc {
   uid: string;
   email: string;
@@ -263,6 +284,10 @@ export interface UserProfileDoc {
   subscriptionStatus: 'active' | 'trialing' | 'canceled';
   dailyPromptCount: number;
   usageDate: string;
+  tokenBalance: number;
+  paygTokenBalance: number;
+  tokensUsed: number;
+  trialEndsAtMs?: number;
 }
 
 export interface ChatThreadDoc {

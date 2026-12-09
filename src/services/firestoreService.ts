@@ -29,6 +29,7 @@ import {
   SubscriptionTier,
   UserProfileDoc,
 } from '../types/workbench';
+import { hasActiveMembership, STARTER_TRIAL_DAYS, TIER_DEFINITIONS } from '../config/tiers';
 
 export enum OperationType {
   CREATE = 'create',
@@ -136,17 +137,29 @@ function clampInt(value: number, min: number, max: number, fallback: number): nu
 const inFlightProfiles = new Map<string, Promise<UserProfileDoc>>();
 
 function docToUserProfile(user: User, data: Record<string, unknown>): UserProfileDoc {
+  const tier = ((data.tier as SubscriptionTier) || 'free');
+  const defaultTokens = TIER_DEFINITIONS[tier].includedMonthlyTokens;
   return {
     uid: String(data.uid ?? user.uid),
     email: String(data.email ?? user.email ?? 'user@workbench.local'),
     displayName: String(data.displayName ?? user.displayName ?? 'Operator'),
     photoUrl: typeof data.photoUrl === 'string' ? data.photoUrl : undefined,
-    tier: (data.tier as SubscriptionTier) || 'free',
+    tier,
     billingCycle: (data.billingCycle as BillingCycle) || 'monthly',
     subscriptionStatus:
-      (data.subscriptionStatus as UserProfileDoc['subscriptionStatus']) || 'active',
+      (data.subscriptionStatus as UserProfileDoc['subscriptionStatus']) || 'trialing',
     dailyPromptCount: Number(data.dailyPromptCount ?? 0),
     usageDate: String(data.usageDate ?? getTodayUtcDate()),
+    tokenBalance:
+      typeof data.tokenBalance === 'number' ? Math.max(0, Math.round(data.tokenBalance)) : defaultTokens,
+    paygTokenBalance:
+      typeof data.paygTokenBalance === 'number' ? Math.max(0, Math.round(data.paygTokenBalance)) : 0,
+    tokensUsed:
+      typeof data.tokensUsed === 'number' ? Math.max(0, Math.round(data.tokensUsed)) : 0,
+    trialEndsAtMs:
+      typeof data.trialEndsAtMs === 'number' && data.trialEndsAtMs > 0
+        ? Math.round(data.trialEndsAtMs)
+        : undefined,
   };
 }
 
@@ -174,15 +187,21 @@ export async function ensureUserProfile(user: User): Promise<UserProfileDoc> {
     const today = getTodayUtcDate();
     const displayName = (user.displayName || user.email?.split('@')[0] || 'Operator').slice(0, 120);
     const email = (user.email || `${user.uid}@workbench.local`).slice(0, 256);
+    const trialEndsAtMs = Date.now() + STARTER_TRIAL_DAYS * 86_400_000;
+    const starterTokens = TIER_DEFINITIONS.free.includedMonthlyTokens;
     const payload: Record<string, unknown> = {
       uid: user.uid,
       email,
       displayName,
       tier: 'free',
       billingCycle: 'monthly',
-      subscriptionStatus: 'active',
+      subscriptionStatus: 'trialing',
       dailyPromptCount: 0,
       usageDate: today,
+      tokenBalance: starterTokens,
+      paygTokenBalance: 0,
+      tokensUsed: 0,
+      trialEndsAtMs,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     };
@@ -199,9 +218,13 @@ export async function ensureUserProfile(user: User): Promise<UserProfileDoc> {
         photoUrl: user.photoURL || undefined,
         tier: 'free',
         billingCycle: 'monthly',
-        subscriptionStatus: 'active',
+        subscriptionStatus: 'trialing',
         dailyPromptCount: 0,
         usageDate: today,
+        tokenBalance: starterTokens,
+        paygTokenBalance: 0,
+        tokensUsed: 0,
+        trialEndsAtMs,
       };
     } catch (error) {
       // Handle cross-tab race if another session created the profile between getDoc and setDoc
@@ -244,13 +267,48 @@ export async function updateUserTier(
   uid: string,
   tier: SubscriptionTier,
   billingCycle: BillingCycle,
-): Promise<void> {
+): Promise<{
+  tier: SubscriptionTier;
+  billingCycle: BillingCycle;
+  subscriptionStatus: 'active' | 'trialing';
+  tokenBalance: number;
+  trialEndsAtMs?: number;
+}> {
   const path = `users/${uid}`;
+  const isStarterTrial = tier === 'free';
+  const subscriptionStatus = isStarterTrial ? 'trialing' : 'active';
+  const tokenBalance = TIER_DEFINITIONS[tier].includedMonthlyTokens;
+  const trialEndsAtMs = isStarterTrial ? Date.now() + STARTER_TRIAL_DAYS * 86_400_000 : 0;
   try {
     await updateDoc(doc(db, 'users', uid), {
       tier,
       billingCycle,
-      subscriptionStatus: 'active',
+      subscriptionStatus,
+      tokenBalance,
+      trialEndsAtMs,
+      updatedAt: serverTimestamp(),
+    });
+    return {
+      tier,
+      billingCycle,
+      subscriptionStatus,
+      tokenBalance,
+      trialEndsAtMs: isStarterTrial ? trialEndsAtMs : undefined,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function cancelUserMembership(uid: string): Promise<void> {
+  const path = `users/${uid}`;
+  try {
+    await updateDoc(doc(db, 'users', uid), {
+      tier: 'free',
+      billingCycle: 'monthly',
+      subscriptionStatus: 'canceled',
+      tokenBalance: 0,
+      trialEndsAtMs: 0,
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
@@ -272,6 +330,70 @@ export async function updateUserDisplayName(uid: string, displayName: string): P
   }
 }
 
+export async function consumeUserTokens(
+  uid: string,
+  profile: UserProfileDoc,
+  costTokens: number,
+): Promise<{
+  tokenBalance: number;
+  paygTokenBalance: number;
+  tokensUsed: number;
+  dailyPromptCount: number;
+  usageDate: string;
+}> {
+  const path = `users/${uid}`;
+  const today = getTodayUtcDate();
+  const fee = clampInt(costTokens, 1, 1000000, 100);
+  const fromPlan = Math.min(profile.tokenBalance, fee);
+  const rem = fee - fromPlan;
+  const nextTokenBalance = Math.max(0, profile.tokenBalance - fromPlan);
+  const nextPaygBalance = Math.max(0, profile.paygTokenBalance - rem);
+  const nextTokensUsed = Math.min(100_000_000, profile.tokensUsed + fee);
+  const nextDaily =
+    profile.usageDate === today ? Math.min(10_000_000, profile.dailyPromptCount + fee) : fee;
+  try {
+    await updateDoc(doc(db, 'users', uid), {
+      tokenBalance: nextTokenBalance,
+      paygTokenBalance: nextPaygBalance,
+      tokensUsed: nextTokensUsed,
+      dailyPromptCount: nextDaily,
+      usageDate: today,
+      updatedAt: serverTimestamp(),
+    });
+    return {
+      tokenBalance: nextTokenBalance,
+      paygTokenBalance: nextPaygBalance,
+      tokensUsed: nextTokensUsed,
+      dailyPromptCount: nextDaily,
+      usageDate: today,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function purchasePaygTokenPack(
+  uid: string,
+  profile: UserProfileDoc,
+  packTokens: number,
+): Promise<{ paygTokenBalance: number }> {
+  if (!hasActiveMembership(profile)) {
+    throw new Error('An active or 7-day trialing membership is required to buy Pay-As-You-Go tokens.');
+  }
+  const path = `users/${uid}`;
+  const addTokens = clampInt(packTokens, 1000, 1_000_000, 50_000);
+  const nextPaygBalance = Math.min(50_000_000, Math.max(0, profile.paygTokenBalance) + addTokens);
+  try {
+    await updateDoc(doc(db, 'users', uid), {
+      paygTokenBalance: nextPaygBalance,
+      updatedAt: serverTimestamp(),
+    });
+    return { paygTokenBalance: nextPaygBalance };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
 export async function incrementDailyPromptUsage(
   uid: string,
   prevCount: number,
@@ -279,7 +401,7 @@ export async function incrementDailyPromptUsage(
 ): Promise<{ dailyPromptCount: number; usageDate: string }> {
   const path = `users/${uid}`;
   const today = getTodayUtcDate();
-  const nextCount = prevDate === today ? Math.min(100000, prevCount + 1) : 1;
+  const nextCount = prevDate === today ? Math.min(10_000_000, prevCount + 1) : 1;
   try {
     await updateDoc(doc(db, 'users', uid), {
       dailyPromptCount: nextCount,

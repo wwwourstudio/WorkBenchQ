@@ -2,7 +2,7 @@
   "entities": {
     "UserProfile": {
       "title": "UserProfile",
-      "description": "Authenticated user account profile, active monthly subscription tier, and daily AI prompt quota counter.",
+      "description": "Authenticated user account profile, active monthly subscription tier ($29 Starter w/ 7-day trial, $200 Pro, $1,000 Quantum Lab), token balance, and membership-gated PAYG token balance.",
       "type": "object",
       "properties": {
         "uid": {
@@ -49,6 +49,18 @@
           "minLength": 10,
           "maxLength": 10,
           "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "tokenBalance": {
+          "type": "integer"
+        },
+        "paygTokenBalance": {
+          "type": "integer"
+        },
+        "tokensUsed": {
+          "type": "integer"
+        },
+        "trialEndsAtMs": {
+          "type": "integer"
         },
         "createdAt": {
           "type": "string",

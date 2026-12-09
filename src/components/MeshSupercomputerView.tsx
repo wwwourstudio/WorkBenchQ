@@ -27,8 +27,11 @@ import {
 import {
   JEPA_AXIS_LABELS,
   MeshSupercomputerState,
+  MwpmVsJepaStressParams,
+  MwpmVsJepaStressResult,
   WGSL_MESH_SUPERQPU_JEPA_KERNEL,
 } from '../engine/meshSupercomputerEngine';
+import { TOKEN_FEE_SCHEDULE } from '../config/tiers';
 import { MeshNeuralTopologyCanvas } from './MeshNeuralTopologyCanvas';
 
 interface MeshSupercomputerViewProps {
@@ -50,6 +53,11 @@ interface MeshSupercomputerViewProps {
   onOpenQpuWizard: () => void;
   onOpenMeshSync: () => void;
   onOpenCompiler: () => void;
+  stressResult: MwpmVsJepaStressResult | null;
+  stressRunning: boolean;
+  stressProgress: number;
+  onRunDecoderStress: (params: MwpmVsJepaStressParams) => Promise<void>;
+  onRewarmShaderCache?: () => void;
 }
 
 type InspectorTab = 'lattice' | 'decoder' | 'stream';
@@ -72,12 +80,21 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
   onOpenQpuWizard,
   onOpenMeshSync,
   onOpenCompiler,
+  stressResult,
+  stressRunning,
+  stressProgress,
+  onRunDecoderStress,
+  onRewarmShaderCache,
 }) => {
   const [syncBusy, setSyncBusy] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
   const [showWgsl, setShowWgsl] = useState(false);
   const [chainOverlay, setChainOverlay] = useState<'both' | 'mwpm' | 'jepa'>('both');
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>('lattice');
+  const [stressDistance, setStressDistance] = useState<3 | 5>(5);
+  const [stressBitFlipPct, setStressBitFlipPct] = useState(8);
+  const [stressYCrosstalkPct, setStressYCrosstalkPct] = useState(35);
+  const [stressTrials, setStressTrials] = useState(240);
 
   const selectedPatch = useMemo(
     () =>
@@ -275,16 +292,25 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
                 }
               >
                 {superState.gpuTelemetry.shaderCacheStatus === 'cached'
-                  ? 'CACHED'
+                  ? `CACHED · ${superState.gpuTelemetry.shaderCacheHits} hits`
                   : superState.gpuTelemetry.shaderCacheStatus === 'warming'
                     ? 'WARMING'
                     : superState.gpuTelemetry.shaderCacheStatus === 'cpu_fallback'
-                      ? 'CPU'
-                      : 'COLD'}
+                      ? 'CPU PARITY'
+                      : superState.gpuTelemetry.shaderWarmedFromStorage
+                        ? 'MANIFEST WARM'
+                        : 'COLD'}
               </span>
             </div>
-            <div className="mt-0.5 font-mono tabular-nums text-sm font-semibold text-[#FF875A]">
-              {superState.gpuTelemetry.dispatchLatencyUs} µs
+            <div className="mt-0.5 flex items-baseline justify-between gap-2 font-mono tabular-nums">
+              <span className="text-sm font-semibold text-[#FF875A]">
+                {superState.gpuTelemetry.dispatchLatencyUs} µs
+              </span>
+              <span className="text-[10px] text-[#8C919F]">
+                {superState.gpuTelemetry.shaderCompileMs > 0
+                  ? `${superState.gpuTelemetry.shaderCompileMs}ms init`
+                  : '0ms stall'}
+              </span>
             </div>
           </div>
         </div>
@@ -897,13 +923,24 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
 
                   {showWgsl ? (
                     <div className="grid grid-cols-1 gap-1.5">
-                      <div className="flex items-center justify-between font-mono text-[10px] text-[#8C919F]">
+                      <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] text-[#8C919F]">
                         <span>{superState.gpuTelemetry.shaderCacheKey}</span>
-                        <span className="text-cyan-300">
-                          {superState.gpuTelemetry.shaderCacheStatus === 'cached'
-                            ? `Cached (${superState.gpuTelemetry.shaderCompileMs}ms async compile)`
-                            : superState.gpuTelemetry.shaderCacheStatus}
-                        </span>
+                        <div className="flex items-center gap-2">
+                          <span className="text-cyan-300">
+                            {superState.gpuTelemetry.shaderCacheStatus === 'cached'
+                              ? `Cached (${superState.gpuTelemetry.shaderCompileMs}ms async · ${superState.gpuTelemetry.shaderCacheHits} hits)`
+                              : superState.gpuTelemetry.shaderCacheStatus}
+                          </span>
+                          {onRewarmShaderCache && (
+                            <button
+                              type="button"
+                              onClick={onRewarmShaderCache}
+                              className="rounded border border-white/10 bg-white/[0.04] px-1.5 py-0.5 text-[9.5px] text-white hover:bg-white/[0.1]"
+                            >
+                              Re-warm
+                            </button>
+                          )}
+                        </div>
                       </div>
                       <pre className="max-h-48 overflow-auto rounded-lg border border-white/10 bg-[#0D0F14] p-2.5 font-mono text-[10px] leading-relaxed text-cyan-200">
                         {WGSL_MESH_SUPERQPU_JEPA_KERNEL}
@@ -1154,6 +1191,331 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
           </div>
         </section>
       </div>
+
+      {/* ROW 4: Dedicated MWPM vs JEPA Heavy Pauli Bit-Flip Stress Diagnostic Panel */}
+      <section className="rounded-xl border border-white/[0.08] bg-[#151820] p-4 sm:p-5">
+        <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(320px,0.85fr)_minmax(0,1.45fr)]">
+          {/* Left Controls */}
+          <div className="flex flex-col justify-between gap-4 border-b border-white/[0.07] pb-4 xl:border-b-0 xl:border-r xl:pb-0 xl:pr-5">
+            <div className="space-y-3.5">
+              <div>
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="text-xs font-semibold uppercase tracking-wider text-white">
+                    MWPM vs JEPA Bit-Flip Stress Diagnostic
+                  </h2>
+                  <span className="font-mono text-[10px] text-cyan-300">
+                    {TOKEN_FEE_SCHEDULE.stress_audit.unitLabel}
+                  </span>
+                </div>
+                <p className="mt-1 text-[11.5px] leading-relaxed text-[#8C919F]">
+                  Monte Carlo sweep comparing classical independent MWPM against the correlated JEPA latent decoder under heavy Pauli bit-flip noise.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div className="rounded-lg border border-white/[0.07] bg-[#101217] p-2.5">
+                  <div className="font-mono text-[10px] text-[#8C919F]">Code Distance</div>
+                  <div className="mt-1.5 grid grid-cols-2 gap-1 font-mono text-[11px]">
+                    {([3, 5] as const).map((d) => (
+                      <button
+                        key={d}
+                        type="button"
+                        disabled={stressRunning}
+                        onClick={() => setStressDistance(d)}
+                        className={`rounded py-1 font-semibold transition-colors ${
+                          stressDistance === d
+                            ? 'bg-cyan-600 text-white'
+                            : 'bg-white/[0.04] text-[#8C919F] hover:text-white'
+                        }`}
+                      >
+                        d={d}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="rounded-lg border border-white/[0.07] bg-[#101217] p-2.5">
+                  <div className="font-mono text-[10px] text-[#8C919F]">Monte Carlo Trials</div>
+                  <div className="mt-1.5 grid grid-cols-3 gap-1 font-mono text-[10.5px] tabular-nums">
+                    {[120, 240, 400].map((cnt) => (
+                      <button
+                        key={cnt}
+                        type="button"
+                        disabled={stressRunning}
+                        onClick={() => setStressTrials(cnt)}
+                        className={`rounded py-1 font-semibold transition-colors ${
+                          stressTrials === cnt
+                            ? 'bg-[#FF5516] text-white'
+                            : 'bg-white/[0.04] text-[#8C919F] hover:text-white'
+                        }`}
+                      >
+                        {cnt}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-3 rounded-lg border border-white/[0.07] bg-[#101217] p-3">
+                <div>
+                  <div className="flex items-center justify-between font-mono text-[11px] tabular-nums">
+                    <span className="text-[#A1A1AA]">Physical Bit-Flip Noise (p_X)</span>
+                    <span className="font-semibold text-rose-400">{stressBitFlipPct}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={2}
+                    max={16}
+                    step={1}
+                    disabled={stressRunning}
+                    value={stressBitFlipPct}
+                    onChange={(e) => setStressBitFlipPct(Number(e.target.value))}
+                    className="mt-1.5 w-full accent-[#FF5516]"
+                  />
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between font-mono text-[11px] tabular-nums">
+                    <span className="text-[#A1A1AA]">Correlated Pauli-Y Crosstalk Ratio</span>
+                    <span className="font-semibold text-amber-300">{stressYCrosstalkPct}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={80}
+                    step={5}
+                    disabled={stressRunning}
+                    value={stressYCrosstalkPct}
+                    onChange={(e) => setStressYCrosstalkPct(Number(e.target.value))}
+                    className="mt-1.5 w-full accent-amber-400"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              disabled={stressRunning}
+              onClick={() =>
+                void onRunDecoderStress({
+                  distance: stressDistance,
+                  physicalErrorPct: stressBitFlipPct,
+                  yCrosstalkPct: stressYCrosstalkPct,
+                  trials: stressTrials,
+                })
+              }
+              className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#FF5516] px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-[#e5490e] disabled:opacity-60 whitespace-nowrap"
+            >
+              <Flame className={`h-3.5 w-3.5 ${stressRunning ? 'animate-spin' : ''}`} />
+              <span>
+                {stressRunning
+                  ? `Running Stress Sweep (${stressProgress}%)...`
+                  : `Run MWPM vs JEPA Stress (${stressTrials} trials)`}
+              </span>
+            </button>
+          </div>
+
+          {/* Right Benchmark Telemetry & Curves */}
+          <div className="grid grid-cols-1 gap-3">
+            {!stressResult ? (
+              <div className="flex min-h-[240px] flex-col items-center justify-center rounded-xl border border-dashed border-white/10 bg-[#101217] p-6 text-center">
+                <ShieldCheck className="h-6 w-6 text-cyan-400" />
+                <div className="mt-2 text-xs font-semibold text-white">
+                  Ready to Stress-Test Classical MWPM vs JEPA Latent Decoder
+                </div>
+                <p className="mt-1 max-w-md text-[11.5px] leading-relaxed text-[#8C919F]">
+                  Executes real rotated [[d²,1,d]] surface-code syndrome extraction and homological X_L/Z_L failure verification across {stressTrials} Monte Carlo bit-flip shots plus a 2%–14% error sweep.
+                </p>
+              </div>
+            ) : (
+              <>
+                <div className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-white/[0.08] bg-white/[0.08] font-mono tabular-nums sm:grid-cols-4">
+                  <div className="bg-[#101217] p-3">
+                    <div className="text-[10px] uppercase text-[#8C919F]">MWPM Logical p_L</div>
+                    <div className="mt-0.5 text-base font-semibold text-amber-300">
+                      {stressResult.mwpmLogicalErrorPct}%
+                    </div>
+                    <div className="text-[10px] text-[#8C919F]">
+                      {stressResult.mwpmFailCount}/{stressResult.trials} fail
+                    </div>
+                  </div>
+                  <div className="bg-[#101217] p-3">
+                    <div className="text-[10px] uppercase text-[#8C919F]">JEPA Logical p_L</div>
+                    <div className="mt-0.5 text-base font-semibold text-emerald-400">
+                      {stressResult.jepaLogicalErrorPct}%
+                    </div>
+                    <div className="text-[10px] text-[#8C919F]">
+                      {stressResult.jepaFailCount}/{stressResult.trials} fail
+                    </div>
+                  </div>
+                  <div className="bg-[#101217] p-3">
+                    <div className="text-[10px] uppercase text-[#8C919F]">Error Suppression</div>
+                    <div className="mt-0.5 text-base font-semibold text-cyan-300">
+                      {stressResult.suppressionRatio}×
+                    </div>
+                    <div className="text-[10px] text-[#8C919F]">
+                      {stressResult.mwpmOnlyFailures} MWPM-only fails
+                    </div>
+                  </div>
+                  <div className="bg-[#101217] p-3">
+                    <div className="text-[10px] uppercase text-[#8C919F]">Avg Defect Weight</div>
+                    <div className="mt-0.5 text-base font-semibold text-white">
+                      {stressResult.avgJepaWeight} vs {stressResult.avgMwpmWeight}
+                    </div>
+                    <div className="text-[10px] text-[#8C919F]">
+                      d={stressResult.distance} · {stressResult.durationMs} ms
+                    </div>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
+                  {/* Sweep Curve SVG */}
+                  <div className="rounded-lg border border-white/[0.07] bg-[#101217] p-3">
+                    <div className="mb-2 flex items-center justify-between font-mono text-[10.5px] text-[#8C919F]">
+                      <span>PHYSICAL BIT-FLIP SWEEP (p_X = 2% → 14%)</span>
+                      <span className="text-white">η_Y={stressResult.yCrosstalkPct}%</span>
+                    </div>
+                    {(() => {
+                      const pts = stressResult.sweepPoints;
+                      const w = 380;
+                      const h = 132;
+                      const maxY = Math.max(
+                        10,
+                        ...pts.map((p) => Math.max(p.mwpmLogicalErrorPct, p.jepaLogicalErrorPct)),
+                      );
+                      const px = (i: number) => 28 + (i / Math.max(1, pts.length - 1)) * (w - 44);
+                      const py = (val: number) => h - 22 - (Math.min(maxY, val) / maxY) * (h - 36);
+                      const mwpmPath = pts
+                        .map((p, i) => `${i === 0 ? 'M' : 'L'}${px(i).toFixed(1)},${py(p.mwpmLogicalErrorPct).toFixed(1)}`)
+                        .join(' ');
+                      const jepaPath = pts
+                        .map((p, i) => `${i === 0 ? 'M' : 'L'}${px(i).toFixed(1)},${py(p.jepaLogicalErrorPct).toFixed(1)}`)
+                        .join(' ');
+                      return (
+                        <svg viewBox={`0 0 ${w} ${h}`} className="h-36 w-full select-none">
+                          <line x1="28" y1={h - 22} x2={w - 14} y2={h - 22} stroke="rgba(255,255,255,0.12)" />
+                          <line x1="28" y1="10" x2="28" y2={h - 22} stroke="rgba(255,255,255,0.12)" />
+                          <path d={mwpmPath} fill="none" stroke="#F59E0B" strokeWidth="2" />
+                          <path d={jepaPath} fill="none" stroke="#10B981" strokeWidth="2.2" />
+                          {pts.map((p, i) => (
+                            <g key={p.physicalErrorPct}>
+                              <circle cx={px(i)} cy={py(p.mwpmLogicalErrorPct)} r="3" fill="#F59E0B" />
+                              <circle cx={px(i)} cy={py(p.jepaLogicalErrorPct)} r="3" fill="#10B981" />
+                              <text
+                                x={px(i)}
+                                y={h - 7}
+                                textAnchor="middle"
+                                fontSize="9"
+                                fontFamily="monospace"
+                                fill="#8C919F"
+                              >
+                                {p.physicalErrorPct}%
+                              </text>
+                            </g>
+                          ))}
+                          <text x="4" y="18" fontSize="8.5" fontFamily="monospace" fill="#8C919F">
+                            {maxY.toFixed(0)}%
+                          </text>
+                          <text x="8" y={h - 22} fontSize="8.5" fontFamily="monospace" fill="#8C919F">
+                            0%
+                          </text>
+                        </svg>
+                      );
+                    })()}
+                    <div className="mt-1 flex items-center justify-between font-mono text-[10px] text-[#8C919F]">
+                      <div className="flex items-center gap-3">
+                        <span className="text-amber-300">— Classical MWPM</span>
+                        <span className="text-emerald-400">— JEPA Correlated</span>
+                      </div>
+                      <span>JEPA-only fails: {stressResult.jepaOnlyFailures}</span>
+                    </div>
+                  </div>
+
+                  {/* Concrete Syndrome Disagreement Sample */}
+                  <div className="rounded-lg border border-white/[0.07] bg-[#101217] p-3 font-mono text-[10.5px]">
+                    <div className="flex items-center justify-between text-[#8C919F]">
+                      <span>SAMPLE SYNDROME AUDIT</span>
+                      {stressResult.sampleDisagreement && (
+                        <span className="text-cyan-300">
+                          Trial #{stressResult.sampleDisagreement.trialIndex} · {stressResult.sampleDisagreement.violatedStabilizers} sym
+                        </span>
+                      )}
+                    </div>
+                    {stressResult.sampleDisagreement ? (
+                      <div className="mt-2.5 flex items-center gap-4">
+                        <div
+                          className="grid gap-1 shrink-0"
+                          style={{
+                            gridTemplateColumns: `repeat(${stressResult.sampleDisagreement.distance}, minmax(0, 1fr))`,
+                          }}
+                        >
+                          {stressResult.sampleDisagreement.dataErrorsX.map((ex, idx) => {
+                            const ez = stressResult.sampleDisagreement!.dataErrorsZ[idx] ?? 0;
+                            return (
+                              <span
+                                key={idx}
+                                className={`flex h-5 w-5 items-center justify-center rounded text-[9px] font-bold ${
+                                  ex && ez
+                                    ? 'bg-amber-500 text-black'
+                                    : ex
+                                      ? 'bg-rose-500 text-white'
+                                      : ez
+                                        ? 'bg-cyan-500 text-black'
+                                        : 'bg-white/[0.06] text-[#6B7080]'
+                                }`}
+                              >
+                                {ex && ez ? 'Y' : ex ? 'X' : ez ? 'Z' : '·'}
+                              </span>
+                            );
+                          })}
+                        </div>
+
+                        <div className="min-w-0 flex-1 space-y-1.5 text-[10.5px]">
+                          <div className="flex items-center justify-between">
+                            <span className="text-amber-300">MWPM (w={stressResult.sampleDisagreement.mwpmDefectWeight})</span>
+                            <span
+                              className={
+                                stressResult.sampleDisagreement.mwpmFailX || stressResult.sampleDisagreement.mwpmFailZ
+                                  ? 'font-semibold text-rose-400'
+                                  : 'text-emerald-400'
+                              }
+                            >
+                              {stressResult.sampleDisagreement.mwpmFailX || stressResult.sampleDisagreement.mwpmFailZ
+                                ? `FAIL ${stressResult.sampleDisagreement.mwpmFailX ? 'X_L' : ''}${stressResult.sampleDisagreement.mwpmFailZ ? 'Z_L' : ''}`
+                                : 'PASS'}
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between">
+                            <span className="text-emerald-300">JEPA (w={stressResult.sampleDisagreement.jepaDefectWeight})</span>
+                            <span
+                              className={
+                                stressResult.sampleDisagreement.jepaFailX || stressResult.sampleDisagreement.jepaFailZ
+                                  ? 'font-semibold text-rose-400'
+                                  : 'font-semibold text-emerald-400'
+                              }
+                            >
+                              {stressResult.sampleDisagreement.jepaFailX || stressResult.sampleDisagreement.jepaFailZ
+                                ? `FAIL ${stressResult.sampleDisagreement.jepaFailX ? 'X_L' : ''}${stressResult.sampleDisagreement.jepaFailZ ? 'Z_L' : ''}`
+                                : 'PASS'}
+                            </span>
+                          </div>
+                          <div className="text-[10px] text-[#8C919F]">
+                            Red=Pauli-X bit-flip · Amber=Correlated-Y
+                          </div>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="mt-4 text-center text-[#8C919F]">
+                        Zero logical decoder failures observed in this batch. Increase bit-flip rate to stress beyond break-even threshold.
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      </section>
     </div>
   );
 };

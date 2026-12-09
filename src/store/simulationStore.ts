@@ -24,11 +24,17 @@ import {
   SealedWindowHeader,
   StepBatchReport,
   TileFrame4D,
+  TokenActionKey,
   UserProfileDoc,
   WgpuAdapterDiagnostics,
   WgpuTransportMode,
 } from '../types/workbench';
-import { TIER_DEFINITIONS } from '../config/tiers';
+import {
+  formatTokenCount,
+  getTotalAvailableTokens,
+  hasActiveMembership,
+  TIER_DEFINITIONS,
+} from '../config/tiers';
 import {
   computeEnvelopeHash,
   createDefaultEnvelope,
@@ -73,7 +79,11 @@ import {
   dispatchSuperQpuWebGpuKernel,
   injectMeshPhysicalBitFlip,
   MeshSupercomputerState,
+  MwpmVsJepaStressParams,
+  MwpmVsJepaStressResult,
   prewarmSuperQpuWebGpuPipeline,
+  rewarmSuperQpuWebGpuPipeline,
+  runMwpmVsJepaStressDiagnosticAsync,
   stepMeshSupercomputer,
   syncSupercomputerWithFleet,
 } from '../engine/meshSupercomputerEngine';
@@ -124,6 +134,9 @@ export interface SimulationState {
   hasFailureSamples: boolean;
   superQpuState: MeshSupercomputerState;
   localMeshOps: QuantumMeshOpDoc[];
+  meshStressResult: MwpmVsJepaStressResult | null;
+  meshStressRunning: boolean;
+  meshStressProgress: number;
 }
 
 const HIGH_RATE_TABS = new Set<NavTab>([
@@ -174,6 +187,7 @@ class SimulationStore {
   private webgpuBooted = false;
   private onToast: ((msg: string) => void) | null = null;
   private onRequirePricing: (() => void) | null = null;
+  private onBillTokenAction: ((action: TokenActionKey) => Promise<boolean>) | null = null;
   private activeFleetCache: ConnectedQpuNode[] = [];
   private seenOpIds = new Set<string>();
 
@@ -304,6 +318,9 @@ class SimulationStore {
       hasFailureSamples: false,
       superQpuState: createInitialMeshSupercomputerState([], solverResult, preset.qasm, jepaState, envelope),
       localMeshOps: [],
+      meshStressResult: null,
+      meshStressRunning: false,
+      meshStressProgress: 0,
     };
   }
 
@@ -349,6 +366,15 @@ class SimulationStore {
   setUiCallbacks(onToast: (msg: string) => void, onRequirePricing: () => void): void {
     this.onToast = onToast;
     this.onRequirePricing = onRequirePricing;
+  }
+
+  setTokenBillingHandler(handler: ((action: TokenActionKey) => Promise<boolean>) | null): void {
+    this.onBillTokenAction = handler;
+  }
+
+  private async billTokens(action: TokenActionKey): Promise<boolean> {
+    if (!this.onBillTokenAction) return true;
+    return this.onBillTokenAction(action);
   }
 
   private handleVisibilityChange = (): void => {
@@ -410,6 +436,41 @@ class SimulationStore {
             shaderCacheStatus: meta.shaderCacheStatus,
             shaderCompileMs: meta.shaderCompileMs,
             shaderCacheKey: meta.shaderCacheKey,
+            shaderCacheHits: meta.shaderCacheHits,
+            shaderWarmedFromStorage: meta.shaderWarmedFromStorage,
+          },
+        },
+      });
+    });
+  };
+
+  rewarmMeshWebGpu = (): void => {
+    const currGpu = this.state.superQpuState.gpuTelemetry;
+    this.patch({
+      superQpuState: {
+        ...this.state.superQpuState,
+        gpuTelemetry: {
+          ...currGpu,
+          shaderCacheStatus: currGpu.shaderCacheStatus === 'cpu_fallback' ? 'cpu_fallback' : 'warming',
+        },
+      },
+    });
+    void rewarmSuperQpuWebGpuPipeline().then((meta) => {
+      const latest = this.state.superQpuState;
+      this.patch({
+        superQpuState: {
+          ...latest,
+          gpuTelemetry: {
+            ...latest.gpuTelemetry,
+            executionPath:
+              meta.shaderCacheStatus === 'cached'
+                ? 'webgpu_hardware'
+                : 'q15_cpu_parity',
+            shaderCacheStatus: meta.shaderCacheStatus,
+            shaderCompileMs: meta.shaderCompileMs,
+            shaderCacheKey: meta.shaderCacheKey,
+            shaderCacheHits: meta.shaderCacheHits,
+            shaderWarmedFromStorage: meta.shaderWarmedFromStorage,
           },
         },
       });
@@ -419,6 +480,9 @@ class SimulationStore {
   private scheduleWebGpuBoot(): void {
     if (this.webgpuBooted || typeof window === 'undefined') return;
     this.webgpuBooted = true;
+
+    // Eagerly compile & cache the Mesh WGSL pipeline immediately off the main frame
+    this.prewarmMeshWebGpu();
 
     const boot = () => {
       void this.engine.initWebGpu(512).then((kind) => {
@@ -431,7 +495,6 @@ class SimulationStore {
             this.patch({ wgpuDiagnostics: diag, backend: diag.backend });
           });
       });
-      this.prewarmMeshWebGpu();
     };
 
     const winWithIdle = window as Window & {
@@ -981,8 +1044,9 @@ class SimulationStore {
     this.onToast?.('Rolled back to verified anchor and rotated PQC KEM epoch');
   };
 
-  runStressTest = async (customWeights?: number[]): Promise<void> => {
+  runStressTest = async (customWeights?: number[], skipBilling = false): Promise<void> => {
     if (this.state.stressRunning) return;
+    if (!skipBilling && !(await this.billTokens('stress_audit'))) return;
     this.patch({ stressRunning: true, stressProgress: 0 });
     try {
       const t0 = performance.now();
@@ -1013,12 +1077,38 @@ class SimulationStore {
   };
 
   autoDistill = async (): Promise<void> => {
+    if (!(await this.billTokens('auto_distill'))) return;
     const evolved = autoDistillWeightsQ15(this.state.weightsQ15, this.failureSamples);
     this.patch({
       weightsQ15: evolved,
       distillationGen: this.state.distillationGen + 1,
     });
-    await this.runStressTest(evolved);
+    await this.runStressTest(evolved, true);
+  };
+
+  runMeshDecoderStress = async (params: MwpmVsJepaStressParams): Promise<void> => {
+    if (this.state.meshStressRunning) return;
+    if (!(await this.billTokens('stress_audit'))) return;
+    this.patch({ meshStressRunning: true, meshStressProgress: 0 });
+    try {
+      const result = await runMwpmVsJepaStressDiagnosticAsync(
+        {
+          ...params,
+          jepaLatentCosinePct: this.state.jepaState.latentCosinePct,
+        },
+        (pct) => {
+          this.patch({ meshStressProgress: pct });
+        },
+      );
+      this.patch({ meshStressResult: result });
+      this.onToast?.(
+        `MWPM vs JEPA (${result.trials} trials, d=${result.distance}): MWPM ${result.mwpmLogicalErrorPct}% vs JEPA ${result.jepaLogicalErrorPct}% (${result.suppressionRatio}× gain)`,
+      );
+    } catch {
+      this.onToast?.('MWPM vs JEPA stress diagnostic encountered an error.');
+    } finally {
+      this.patch({ meshStressRunning: false });
+    }
   };
 
   recordJournalEvent = (
@@ -1286,6 +1376,7 @@ class SimulationStore {
     fleetNodes: ConnectedQpuNode[],
     ctx: { activeMesh: QuantumMeshDoc | null; uid?: string; displayName?: string },
   ): Promise<void> => {
+    if (!(await this.billTokens('mesh_sync'))) return;
     const s = this.state;
     const winHash = s.latestReport?.traceHash ?? s.envelope.envelopeHash;
     const actorUid = ctx.uid || 'local_operator';
@@ -1394,6 +1485,7 @@ class SimulationStore {
     ctx: { activeMesh: QuantumMeshDoc | null; uid?: string; displayName?: string },
     opts?: { qubitIndex?: number; burstCount?: number; modeOverride?: MeshBitFlipMode; pauli?: PauliBasis },
   ): Promise<void> => {
+    if (!(await this.billTokens('mesh_fault_op'))) return;
     const s = this.state;
     const mode = opts?.modeOverride ?? s.superQpuState.bitFlipMode;
     const pauli = opts?.pauli ?? s.superQpuState.pauliBasis;
@@ -1501,6 +1593,7 @@ class SimulationStore {
     ctx: { activeMesh: QuantumMeshDoc | null; uid?: string; displayName?: string },
   ): Promise<void> => {
     if (fleetNodes.length === 0) return;
+    if (!(await this.billTokens('mesh_fault_op'))) return;
     const s = this.state;
     const actorUid = ctx.uid || 'local_operator';
     const actorName = ctx.displayName || 'WorkBench Operator';
@@ -1612,6 +1705,7 @@ class SimulationStore {
       this.onToast?.('No healthy synced QPUs available for dispatch');
       return;
     }
+    if (!(await this.billTokens('qpu_dispatch'))) return;
 
     try {
       await this.executeSingleTick();
@@ -1717,8 +1811,11 @@ class SimulationStore {
       (acc, n) => acc + (n.status === 'synced' ? n.qubitCapacity : 0),
       0,
     );
+    const planLabel = userProfile
+      ? `${TIER_DEFINITIONS[userProfile.tier].name} (${hasActiveMembership(userProfile) ? userProfile.subscriptionStatus : 'inactive'}, ${formatTokenCount(getTotalAvailableTokens(userProfile))} tok)`
+      : 'Guest';
     return [
-      `Plan: ${userProfile ? TIER_DEFINITIONS[userProfile.tier].name : 'Guest'} | Backend: ${s.forceCpu ? 'CPU Q15 Fallback' : s.backend} | Regime: ${s.regime} | Modality: ${s.modality}`,
+      `Plan: ${planLabel} | Backend: ${s.forceCpu ? 'CPU Q15 Fallback' : s.backend} | Regime: ${s.regime} | Modality: ${s.modality}`,
       `QPU Mesh: ${hasConnectedQpu ? `${syncedCount}/${fleetNodes.length} QPUs synced (${totalQ}Q pooled): ${fleetNodes.map((n) => n.backendId).join(', ')}` : 'No QPU connected yet (prompt user to run wgpu step-through)'}`,
       `Envelope: eps_q15=${s.envelope.epsQ15}, max_delta_q15=${s.envelope.maxDeltaQ15}, max_resync_ticks=${s.envelope.maxResyncTicks}, W=${s.envelope.batchWindowTicks}`,
       s.latestReport
@@ -1729,7 +1826,8 @@ class SimulationStore {
     ].join('\n');
   }
 
-  exportFullBundle = (userProfile: UserProfileDoc | null): void => {
+  exportFullBundle = async (userProfile: UserProfileDoc | null): Promise<void> => {
+    if (!(await this.billTokens('codegen_export'))) return;
     const s = this.state;
     const artifacts = generateProductionArtifacts(s.envelope, s.weightsQ15);
     const bundle = {
