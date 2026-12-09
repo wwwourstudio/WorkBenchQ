@@ -1,0 +1,978 @@
+import React, { useEffect, useState } from 'react';
+import { User } from 'firebase/auth';
+import {
+  Activity,
+  CheckCircle2,
+  Cpu,
+  FolderOpen,
+  HardDrive,
+  KeyRound,
+  LogOut,
+  MailCheck,
+  Network,
+  Plus,
+  RefreshCw,
+  Save,
+  Settings2,
+  Sliders,
+  Trash2,
+  UserCheck,
+} from 'lucide-react';
+import {
+  ComputeBackendKind,
+  ConnectedQpuNode,
+  CouplingRegime,
+  GateEnvelope,
+  ModalityKind,
+  QuantumMeshDoc,
+  QuantumWorkspaceDoc,
+  UserProfileDoc,
+  UserWorkspacePrefs,
+  WgpuAdapterDiagnostics,
+} from '../types/workbench';
+import { TIER_DEFINITIONS } from '../config/tiers';
+import { ENVELOPE_PRESETS } from '../engine/leanSpecs';
+import { getTodayUtcDate } from '../services/firestoreService';
+
+interface AccountSettingsViewProps {
+  firebaseUser: User | null;
+  userProfile: UserProfileDoc | null;
+  wgpuDiagnostics: WgpuAdapterDiagnostics | null;
+  backend: ComputeBackendKind;
+  forceCpu: boolean;
+  onToggleForceCpu: () => void;
+  onProbeWgpu: () => Promise<WgpuAdapterDiagnostics>;
+  fleetNodes: ConnectedQpuNode[];
+  activeMesh: QuantumMeshDoc | null;
+  ownedMeshes: QuantumMeshDoc[];
+  savedWorkspaces: QuantumWorkspaceDoc[];
+  envelope: GateEnvelope;
+  onUpdateEnvelope: (patch: Partial<GateEnvelope>) => void;
+  onApplyPreset: (key: 'tight' | 'balanced' | 'throughput') => void;
+  regime: CouplingRegime;
+  onChangeRegime: (regime: CouplingRegime) => void;
+  modality: ModalityKind;
+  onChangeModality: (modality: ModalityKind) => void;
+  tileCount: number;
+  onChangeTileCount: (count: number) => void;
+  prefs: UserWorkspacePrefs;
+  onUpdatePrefs: (patch: Partial<UserWorkspacePrefs>) => void;
+  onResetPrefs: () => void;
+  onUpdateDisplayName: (displayName: string) => Promise<void>;
+  onSendVerification: () => Promise<void>;
+  onReloadAuthUser: () => Promise<void>;
+  onSendPasswordReset: (email: string) => Promise<void>;
+  onSignOut: () => Promise<void>;
+  onOpenPricing: () => void;
+  onOpenQpuConnect: () => void;
+  onOpenMeshSync: () => void;
+  onSelectMesh: (mesh: QuantumMeshDoc) => void;
+  onToggleNodeDrift: (nodeId: string) => Promise<void>;
+  onRemoveNode: (nodeId: string) => Promise<void>;
+  onSaveWorkspace: (name: string) => Promise<void>;
+  onLoadWorkspace: (ws: QuantumWorkspaceDoc) => void;
+}
+
+export const AccountSettingsView: React.FC<AccountSettingsViewProps> = ({
+  firebaseUser,
+  userProfile,
+  wgpuDiagnostics,
+  backend,
+  forceCpu,
+  onToggleForceCpu,
+  onProbeWgpu,
+  fleetNodes,
+  activeMesh,
+  ownedMeshes,
+  savedWorkspaces,
+  envelope,
+  onUpdateEnvelope,
+  onApplyPreset,
+  regime,
+  onChangeRegime,
+  modality,
+  onChangeModality,
+  tileCount,
+  onChangeTileCount,
+  prefs,
+  onUpdatePrefs,
+  onResetPrefs,
+  onUpdateDisplayName,
+  onSendVerification,
+  onReloadAuthUser,
+  onSendPasswordReset,
+  onSignOut,
+  onOpenPricing,
+  onOpenQpuConnect,
+  onOpenMeshSync,
+  onSelectMesh,
+  onToggleNodeDrift,
+  onRemoveNode,
+  onSaveWorkspace,
+  onLoadWorkspace,
+}) => {
+  const [section, setSection] = useState<'account' | 'systems' | 'settings'>('account');
+  const [displayNameDraft, setDisplayNameDraft] = useState(userProfile?.displayName ?? '');
+  const [savingName, setSavingName] = useState(false);
+  const [probingGpu, setProbingGpu] = useState(false);
+  const [newWorkspaceName, setNewWorkspaceName] = useState('');
+  const [savingWorkspace, setSavingWorkspace] = useState(false);
+  const [verifyingBusy, setVerifyingBusy] = useState(false);
+  const [webAuthnSupport, setWebAuthnSupport] = useState<'checking' | 'platform_ready' | 'browser_only' | 'unsupported'>('checking');
+
+  useEffect(() => {
+    setDisplayNameDraft(userProfile?.displayName ?? '');
+  }, [userProfile?.displayName]);
+
+  useEffect(() => {
+    let active = true;
+    if (typeof window === 'undefined' || typeof window.PublicKeyCredential === 'undefined') {
+      setWebAuthnSupport('unsupported');
+      return;
+    }
+    if (typeof window.PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable === 'function') {
+      void window.PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable()
+        .then((ok) => {
+          if (active) setWebAuthnSupport(ok ? 'platform_ready' : 'browser_only');
+        })
+        .catch(() => {
+          if (active) setWebAuthnSupport('browser_only');
+        });
+    } else {
+      setWebAuthnSupport('browser_only');
+    }
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  if (!userProfile || !firebaseUser) {
+    return null;
+  }
+
+  const tierDef = TIER_DEFINITIONS[userProfile.tier];
+  const todayUtc = getTodayUtcDate();
+  const dailyUsed = userProfile.usageDate === todayUtc ? userProfile.dailyPromptCount : 0;
+  const dailyPct = Math.min(100, Math.round((dailyUsed / Math.max(1, tierDef.dailyPromptLimit)) * 100));
+  const providers = firebaseUser.providerData.map((p) =>
+    p.providerId === 'google.com' ? 'Google' : p.providerId === 'password' ? 'Email & Password' : p.providerId,
+  );
+  const isEmailPasswordUser = firebaseUser.providerData.some((p) => p.providerId === 'password');
+  const syncedQpuCount = fleetNodes.filter((n) => n.status === 'synced').length;
+  const pooledQubits = fleetNodes.reduce((acc, n) => acc + (n.status === 'synced' ? n.qubitCapacity : 0), 0);
+
+  const handleSaveName = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!displayNameDraft.trim() || savingName) return;
+    setSavingName(true);
+    try {
+      await onUpdateDisplayName(displayNameDraft.trim());
+    } finally {
+      setSavingName(false);
+    }
+  };
+
+  const handleSaveWs = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const label =
+      newWorkspaceName.trim() ||
+      `Snapshot ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+    setSavingWorkspace(true);
+    try {
+      await onSaveWorkspace(label);
+      setNewWorkspaceName('');
+    } finally {
+      setSavingWorkspace(false);
+    }
+  };
+
+  return (
+    <div className="mx-auto max-w-[1320px] space-y-6 px-6 py-7">
+      {/* Header Profile Summary */}
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/[0.08] pb-6">
+        <div className="flex items-center gap-4">
+          {userProfile.photoUrl ? (
+            <img
+              src={userProfile.photoUrl}
+              alt={userProfile.displayName}
+              className="h-14 w-14 rounded-full object-cover ring-1 ring-white/20"
+              referrerPolicy="no-referrer"
+            />
+          ) : (
+            <div className="flex h-14 w-14 items-center justify-center rounded-full bg-[#FF5516] font-display text-xl font-semibold text-white">
+              {userProfile.displayName.charAt(0).toUpperCase()}
+            </div>
+          )}
+          <div>
+            <h1 className="font-display text-2xl font-semibold tracking-tight text-white">
+              {userProfile.displayName}
+            </h1>
+            <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-[#8E8E98]">
+              <span>{userProfile.email}</span>
+              <span aria-hidden="true">·</span>
+              <span>{tierDef.name} Plan</span>
+              <span aria-hidden="true">·</span>
+              <span className={firebaseUser.emailVerified ? 'text-emerald-400' : 'text-amber-400'}>
+                {firebaseUser.emailVerified ? 'Verified Account' : 'Email Verification Pending'}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={onOpenPricing}
+            className="rounded-lg border border-white/[0.14] bg-[#111116] px-4 py-2 text-xs font-medium text-white transition-colors hover:border-white/30"
+          >
+            Manage Plan
+          </button>
+          <button
+            type="button"
+            onClick={() => void onSignOut()}
+            className="flex items-center gap-1.5 rounded-lg border border-rose-500/30 bg-[#160B0D] px-3.5 py-2 text-xs font-medium text-rose-200 transition-colors hover:border-rose-500/60"
+          >
+            <LogOut className="h-3.5 w-3.5" />
+            <span>Sign out</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Email verification prompt when signed up with unverified email/password */}
+      {!firebaseUser.emailVerified && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/35 bg-[#161108] px-5 py-3.5 text-xs text-amber-100">
+          <div>
+            <span className="font-semibold text-amber-300">Verify your email address</span> to
+            unlock cloud Firestore persistence for threads, workspaces, and multi-QPU meshes.
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={verifyingBusy}
+              onClick={() => {
+                setVerifyingBusy(true);
+                void onSendVerification().finally(() => setVerifyingBusy(false));
+              }}
+              className="rounded-lg border border-amber-400/40 px-3 py-1.5 font-medium text-amber-200 hover:bg-amber-500/15 disabled:opacity-50"
+            >
+              Resend Verification Email
+            </button>
+            <button
+              type="button"
+              disabled={verifyingBusy}
+              onClick={() => {
+                setVerifyingBusy(true);
+                void onReloadAuthUser().finally(() => setVerifyingBusy(false));
+              }}
+              className="rounded-lg bg-amber-500 px-3 py-1.5 font-semibold text-[#050505] hover:bg-amber-400 disabled:opacity-50"
+            >
+              I Verified — Refresh
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Section Switcher */}
+      <div className="flex flex-wrap items-center gap-2">
+        {(
+          [
+            { id: 'account', label: 'Account & Plan', icon: UserCheck },
+            { id: 'systems', label: `Connected Systems (${fleetNodes.length})`, icon: Cpu },
+            { id: 'settings', label: 'Control Plane & Settings', icon: Settings2 },
+          ] as const
+        ).map((tab) => {
+          const Icon = tab.icon;
+          const active = section === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setSection(tab.id)}
+              className={`flex items-center gap-2 rounded-lg border px-4 py-2 text-xs font-medium transition-colors ${
+                active
+                  ? 'border-[#FF5516] bg-[#FF5516] text-white'
+                  : 'border-white/[0.1] bg-[#0B0B0F] text-[#A1A1AA] hover:border-white/25 hover:text-white'
+              }`}
+            >
+              <Icon className="h-3.5 w-3.5" />
+              <span>{tab.label}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* SECTION 1: ACCOUNT & PLAN */}
+      {section === 'account' && (
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+          <div className="space-y-6 lg:col-span-7">
+            <form
+              onSubmit={(e) => void handleSaveName(e)}
+              className="rounded-xl border border-white/[0.08] bg-[#181A21]/92 p-5 space-y-4"
+            >
+              <h2 className="font-display text-base font-semibold text-white">
+                Identity &amp; Security
+              </h2>
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                  <label
+                    htmlFor="wb-profile-name"
+                    className="block text-[11.5px] font-medium text-[#A1A1AA]"
+                  >
+                    Display name
+                  </label>
+                  <input
+                    id="wb-profile-name"
+                    type="text"
+                    value={displayNameDraft}
+                    onChange={(e) => setDisplayNameDraft(e.target.value)}
+                    maxLength={120}
+                    className="mt-1.5 w-full rounded-lg border border-white/[0.1] bg-[#111319] px-3 py-2 text-xs text-white focus:border-[#FF5516] focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11.5px] font-medium text-[#A1A1AA]">
+                    Primary email
+                  </label>
+                  <input
+                    type="text"
+                    readOnly
+                    value={userProfile.email}
+                    className="mt-1.5 w-full rounded-lg border border-white/[0.08] bg-[#111319] px-3 py-2 font-mono text-xs text-[#8E8E98]"
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.06] pt-4 text-xs">
+                <div className="text-[#8E8E98]">
+                  Sign-in methods: <span className="text-white">{providers.join(', ') || 'Firebase Auth'}</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  {isEmailPasswordUser && (
+                    <button
+                      type="button"
+                      onClick={() => void onSendPasswordReset(userProfile.email)}
+                      className="flex items-center gap-1.5 rounded-lg border border-white/[0.12] px-3 py-1.5 text-xs font-medium text-[#D4D4DC] hover:text-white"
+                    >
+                      <KeyRound className="h-3.5 w-3.5" />
+                      <span>Reset Password</span>
+                    </button>
+                  )}
+                  <button
+                    type="submit"
+                    disabled={savingName || !displayNameDraft.trim()}
+                    className="flex items-center gap-1.5 rounded-lg bg-[#FF5516] px-4 py-1.5 text-xs font-semibold text-white hover:bg-[#FF6A33] disabled:opacity-50"
+                  >
+                    <Save className="h-3.5 w-3.5" />
+                    <span>{savingName ? 'Saving...' : 'Save Profile'}</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/[0.07] bg-[#111319] px-3.5 py-2.5 font-mono text-[11px]">
+                <span className="text-[#8E8E98]">WebAuthn / Hardware Passkey Diagnostic</span>
+                <span
+                  className={
+                    webAuthnSupport === 'platform_ready'
+                      ? 'text-emerald-400'
+                      : webAuthnSupport === 'browser_only'
+                      ? 'text-amber-400'
+                      : 'text-[#8E8E98]'
+                  }
+                >
+                  {webAuthnSupport === 'platform_ready'
+                    ? 'Platform Biometric / Passkey Ready'
+                    : webAuthnSupport === 'browser_only'
+                    ? 'Roaming FIDO2 Security Key Ready'
+                    : webAuthnSupport === 'checking'
+                    ? 'Inspecting...'
+                    : 'WebAuthn Unavailable'}
+                </span>
+              </div>
+            </form>
+
+            {/* Saved Cloud Workspaces */}
+            <div className="rounded-xl border border-white/[0.08] bg-[#181A21]/92 p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="font-display text-base font-semibold text-white">
+                    Saved Cloud Workspaces ({savedWorkspaces.length})
+                  </h2>
+                  <p className="mt-0.5 text-xs text-[#8E8E98]">
+                    Restore saved OpenQASM 3.0 circuits, Q15 envelopes, and distilled weights.
+                  </p>
+                </div>
+              </div>
+
+              <form onSubmit={(e) => void handleSaveWs(e)} className="flex gap-2">
+                <input
+                  type="text"
+                  value={newWorkspaceName}
+                  onChange={(e) => setNewWorkspaceName(e.target.value)}
+                  placeholder="Name current circuit & envelope snapshot..."
+                  className="min-w-0 flex-1 rounded-lg border border-white/[0.1] bg-[#111319] px-3 py-2 text-xs text-white placeholder-[#52525B] focus:border-[#FF5516] focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  disabled={savingWorkspace}
+                  className="flex items-center gap-1.5 rounded-lg border border-white/[0.14] bg-[#141419] px-3.5 py-2 text-xs font-medium text-white hover:border-[#FF5516] disabled:opacity-50"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>{savingWorkspace ? 'Saving...' : 'Save Snapshot'}</span>
+                </button>
+              </form>
+
+              {savedWorkspaces.length === 0 ? (
+                <div className="rounded-lg border border-white/[0.06] bg-[#111319] p-4 text-xs text-[#6B6B76]">
+                  No cloud workspaces saved yet. Save your active circuit and Q15 parameters above.
+                </div>
+              ) : (
+                <div className="divide-y divide-white/[0.06] rounded-lg border border-white/[0.07] bg-[#111319]">
+                  {savedWorkspaces.map((ws) => (
+                    <div
+                      key={ws.id}
+                      className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
+                    >
+                      <div className="min-w-0">
+                        <div className="truncate text-xs font-semibold text-white">{ws.name}</div>
+                        <div className="mt-0.5 font-mono text-[11px] text-[#8E8E98] tabular-nums">
+                          {ws.presetId} · eps_q15={ws.epsQ15} · delta={ws.maxDeltaQ15} · resync={ws.maxResyncTicks}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => onLoadWorkspace(ws)}
+                        className="flex items-center gap-1.5 rounded-md border border-white/[0.12] px-3 py-1.5 text-xs font-medium text-white hover:border-[#FF5516]"
+                      >
+                        <FolderOpen className="h-3.5 w-3.5" />
+                        <span>Load</span>
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Right Column: Subscription & Usage Quota */}
+          <div className="space-y-6 lg:col-span-5">
+            <div className="rounded-xl border border-white/[0.08] bg-[#181A21]/92 p-5 space-y-4">
+              <div className="flex items-center justify-between">
+                <h2 className="font-display text-base font-semibold text-white">
+                  Plan &amp; Daily Quota
+                </h2>
+                <span className="font-mono text-xs text-[#FF5516]">
+                  {tierDef.name} · {userProfile.billingCycle}
+                </span>
+              </div>
+
+              <div>
+                <div className="flex justify-between text-xs">
+                  <span className="text-[#8E8E98]">AI prompts used today (UTC)</span>
+                  <span className="font-mono text-white tabular-nums">
+                    {dailyUsed} / {tierDef.dailyPromptLimit}
+                  </span>
+                </div>
+                <div className="mt-2 h-2 overflow-hidden rounded-full bg-white/[0.07]">
+                  <div
+                    className="h-full rounded-full bg-[#FF5516] transition-all"
+                    style={{ width: `${dailyPct}%` }}
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3 pt-1 font-mono text-xs tabular-nums">
+                <div className="rounded-lg border border-white/[0.06] bg-[#111319] p-3">
+                  <div className="text-[11px] text-[#6B6B76]">Max 4D Batch Tiles</div>
+                  <div className="mt-1 text-sm font-semibold text-white">{tierDef.maxTiles}</div>
+                </div>
+                <div className="rounded-lg border border-white/[0.06] bg-[#111319] p-3">
+                  <div className="text-[11px] text-[#6B6B76]">Gemini Thinking</div>
+                  <div className="mt-1 text-sm font-semibold text-white">{tierDef.thinkingMode}</div>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={onOpenPricing}
+                className="w-full rounded-lg bg-white px-4 py-2 text-xs font-semibold text-[#050505] hover:bg-[#E4E4EA]"
+              >
+                Compare &amp; Upgrade Plans
+              </button>
+            </div>
+
+            <div className="rounded-xl border border-white/[0.08] bg-[#181A21]/92 p-5 space-y-2.5 text-xs">
+              <div className="flex items-center gap-2 font-semibold text-white">
+                <MailCheck className="h-4 w-4 text-emerald-400" />
+                <span>Account Diagnostics</span>
+              </div>
+              <div className="flex justify-between text-[#8E8E98]">
+                <span>User ID</span>
+                <span className="font-mono text-[#D4D4DC]">{userProfile.uid.slice(0, 14)}...</span>
+              </div>
+              <div className="flex justify-between text-[#8E8E98]">
+                <span>Subscription Status</span>
+                <span className="font-mono text-emerald-400">{userProfile.subscriptionStatus}</span>
+              </div>
+              <div className="flex justify-between text-[#8E8E98]">
+                <span>Active Compute Backend</span>
+                <span className="font-mono text-white">
+                  {forceCpu ? 'cpu (forced)' : backend}
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* SECTION 2: CONNECTED SYSTEMS & HARDWARE FLEET */}
+      {section === 'systems' && (
+        <div className="space-y-6">
+          {/* Local WebGPU Compute & Quick Actions */}
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+            <div className="rounded-xl border border-white/[0.08] bg-[#181A21]/92 p-5 lg:col-span-7">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <HardDrive className="h-4 w-4 text-[#FF5516]" />
+                  <h2 className="font-display text-base font-semibold text-white">
+                    Local WebGPU (wgpu) Compute System
+                  </h2>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={onToggleForceCpu}
+                    className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${
+                      forceCpu
+                        ? 'border-amber-500/50 bg-amber-500/15 text-amber-200'
+                        : 'border-white/[0.12] bg-[#111116] text-[#D4D4DC] hover:text-white'
+                    }`}
+                  >
+                    {forceCpu ? 'CPU Fallback Forced' : 'Auto WebGPU/CPU'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={probingGpu}
+                    onClick={() => {
+                      setProbingGpu(true);
+                      void onProbeWgpu().finally(() => setProbingGpu(false));
+                    }}
+                    className="flex items-center gap-1.5 rounded-lg border border-white/[0.12] bg-[#141419] px-3 py-1.5 text-xs font-medium text-white hover:border-[#FF5516] disabled:opacity-50"
+                  >
+                    <RefreshCw className={`h-3.5 w-3.5 ${probingGpu ? 'animate-spin' : ''}`} />
+                    <span>Probe Adapter</span>
+                  </button>
+                </div>
+              </div>
+
+              {wgpuDiagnostics ? (
+                <div className="mt-4 grid grid-cols-2 gap-3 font-mono text-xs sm:grid-cols-4 tabular-nums">
+                  <div className="rounded-lg border border-white/[0.06] bg-[#111319] p-3">
+                    <div className="text-[10.5px] text-[#6B6B76]">Mode</div>
+                    <div className="mt-1 font-semibold text-white">
+                      {wgpuDiagnostics.supported ? 'WebGPU WGSL' : 'CPU Q15'}
+                    </div>
+                  </div>
+                  <div className="rounded-lg border border-white/[0.06] bg-[#111319] p-3">
+                    <div className="text-[10.5px] text-[#6B6B76]">Adapter</div>
+                    <div className="mt-1 truncate text-white">{wgpuDiagnostics.vendor}</div>
+                  </div>
+                  <div className="rounded-lg border border-white/[0.06] bg-[#111319] p-3">
+                    <div className="text-[10.5px] text-[#6B6B76]">Dispatch</div>
+                    <div className="mt-1 text-white">
+                      {wgpuDiagnostics.probeDispatchUs.toFixed(2)} µs
+                    </div>
+                  </div>
+                  <div className="rounded-lg border border-white/[0.06] bg-[#111319] p-3">
+                    <div className="text-[10.5px] text-[#6B6B76]">Parity</div>
+                    <div className="mt-1 flex items-center gap-1 text-emerald-400">
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      <span>{wgpuDiagnostics.parityVerified ? 'Bit-Exact' : 'Checked'}</span>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="mt-4 text-xs text-[#6B6B76]">Initializing GPU diagnostics...</div>
+              )}
+            </div>
+
+            {/* Online Multi-QPU Meshes */}
+            <div className="rounded-xl border border-white/[0.08] bg-[#181A21]/92 p-5 lg:col-span-5">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <Network className="h-4 w-4 text-emerald-400" />
+                  <h2 className="font-display text-base font-semibold text-white">
+                    Online Quantum Meshes
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={onOpenMeshSync}
+                  className="rounded-lg border border-white/[0.12] px-3 py-1.5 text-xs font-medium text-white hover:border-[#FF5516]"
+                >
+                  Open Mesh Sync
+                </button>
+              </div>
+
+              {activeMesh ? (
+                <div className="mt-4 rounded-lg border border-emerald-500/35 bg-emerald-950/20 p-3.5 text-xs">
+                  <div className="font-semibold text-emerald-300">{activeMesh.name}</div>
+                  <div className="mt-1 font-mono text-[11px] text-[#D4D4DC]">
+                    ID: {activeMesh.id} · Join Code: {activeMesh.joinCode}
+                  </div>
+                </div>
+              ) : (
+                <p className="mt-3 text-xs text-[#8E8E98]">
+                  No active cloud mesh joined. Create or join a mesh to pool QPUs across collaborators.
+                </p>
+              )}
+
+              {ownedMeshes.length > 0 && (
+                <div className="mt-3 space-y-1.5">
+                  {ownedMeshes.map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => onSelectMesh(m)}
+                      className={`flex w-full items-center justify-between rounded-lg border px-3 py-2 text-left text-xs ${
+                        activeMesh?.id === m.id
+                          ? 'border-[#FF5516] bg-[#1A100C] text-white'
+                          : 'border-white/[0.06] bg-[#111319] text-[#A1A1AA] hover:text-white'
+                      }`}
+                    >
+                      <span className="truncate font-medium">{m.name}</span>
+                      <span className="font-mono text-[11px]">{m.joinCode}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Linked QPU Hardware Systems */}
+          <div className="rounded-xl border border-white/[0.08] bg-[#181A21]/92 p-5">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.07] pb-4">
+              <div>
+                <h2 className="font-display text-base font-semibold text-white">
+                  Linked QPU Systems ({syncedQpuCount}/{fleetNodes.length} synced · {pooledQubits}Q pooled)
+                </h2>
+                <p className="mt-0.5 text-xs text-[#8E8E98]">
+                  Manage every quantum backend bridged to your account through WebGPU gating.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={onOpenQpuConnect}
+                className="flex items-center gap-1.5 rounded-lg bg-[#FF5516] px-4 py-2 text-xs font-semibold text-white hover:bg-[#FF6A33]"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>Add QPU System</span>
+              </button>
+            </div>
+
+            {fleetNodes.length === 0 ? (
+              <div className="py-10 text-center text-xs text-[#8E8E98]">
+                <p>No external QPU targets are linked right now.</p>
+                <button
+                  type="button"
+                  onClick={onOpenQpuConnect}
+                  className="mt-3 rounded-lg border border-white/[0.14] px-4 py-2 text-xs font-medium text-white hover:border-[#FF5516]"
+                >
+                  Launch QPU Connect Wizard
+                </button>
+              </div>
+            ) : (
+              <div className="mt-4 overflow-x-auto">
+                <table className="w-full border-collapse text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-white/[0.08] text-[#8E8E98]">
+                      <th className="py-2.5 pr-4 font-medium">System / Backend</th>
+                      <th className="py-2.5 px-3 font-medium">Status</th>
+                      <th className="py-2.5 px-3 font-medium">Capacity</th>
+                      <th className="py-2.5 px-3 font-medium">2Q Error</th>
+                      <th className="py-2.5 px-3 font-medium">Shots Saved</th>
+                      <th className="py-2.5 pl-3 text-right font-medium">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-white/[0.06] font-mono tabular-nums">
+                    {fleetNodes.map((node) => (
+                      <tr key={node.id} className="hover:bg-white/[0.02]">
+                        <td className="py-3 pr-4 font-sans">
+                          <div className="font-semibold text-white">{node.backendId}</div>
+                          <div className="text-[11px] text-[#8E8E98]">
+                            {node.providerName} · {node.transportMode}
+                          </div>
+                        </td>
+                        <td className="py-3 px-3">
+                          <span
+                            className={
+                              node.status === 'synced'
+                                ? 'text-emerald-400'
+                                : node.status === 'degraded'
+                                ? 'text-amber-400'
+                                : 'text-rose-400'
+                            }
+                          >
+                            {node.status}
+                          </span>
+                        </td>
+                        <td className="py-3 px-3 text-white">{node.qubitCapacity}Q</td>
+                        <td className="py-3 px-3 text-[#D4D4DC]">
+                          {(node.gateErr2Q * 100).toFixed(2)}%
+                        </td>
+                        <td className="py-3 px-3 text-emerald-400">{node.shotsSavedByWgpu}</td>
+                        <td className="py-3 pl-3 text-right font-sans">
+                          <div className="inline-flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => void onToggleNodeDrift(node.id)}
+                              className="rounded border border-white/[0.12] px-2.5 py-1 text-[11px] text-[#D4D4DC] hover:text-white"
+                            >
+                              {node.status === 'synced' ? 'Simulate Drift' : 'Recalibrate'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void onRemoveNode(node.id)}
+                              aria-label={`Remove ${node.backendId}`}
+                              className="rounded p-1.5 text-[#8E8E98] hover:bg-white/[0.06] hover:text-rose-300"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* SECTION 3: CONTROL PLANE & WORKSPACE SETTINGS */}
+      {section === 'settings' && (
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+          {/* Default GateEnvelope & Physics */}
+          <div className="rounded-xl border border-white/[0.08] bg-[#181A21]/92 p-5 space-y-5 lg:col-span-7">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Sliders className="h-4 w-4 text-[#FF5516]" />
+                <h2 className="font-display text-base font-semibold text-white">
+                  Default Q15 GateEnvelope &amp; Solver Config
+                </h2>
+              </div>
+              <div className="flex items-center gap-1.5">
+                {(['tight', 'balanced', 'throughput'] as const).map((k) => (
+                  <button
+                    key={k}
+                    type="button"
+                    onClick={() => onApplyPreset(k)}
+                    className={`rounded-md border px-2.5 py-1 text-[11px] font-medium ${
+                      envelope.epsQ15 === ENVELOPE_PRESETS[k].epsQ15
+                        ? 'border-[#FF5516] bg-[#FF5516] text-white'
+                        : 'border-white/[0.1] bg-[#111116] text-[#A1A1AA] hover:text-white'
+                    }`}
+                  >
+                    {ENVELOPE_PRESETS[k].label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div>
+                <div className="flex justify-between text-xs">
+                  <span className="text-[#A1A1AA]">eps_q15 Deadband</span>
+                  <span className="font-mono text-[#FF5516] tabular-nums">{envelope.epsQ15}</span>
+                </div>
+                <input
+                  type="range"
+                  min={32}
+                  max={512}
+                  step={32}
+                  value={envelope.epsQ15}
+                  onChange={(e) => onUpdateEnvelope({ epsQ15: Number(e.target.value) })}
+                  className="mt-2 w-full accent-[#FF5516]"
+                />
+              </div>
+
+              <div>
+                <div className="flex justify-between text-xs">
+                  <span className="text-[#A1A1AA]">max_delta_q15 Clamp</span>
+                  <span className="font-mono text-[#FF5516] tabular-nums">
+                    {envelope.maxDeltaQ15}
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={1024}
+                  max={8192}
+                  step={512}
+                  value={envelope.maxDeltaQ15}
+                  onChange={(e) => onUpdateEnvelope({ maxDeltaQ15: Number(e.target.value) })}
+                  className="mt-2 w-full accent-[#FF5516]"
+                />
+              </div>
+
+              <div>
+                <div className="flex justify-between text-xs">
+                  <span className="text-[#A1A1AA]">max_resync_ticks</span>
+                  <span className="font-mono text-[#FF5516] tabular-nums">
+                    {envelope.maxResyncTicks}
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={8}
+                  max={64}
+                  step={8}
+                  value={envelope.maxResyncTicks}
+                  onChange={(e) => onUpdateEnvelope({ maxResyncTicks: Number(e.target.value) })}
+                  className="mt-2 w-full accent-[#FF5516]"
+                />
+              </div>
+
+              <div>
+                <div className="flex justify-between text-xs">
+                  <span className="text-[#A1A1AA]">Batch Window (W)</span>
+                  <span className="font-mono text-white tabular-nums">
+                    {envelope.batchWindowTicks} ticks
+                  </span>
+                </div>
+                <select
+                  value={envelope.batchWindowTicks}
+                  onChange={(e) => onUpdateEnvelope({ batchWindowTicks: Number(e.target.value) })}
+                  className="mt-2 w-full rounded-lg border border-white/[0.1] bg-[#111319] px-3 py-1.5 text-xs text-white focus:border-[#FF5516] focus:outline-none"
+                >
+                  {[64, 128, 256, 512, 1024].map((w) => (
+                    <option key={w} value={w}>
+                      {w} ticks
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 border-t border-white/[0.07] pt-4 sm:grid-cols-3">
+              <div>
+                <label className="block text-[11px] font-medium text-[#A1A1AA]">
+                  Coupling Regime
+                </label>
+                <select
+                  value={regime}
+                  onChange={(e) => onChangeRegime(e.target.value as CouplingRegime)}
+                  className="mt-1.5 w-full rounded-lg border border-white/[0.1] bg-[#111319] px-3 py-2 text-xs text-white focus:border-[#FF5516] focus:outline-none"
+                >
+                  <option value="local">Local Nearest-Neighbor</option>
+                  <option value="balanced">Balanced Entangling</option>
+                  <option value="chaotic">Chaotic Heavy-Tail</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-medium text-[#A1A1AA]">
+                  Hardware Modality
+                </label>
+                <select
+                  value={modality}
+                  onChange={(e) => onChangeModality(e.target.value as ModalityKind)}
+                  className="mt-1.5 w-full rounded-lg border border-white/[0.1] bg-[#111319] px-3 py-2 text-xs text-white focus:border-[#FF5516] focus:outline-none"
+                >
+                  <option value="superconducting_50q">Superconducting 50Q</option>
+                  <option value="trapped_ion_32q">Trapped Ion 32Q</option>
+                  <option value="neutral_atom_64q">Neutral Atom 64Q</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-medium text-[#A1A1AA]">
+                  4D Tile Batch Size
+                </label>
+                <select
+                  value={tileCount}
+                  onChange={(e) => onChangeTileCount(Number(e.target.value))}
+                  className="mt-1.5 w-full rounded-lg border border-white/[0.1] bg-[#111319] px-3 py-2 font-mono text-xs text-white focus:border-[#FF5516] focus:outline-none"
+                >
+                  {[64, 128, 256, 512].map((n) => (
+                    <option key={n} value={n}>
+                      {n} tiles
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          </div>
+
+          {/* Workspace Preferences */}
+          <div className="rounded-xl border border-white/[0.08] bg-[#181A21]/92 p-5 space-y-4 lg:col-span-5">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Activity className="h-4 w-4 text-[#FF5516]" />
+                <h2 className="font-display text-base font-semibold text-white">
+                  Workspace Preferences
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={onResetPrefs}
+                className="text-xs font-medium text-[#8E8E98] hover:text-white"
+              >
+                Reset defaults
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              {(
+                [
+                  {
+                    key: 'defaultIncludeTelemetry',
+                    title: 'Auto-attach telemetry in Chat',
+                    desc: 'Include live Q15 envelope, QPU mesh, and solver metrics in AI Chat prompts.',
+                  },
+                  {
+                    key: 'defaultViewMode3D',
+                    title: '3D Spatial Constellation Viewport',
+                    desc: 'Render 4D tiles in 3D projection mode (turn off for 2D matrix mode).',
+                  },
+                  {
+                    key: 'autoPlaySimulation',
+                    title: 'Run live simulation loop',
+                    desc: 'Continuously advance the WebGPU Q15 stream across ticks.',
+                  },
+                  {
+                    key: 'compactMetrics',
+                    title: 'Compact tabular metrics',
+                    desc: 'Reduce spacing inside telemetry cards and tables.',
+                  },
+                ] as const
+              ).map((item) => {
+                const enabled = prefs[item.key];
+                return (
+                  <label
+                    key={item.key}
+                    className="flex cursor-pointer items-start justify-between gap-4 rounded-lg border border-white/[0.06] bg-[#111319] p-3.5 hover:border-white/15"
+                  >
+                    <div>
+                      <div className="text-xs font-medium text-white">{item.title}</div>
+                      <div className="mt-0.5 text-[11px] leading-relaxed text-[#8E8E98]">
+                        {item.desc}
+                      </div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={enabled}
+                      onChange={(e) => onUpdatePrefs({ [item.key]: e.target.checked })}
+                      className="mt-0.5 h-4 w-4 accent-[#FF5516]"
+                    />
+                  </label>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
