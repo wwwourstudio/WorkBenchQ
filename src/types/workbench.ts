@@ -1,6 +1,7 @@
 export type NavTab =
   | 'chat'
   | 'research'
+  | 'mesh'
   | 'neural'
   | 'overview'
   | 'viewport'
@@ -334,6 +335,10 @@ export interface QpuConnectionProfile {
 
 export type FleetNodeStatus = 'synced' | 'calibrating' | 'degraded' | 'offline';
 
+export type MeshBitFlipMode = 'fault_injection' | 'logical_x_flip';
+export type PauliBasis = 'X' | 'Z' | 'Y';
+export type MeshDecoderMode = 'jepa' | 'mwpm';
+
 export interface ConnectedQpuNode {
   id: string;
   ownerId: string;
@@ -354,6 +359,9 @@ export interface ConnectedQpuNode {
   shotsSavedByWgpu: number;
   lastWindowHash: string;
   lastHeartbeatMs: number;
+  logicalParity?: 0 | 1;
+  faultInjectedCount?: number;
+  lastFlipMode?: 'fault_injection' | 'logical_x_flip' | 'sync_all';
 }
 
 export interface QuantumMeshDoc {
@@ -366,7 +374,21 @@ export interface QuantumMeshDoc {
   maxDeltaQ15: number;
   maxResyncTicks: number;
   windowHash: string;
+  logicalParityMask?: number;
   updatedAtMs: number;
+}
+
+export interface QuantumMeshOpDoc {
+  id: string;
+  meshId: string;
+  actorUid: string;
+  actorName: string;
+  opType: 'sync_all' | 'fault_injection' | 'logical_x_flip' | 'logical_all_x' | 'fault_burst' | 'qec_recover';
+  targetNodeId: string;
+  targetLabel: string;
+  detail: string;
+  resultingParityMask: number;
+  createdAtMs: number;
 }
 
 export interface MeshMemberDoc {

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { Activity, Check, Copy, Cpu, Globe, Network, Play, Plug, Send } from 'lucide-react';
 import {
   AbBenchmarkComparison,
@@ -12,6 +12,7 @@ import {
   QpuJobRecord,
   QuantumSolverResult,
   TileFrame4D,
+  WgpuAdapterDiagnostics,
 } from '../types/workbench';
 import { QUANTUM_CIRCUIT_PRESETS } from '../engine/quantumSolver';
 import {
@@ -33,7 +34,13 @@ import {
   ivlExpQ15,
 } from '../engine/formalMath';
 import { runFullNeuroQuantumAnalysis } from '../engine/neuralQuantumEngine';
-import { BlochSphereModal } from './BlochSphereModal';
+import { getWorkbenchSessionId } from '../lib/sessionId';
+
+const BlochSphereModal = lazy(() =>
+  import('./BlochSphereModal').then((m) => ({ default: m.BlochSphereModal })),
+);
+
+const DEFAULT_Q15_WEIGHTS = [320, -140, 210, 95];
 
 interface CompilerQpuViewProps {
   selectedPresetId: string;
@@ -55,6 +62,8 @@ interface CompilerQpuViewProps {
   fleetNodes: ConnectedQpuNode[];
   envelope: GateEnvelope;
   tiles: TileFrame4D[];
+  weightsQ15?: number[];
+  wgpuDiagnostics?: WgpuAdapterDiagnostics | null;
   parityVerified: boolean;
   onOpenQpuConnect: () => void;
   onOpenMeshSync: () => void;
@@ -85,6 +94,8 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
   fleetNodes,
   envelope,
   tiles,
+  weightsQ15,
+  wgpuDiagnostics = null,
   parityVerified,
   onOpenQpuConnect,
   onOpenMeshSync,
@@ -162,6 +173,8 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
     [physicalErrP, modality, driftIntensity, codeDistance],
   );
 
+  const effectiveWeights = weightsQ15 ?? DEFAULT_Q15_WEIGHTS;
+
   const inlineNeural = useMemo(
     () =>
       runFullNeuroQuantumAnalysis({
@@ -169,14 +182,14 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
         solverResult,
         envelope,
         tiles,
-        weightsQ15: [320, -140, 210, 95],
+        weightsQ15: effectiveWeights,
         driftIntensity,
         crosstalkActive,
         modality,
-        wgpuDiagnostics: null,
+        wgpuDiagnostics,
         backendId: qpuConnection.backendId,
       }),
-    [qasmSource, solverResult, envelope, tiles, driftIntensity, crosstalkActive, modality, qpuConnection.backendId],
+    [qasmSource, solverResult, envelope, tiles, effectiveWeights, driftIntensity, crosstalkActive, modality, wgpuDiagnostics, qpuConnection.backendId],
   );
 
   const selectedQubitId = hoveredQubitId ?? 0;
@@ -186,28 +199,72 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
   const syncedNodes = fleetNodes.filter((n) => n.status === 'synced');
   const pooledQubits = syncedNodes.reduce((acc, n) => acc + n.qubitCapacity, 0);
 
-  // Poll QPU job queue periodically while jobs are active
+  const hasActiveJobs = qpuJobs.some(
+    (j) => j.status === 'queued' || j.status === 'calibrating' || j.status === 'running',
+  );
+
+  // Initial QPU job fetch on mount (with AbortController cleanup)
   useEffect(() => {
-    let active = true;
-    const fetchJobs = async () => {
-      try {
-        const res = await fetch('/api/qpu/jobs');
-        if (!res.ok) return;
-        const data = (await res.json()) as { jobs?: QpuJobRecord[] };
-        if (active && Array.isArray(data.jobs)) {
+    const controller = new AbortController();
+    const sessionId = getWorkbenchSessionId();
+    void fetch('/api/qpu/jobs', {
+      signal: controller.signal,
+      headers: { 'x-wb-session-id': sessionId },
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { jobs?: QpuJobRecord[] } | null) => {
+        if (!controller.signal.aborted && data && Array.isArray(data.jobs)) {
           setQpuJobs(data.jobs);
+        }
+      })
+      .catch(() => {
+        // Ignore abort / network errors on initial hydration
+      });
+    return () => controller.abort();
+  }, []);
+
+  // Poll QPU job queue ONLY while active jobs are queued/calibrating/running and tab is visible
+  useEffect(() => {
+    if (!hasActiveJobs) return;
+    let active = true;
+    let timerId: number | null = null;
+    let abortCtrl: AbortController | null = null;
+    const sessionId = getWorkbenchSessionId();
+
+    const pollOnce = async () => {
+      if (!active) return;
+      if (typeof document !== 'undefined' && document.hidden) {
+        timerId = window.setTimeout(() => void pollOnce(), 2500);
+        return;
+      }
+      abortCtrl?.abort();
+      abortCtrl = new AbortController();
+      try {
+        const res = await fetch('/api/qpu/jobs', {
+          signal: abortCtrl.signal,
+          headers: { 'x-wb-session-id': sessionId },
+        });
+        if (res.ok) {
+          const data = (await res.json()) as { jobs?: QpuJobRecord[] };
+          if (active && Array.isArray(data.jobs)) {
+            setQpuJobs(data.jobs);
+          }
         }
       } catch {
         // Silent background poll fallback
       }
+      if (active) {
+        timerId = window.setTimeout(() => void pollOnce(), 2500);
+      }
     };
-    void fetchJobs();
-    const id = window.setInterval(fetchJobs, 2500);
+
+    timerId = window.setTimeout(() => void pollOnce(), 2500);
     return () => {
       active = false;
-      window.clearInterval(id);
+      abortCtrl?.abort();
+      if (timerId !== null) window.clearTimeout(timerId);
     };
-  }, []);
+  }, [hasActiveJobs]);
 
   const handleToggleGridCell = (qubit: number, col: number) => {
     const existing = gridData.ops.find(
@@ -246,7 +303,10 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
       );
       const res = await fetch('/api/qpu/submit', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'x-wb-session-id': getWorkbenchSessionId(),
+        },
         body: JSON.stringify({
           providerId: qpuConnection.providerId,
           backendId: qpuConnection.backendId,
@@ -1066,14 +1126,18 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
         </div>
       </div>
 
-      <BlochSphereModal
-        open={blochModalOpen}
-        onClose={() => setBlochModalOpen(false)}
-        qubitStates={solverResult.qubitStates}
-        hardwareNodes={topology.nodes}
-        selectedQubitId={selectedQubitId}
-        onSelectQubit={(id) => setHoveredQubitId(id)}
-      />
+      {blochModalOpen && (
+        <Suspense fallback={null}>
+          <BlochSphereModal
+            open={blochModalOpen}
+            onClose={() => setBlochModalOpen(false)}
+            qubitStates={solverResult.qubitStates}
+            hardwareNodes={topology.nodes}
+            selectedQubitId={selectedQubitId}
+            onSelectQubit={(id) => setHoveredQubitId(id)}
+          />
+        </Suspense>
+      )}
     </div>
   );
 };

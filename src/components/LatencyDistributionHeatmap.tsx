@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { memo, useCallback, useMemo, useState } from 'react';
 import { StepBatchReport } from '../types/workbench';
 
 interface LatencyDistributionHeatmapProps {
@@ -11,6 +11,22 @@ interface LatencyBucket {
   maxUs: number;
 }
 
+interface HoveredCellInfo {
+  lane: 'webgpu' | 'cpu';
+  tick: number;
+  bucketLabel: string;
+  gpuUs: number;
+  cpuUs: number;
+  divPct: number;
+}
+
+interface MatrixColumn {
+  report: StepBatchReport;
+  divPct: number;
+  gpuBins: number[];
+  cpuBins: number[];
+}
+
 const LATENCY_BUCKETS: LatencyBucket[] = [
   { label: '40+ µs', minUs: 40, maxUs: Infinity },
   { label: '15–40 µs', minUs: 15, maxUs: 40 },
@@ -21,13 +37,11 @@ const LATENCY_BUCKETS: LatencyBucket[] = [
 ];
 
 function computeIntensityGrid(latencyUs: number, divergentRatio: number): number[] {
-  // Returns normalized density [0..1] across LATENCY_BUCKETS for one tick's micro-burst profile
   return LATENCY_BUCKETS.map((b) => {
     const center = b.maxUs === Infinity ? 48 : (b.minUs + b.maxUs) / 2;
     const width = b.maxUs === Infinity ? 16 : Math.max(0.8, (b.maxUs - b.minUs) * 0.75);
     const dist = Math.abs(latencyUs - center) / width;
     const primary = Math.exp(-dist * dist * 1.15);
-    // Micro-burst spill into adjacent upper bin when divergence jumps
     const burstSpill =
       divergentRatio > 0.14 && latencyUs < b.minUs && b.minUs <= latencyUs * 2.4
         ? divergentRatio * 0.45
@@ -43,63 +57,43 @@ function percentile(values: number[], p: number): number {
   return sorted[idx];
 }
 
-export const LatencyDistributionHeatmap: React.FC<LatencyDistributionHeatmapProps> = ({
-  history,
-}) => {
-  const [hoveredCell, setHoveredCell] = useState<{
-    lane: 'webgpu' | 'cpu';
-    tick: number;
-    bucketLabel: string;
-    gpuUs: number;
-    cpuUs: number;
-    divPct: number;
-  } | null>(null);
+interface HeatmapLaneProps {
+  lane: 'webgpu' | 'cpu';
+  title: string;
+  accentHex: string;
+  matrix: MatrixColumn[];
+  p50: string;
+  p99: string;
+  bursts: number;
+  anyGpuMeasured: boolean;
+  onHoverCell: (info: HoveredCellInfo) => void;
+  onLeaveCell: () => void;
+}
 
-  const windowTicks = useMemo(() => history.slice(-36), [history]);
-
-  const stats = useMemo(() => {
-    const gpuVals = windowTicks.map((r) => r.gpuLatencyUs);
-    const cpuVals = windowTicks.map((r) => r.cpuLatencyUs);
-    const anyGpuMeasured = windowTicks.some((r) => r.gpuMeasured);
-    const cpuBursts = cpuVals.filter((v) => v >= 10).length;
-    const gpuBursts = gpuVals.filter((v) => v >= 2).length;
-    return {
-      gpuP50: percentile(gpuVals, 0.5).toFixed(2),
-      gpuP99: percentile(gpuVals, 0.99).toFixed(2),
-      cpuP50: percentile(cpuVals, 0.5).toFixed(2),
-      cpuP99: percentile(cpuVals, 0.99).toFixed(2),
-      cpuBursts,
-      gpuBursts,
-      anyGpuMeasured,
-    };
-  }, [windowTicks]);
-
-  const matrix = useMemo(() => {
-    return windowTicks.map((r) => {
-      const divRatio = r.divergentTileIds.length / Math.max(1, r.totalTiles);
-      return {
-        report: r,
-        divPct: Number((divRatio * 100).toFixed(1)),
-        gpuBins: computeIntensityGrid(r.gpuLatencyUs, divRatio * 0.25),
-        cpuBins: computeIntensityGrid(r.cpuLatencyUs, divRatio),
-      };
-    });
-  }, [windowTicks]);
-
-  const renderLane = (lane: 'webgpu' | 'cpu', title: string, accentHex: string) => {
+const HeatmapLane: React.FC<HeatmapLaneProps> = memo(
+  ({
+    lane,
+    title,
+    accentHex,
+    matrix,
+    p50,
+    p99,
+    bursts,
+    anyGpuMeasured,
+    onHoverCell,
+    onLeaveCell,
+  }) => {
     return (
       <div className="py-1">
         <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] tabular-nums">
           <span className="font-medium text-white">
             {title}
-            {lane === 'webgpu' && !stats.anyGpuMeasured && (
+            {lane === 'webgpu' && !anyGpuMeasured && (
               <span className="ml-2 text-[#6B6B76]">(WGSL Kernel Profile)</span>
             )}
           </span>
           <span className="text-[#8E8E98]">
-            {lane === 'webgpu'
-              ? `p50 ${stats.gpuP50} µs · p99 ${stats.gpuP99} µs · ${stats.gpuBursts} bursts`
-              : `p50 ${stats.cpuP50} µs · p99 ${stats.cpuP99} µs · ${stats.cpuBursts} bursts`}
+            p50 {p50} µs · p99 {p99} µs · {bursts} bursts
           </span>
         </div>
 
@@ -129,7 +123,7 @@ export const LatencyDistributionHeatmap: React.FC<LatencyDistributionHeatmapProp
                     <div
                       key={`${lane}-${col.report.tick}-${bIdx}`}
                       onMouseEnter={() =>
-                        setHoveredCell({
+                        onHoverCell({
                           lane,
                           tick: col.report.tick,
                           bucketLabel: bucket.label,
@@ -138,7 +132,7 @@ export const LatencyDistributionHeatmap: React.FC<LatencyDistributionHeatmapProp
                           divPct: col.divPct,
                         })
                       }
-                      onMouseLeave={() => setHoveredCell(null)}
+                      onMouseLeave={onLeaveCell}
                       className="h-3.5 rounded-[2px] transition-transform duration-75 hover:scale-y-125 hover:ring-1 hover:ring-white/70"
                       style={{ backgroundColor: cellBg }}
                     />
@@ -158,7 +152,54 @@ export const LatencyDistributionHeatmap: React.FC<LatencyDistributionHeatmapProp
         </div>
       </div>
     );
-  };
+  },
+);
+
+HeatmapLane.displayName = 'HeatmapLane';
+
+export const LatencyDistributionHeatmap: React.FC<LatencyDistributionHeatmapProps> = ({
+  history,
+}) => {
+  const [hoveredCell, setHoveredCell] = useState<HoveredCellInfo | null>(null);
+
+  const handleHoverCell = useCallback((info: HoveredCellInfo) => {
+    setHoveredCell(info);
+  }, []);
+
+  const handleLeaveCell = useCallback(() => {
+    setHoveredCell(null);
+  }, []);
+
+  const windowTicks = useMemo(() => history.slice(-36), [history]);
+
+  const stats = useMemo(() => {
+    const gpuVals = windowTicks.map((r) => r.gpuLatencyUs);
+    const cpuVals = windowTicks.map((r) => r.cpuLatencyUs);
+    const anyGpuMeasured = windowTicks.some((r) => r.gpuMeasured);
+    const cpuBursts = cpuVals.filter((v) => v >= 10).length;
+    const gpuBursts = gpuVals.filter((v) => v >= 2).length;
+    return {
+      gpuP50: percentile(gpuVals, 0.5).toFixed(2),
+      gpuP99: percentile(gpuVals, 0.99).toFixed(2),
+      cpuP50: percentile(cpuVals, 0.5).toFixed(2),
+      cpuP99: percentile(cpuVals, 0.99).toFixed(2),
+      cpuBursts,
+      gpuBursts,
+      anyGpuMeasured,
+    };
+  }, [windowTicks]);
+
+  const matrix = useMemo<MatrixColumn[]>(() => {
+    return windowTicks.map((r) => {
+      const divRatio = r.divergentTileIds.length / Math.max(1, r.totalTiles);
+      return {
+        report: r,
+        divPct: Number((divRatio * 100).toFixed(1)),
+        gpuBins: computeIntensityGrid(r.gpuLatencyUs, divRatio * 0.25),
+        cpuBins: computeIntensityGrid(r.cpuLatencyUs, divRatio),
+      };
+    });
+  }, [windowTicks]);
 
   return (
     <div className="rounded-xl border border-white/[0.085] bg-[#181A21]/92 p-6">
@@ -187,8 +228,30 @@ export const LatencyDistributionHeatmap: React.FC<LatencyDistributionHeatmapProp
       </div>
 
       <div className="mt-5 grid grid-cols-1 gap-6 border-t border-white/[0.06] pt-5 xl:grid-cols-2">
-        {renderLane('webgpu', 'WebGPU Compute Dispatch', '#10B981')}
-        {renderLane('cpu', 'CPU Q15 Sequential Fallback', '#FF5516')}
+        <HeatmapLane
+          lane="webgpu"
+          title="WebGPU Compute Dispatch"
+          accentHex="#10B981"
+          matrix={matrix}
+          p50={stats.gpuP50}
+          p99={stats.gpuP99}
+          bursts={stats.gpuBursts}
+          anyGpuMeasured={stats.anyGpuMeasured}
+          onHoverCell={handleHoverCell}
+          onLeaveCell={handleLeaveCell}
+        />
+        <HeatmapLane
+          lane="cpu"
+          title="CPU Q15 Sequential Fallback"
+          accentHex="#FF5516"
+          matrix={matrix}
+          p50={stats.cpuP50}
+          p99={stats.cpuP99}
+          bursts={stats.cpuBursts}
+          anyGpuMeasured={stats.anyGpuMeasured}
+          onHoverCell={handleHoverCell}
+          onLeaveCell={handleLeaveCell}
+        />
       </div>
     </div>
   );

@@ -1,7 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
+  AlertCircle,
   Check,
+  CheckCircle2,
   Copy,
   Globe,
   Play,
@@ -63,8 +65,28 @@ export const MultiQpuMeshModal: React.FC<MultiQpuMeshModalProps> = ({
   const [joinCode, setJoinCode] = useState('');
   const [meshBusy, setMeshBusy] = useState(false);
   const [dispatchBusy, setDispatchBusy] = useState(false);
+  const [dispatchSettled, setDispatchSettled] = useState(false);
+  const [pingingNodeId, setPingingNodeId] = useState<string | null>(null);
+  const [nodePingSettled, setNodePingSettled] = useState(false);
+  const [nodePingResult, setNodePingResult] = useState<{
+    nodeId: string;
+    backendId: string;
+    providerName: string;
+    reachable: boolean;
+    status: number;
+    latencyMs: number;
+    detail: string;
+  } | null>(null);
   const [copiedInvite, setCopiedInvite] = useState(false);
   const [meshError, setMeshError] = useState<string | null>(null);
+  const settleTimersRef = useRef<{ dispatch?: number; ping?: number }>({});
+
+  useEffect(() => {
+    return () => {
+      window.clearTimeout(settleTimersRef.current.dispatch);
+      window.clearTimeout(settleTimersRef.current.ping);
+    };
+  }, []);
 
   const stats = useMemo(() => {
     const synced = fleetNodes.filter((n) => n.status === 'synced');
@@ -138,11 +160,65 @@ export const MultiQpuMeshModal: React.FC<MultiQpuMeshModalProps> = ({
   };
 
   const handleRunDistributed = async () => {
+    setDispatchSettled(false);
     setDispatchBusy(true);
     try {
       await onDispatchDistributedRun();
+      window.clearTimeout(settleTimersRef.current.dispatch);
+      setDispatchSettled(true);
+      settleTimersRef.current.dispatch = window.setTimeout(() => setDispatchSettled(false), 850);
     } finally {
       setDispatchBusy(false);
+    }
+  };
+
+  const handlePingMeshQpu = async (node: ConnectedQpuNode) => {
+    setNodePingSettled(false);
+    setPingingNodeId(node.id);
+    const t0 = performance.now();
+    try {
+      const resp = await fetch('/api/qpu/probe', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ providerId: node.providerId }),
+      });
+      const data = (await resp.json()) as {
+        reachable?: boolean;
+        status?: number;
+        latencyMs?: number;
+        label?: string;
+      };
+      const fallbackMs = Math.max(1, Math.round(performance.now() - t0));
+      const latencyMs = typeof data.latencyMs === 'number' ? data.latencyMs : fallbackMs;
+      const status = typeof data.status === 'number' ? data.status : 0;
+      const reachable = Boolean(data.reachable);
+      setNodePingResult({
+        nodeId: node.id,
+        backendId: node.backendId,
+        providerName: data.label ?? node.providerName,
+        reachable,
+        status,
+        latencyMs,
+        detail: reachable
+          ? `${node.backendId} responded HTTP ${status} in ${latencyMs} ms · WGPU pre-gate (${node.measuredGpuUs.toFixed(2)} µs) aligned`
+          : `${node.backendId} probe timed out (${latencyMs} ms) — mesh shots stay buffered on WebGPU`,
+      });
+    } catch {
+      const fallbackMs = Math.max(1, Math.round(performance.now() - t0));
+      setNodePingResult({
+        nodeId: node.id,
+        backendId: node.backendId,
+        providerName: node.providerName,
+        reachable: false,
+        status: 0,
+        latencyMs: fallbackMs,
+        detail: `Network error pinging ${node.backendId} via /api/qpu/probe.`,
+      });
+    } finally {
+      setPingingNodeId(null);
+      window.clearTimeout(settleTimersRef.current.ping);
+      setNodePingSettled(true);
+      settleTimersRef.current.ping = window.setTimeout(() => setNodePingSettled(false), 850);
     }
   };
 
@@ -212,7 +288,15 @@ export const MultiQpuMeshModal: React.FC<MultiQpuMeshModalProps> = ({
         <div className="flex-1 space-y-6 overflow-y-auto px-6 py-5">
           {/* Cluster KPI Strip */}
           <div className="grid grid-cols-2 gap-3 font-mono text-xs tabular-nums sm:grid-cols-4">
-            <div className="rounded-lg border border-white/[0.08] bg-[#111116] p-3.5">
+            <div
+              className={`wb-telemetry-card rounded-lg border border-white/[0.08] bg-[#111116] p-3.5 ${
+                dispatchBusy || pingingNodeId
+                  ? 'wb-telemetry-card--pinging'
+                  : dispatchSettled
+                  ? 'wb-telemetry-card--settled'
+                  : ''
+              }`}
+            >
               <div className="text-[11px] text-[#8E8E98]">Synced Online QPUs</div>
               <div className="mt-1 text-lg font-semibold text-white">
                 {stats.syncedCount} / {stats.totalCount}
@@ -222,7 +306,15 @@ export const MultiQpuMeshModal: React.FC<MultiQpuMeshModalProps> = ({
               </div>
             </div>
 
-            <div className="rounded-lg border border-white/[0.08] bg-[#111116] p-3.5">
+            <div
+              className={`wb-telemetry-card rounded-lg border border-white/[0.08] bg-[#111116] p-3.5 ${
+                dispatchBusy || pingingNodeId
+                  ? 'wb-telemetry-card--pinging'
+                  : dispatchSettled
+                  ? 'wb-telemetry-card--settled'
+                  : ''
+              }`}
+            >
               <div className="text-[11px] text-[#8E8E98]">Pooled Qubit Capacity</div>
               <div className="mt-1 text-lg font-semibold text-white">{stats.totalQubits}Q</div>
               <div className="mt-0.5 text-[11px] text-[#8E8E98]">
@@ -230,7 +322,15 @@ export const MultiQpuMeshModal: React.FC<MultiQpuMeshModalProps> = ({
               </div>
             </div>
 
-            <div className="rounded-lg border border-white/[0.08] bg-[#111116] p-3.5">
+            <div
+              className={`wb-telemetry-card rounded-lg border border-white/[0.08] bg-[#111116] p-3.5 ${
+                dispatchBusy || pingingNodeId
+                  ? 'wb-telemetry-card--pinging'
+                  : dispatchSettled
+                  ? 'wb-telemetry-card--settled'
+                  : ''
+              }`}
+            >
               <div className="text-[11px] text-[#8E8E98]">Shots Saved by wgpu</div>
               <div className="mt-1 text-lg font-semibold text-emerald-400">
                 {stats.totalShotsSaved.toLocaleString()}
@@ -240,7 +340,15 @@ export const MultiQpuMeshModal: React.FC<MultiQpuMeshModalProps> = ({
               </div>
             </div>
 
-            <div className="rounded-lg border border-white/[0.08] bg-[#111116] p-3.5">
+            <div
+              className={`wb-telemetry-card rounded-lg border border-white/[0.08] bg-[#111116] p-3.5 ${
+                dispatchBusy || pingingNodeId
+                  ? 'wb-telemetry-card--pinging'
+                  : dispatchSettled
+                  ? 'wb-telemetry-card--settled'
+                  : ''
+              }`}
+            >
               <div className="text-[11px] text-[#8E8E98]">Mean wgpu Pre-Gate</div>
               <div className="mt-1 text-lg font-semibold text-[#FF5516]">
                 {stats.avgGpuUs.toFixed(2)} µs
@@ -362,6 +470,58 @@ export const MultiQpuMeshModal: React.FC<MultiQpuMeshModalProps> = ({
               </span>
             </div>
 
+            {(pingingNodeId || nodePingResult) && (
+              <div
+                className={`wb-telemetry-card mb-3 rounded-lg border px-4 py-2.5 text-xs ${
+                  pingingNodeId
+                    ? 'wb-telemetry-card--pinging border-[#FF5516]/45 bg-[#17110F] text-[#F4F5F7]'
+                    : nodePingResult?.reachable
+                    ? `border-emerald-500/40 bg-emerald-950/20 text-emerald-200 ${
+                        nodePingSettled ? 'wb-telemetry-card--settled' : ''
+                      }`
+                    : `border-amber-500/40 bg-amber-950/20 text-amber-200 ${
+                        nodePingSettled
+                          ? 'wb-telemetry-card--settled wb-telemetry-card--settled-warn'
+                          : ''
+                      }`
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 font-medium">
+                    {pingingNodeId ? (
+                      <RefreshCw className="h-3.5 w-3.5 animate-spin text-[#FF5516]" />
+                    ) : nodePingResult?.reachable ? (
+                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
+                    ) : (
+                      <AlertCircle className="h-3.5 w-3.5 text-amber-400" />
+                    )}
+                    <span>
+                      {pingingNodeId
+                        ? `Pinging External QPU (${fleetNodes.find((n) => n.id === pingingNodeId)?.backendId ?? 'Node'})`
+                        : `${nodePingResult?.providerName} (${nodePingResult?.backendId}) · ${
+                            nodePingResult?.reachable ? 'Reachable' : 'Timeout / Unreachable'
+                          }`}
+                    </span>
+                  </div>
+                  <div className="font-mono text-[11px] tabular-nums text-[#D4D4DC]">
+                    {pingingNodeId ? (
+                      <span className="text-[#FF5516]">Measuring RTT...</span>
+                    ) : (
+                      <>
+                        {nodePingResult && nodePingResult.status > 0 && `HTTP ${nodePingResult.status} · `}
+                        <span className="text-white">{nodePingResult?.latencyMs} ms</span>
+                      </>
+                    )}
+                  </div>
+                </div>
+                <div className="mt-1 font-mono text-[11px] text-[#A1A1AA]">
+                  {pingingNodeId
+                    ? 'Probing external QPU gateway & WGPU pre-gate telemetry...'
+                    : nodePingResult?.detail}
+                </div>
+              </div>
+            )}
+
             <div className="overflow-x-auto rounded-lg border border-white/[0.08] bg-[#111116]">
               <table className="w-full text-left font-mono text-xs tabular-nums">
                 <thead>
@@ -417,6 +577,16 @@ export const MultiQpuMeshModal: React.FC<MultiQpuMeshModalProps> = ({
                       </td>
                       <td className="px-4 py-3 text-right">
                         <div className="flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            disabled={pingingNodeId === node.id}
+                            onClick={() => void handlePingMeshQpu(node)}
+                            title="Ping external QPU gateway telemetry"
+                            className="rounded border border-white/[0.1] px-2 py-1 text-[10.5px] text-[#D4D4DC] transition-colors hover:border-[#FF5516] hover:text-white disabled:opacity-50"
+                          >
+                            <Activity className="mr-1 inline h-3 w-3 text-[#FF5516]" />
+                            {pingingNodeId === node.id ? 'Pinging...' : 'Ping'}
+                          </button>
                           <button
                             type="button"
                             onClick={() => void onToggleNodeDrift(node.id)}

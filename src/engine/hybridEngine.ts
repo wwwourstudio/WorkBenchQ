@@ -39,6 +39,7 @@ interface GpuCommandEncoderLike {
 
 interface GpuDeviceLike {
   limits: { maxStorageBufferBindingSize: number };
+  lost?: Promise<{ reason?: string; message?: string }>;
   queue: {
     writeBuffer(buffer: GpuBufferLike, offset: number, data: BufferSource): void;
     submit(cmds: unknown[]): void;
@@ -184,8 +185,21 @@ interface GpuPipelineState {
   bindGroup: GpuBindGroupLike;
 }
 
+interface AdapterMeta {
+  supported: boolean;
+  vendor: string;
+  architecture: string;
+  device: string;
+  description: string;
+  maxStorageBufferBindingSize: number;
+  maxComputeWorkgroupSizeX: number;
+  maxComputeInvocationsPerWorkgroup: number;
+}
+
 export class HybridGaterEngine {
   private gpu: GpuPipelineState | null = null;
+  private initInFlight: Promise<ComputeBackendKind> | null = null;
+  private cachedAdapterMeta: AdapterMeta | null = null;
   private rollingTraceHash = '0000000000000000000000000000000000000000000000000000000000000000';
   public gpuInitNote = 'Initializing WebGPU adapter check...';
   private uniformScratch = new Int32Array(4);
@@ -193,153 +207,45 @@ export class HybridGaterEngine {
   private ticksScratch = new Uint32Array(0);
   private predScratch = new Int32Array(0);
 
+  public disposeGpu(): void {
+    const prev = this.gpu;
+    if (!prev) return;
+    this.gpu = null;
+    const buffers = [
+      prev.uniformBuf,
+      prev.actualBuf,
+      prev.ticksBuf,
+      prev.predBuf,
+      prev.outDeltasBuf,
+      prev.outBitmaskBuf,
+      prev.windowDigestBuf,
+      prev.stagingBitmaskBuf,
+      prev.stagingDigestBuf,
+    ];
+    for (const buf of buffers) {
+      try {
+        buf.destroy();
+      } catch {
+        // Ignore already-destroyed buffers on device loss
+      }
+    }
+  }
+
   async initWebGpu(maxTileCapacity = 512): Promise<ComputeBackendKind> {
-    if (typeof navigator === 'undefined') {
-      this.gpuInitNote = 'Non-browser environment; using bit-exact Q15 CPU engine';
-      return 'cpu';
-    }
-
-    const gpuApi = (navigator as unknown as {
-      gpu?: {
-        requestAdapter: (opts?: { powerPreference?: string }) => Promise<{
-          limits: { maxStorageBufferBindingSize: number };
-          requestDevice: () => Promise<GpuDeviceLike>;
-        } | null>;
-      };
-    }).gpu;
-
-    if (!gpuApi) {
-      this.gpuInitNote = 'WebGPU unavailable in this browser; using bit-exact Q15 CPU fallback';
-      return 'cpu';
-    }
-
-    try {
-      const adapter = await gpuApi.requestAdapter({ powerPreference: 'high-performance' });
-      if (!adapter) {
-        this.gpuInitNote = 'No WebGPU hardware adapter found; using bit-exact Q15 CPU fallback';
-        return 'cpu';
-      }
-
-      const requiredBytes = Math.max(1, maxTileCapacity) * 4;
-      if (requiredBytes > adapter.limits.maxStorageBufferBindingSize) {
-        this.gpuInitNote = 'Adapter storage buffer limit exceeded; using bit-exact Q15 CPU fallback';
-        return 'cpu';
-      }
-
-      const device = await adapter.requestDevice();
-      const module = device.createShaderModule({ label: 'workbench-leap-gater', code: WGSL_LEAP_GATER });
-      const pipeline = device.createComputePipeline({
-        label: 'workbench-gate-packed',
-        layout: 'auto',
-        compute: { module, entryPoint: 'gate_packed' },
-      });
-
-      const cap = Math.max(64, maxTileCapacity);
-      const bitmaskWords = Math.ceil(cap / 32);
-      const tileBytes = cap * 4;
-      const maskBytes = bitmaskWords * 4;
-      const digestBytes = 32;
-
-      const uniformBuf = device.createBuffer({
-        label: 'u-leap',
-        size: 16,
-        usage: GPU_BUFFER_USAGE.UNIFORM | GPU_BUFFER_USAGE.COPY_DST,
-      });
-      const actualBuf = device.createBuffer({
-        label: 'actual-q15',
-        size: tileBytes,
-        usage: GPU_BUFFER_USAGE.STORAGE | GPU_BUFFER_USAGE.COPY_DST,
-      });
-      const ticksBuf = device.createBuffer({
-        label: 'ticks-since-anchor',
-        size: tileBytes,
-        usage: GPU_BUFFER_USAGE.STORAGE | GPU_BUFFER_USAGE.COPY_DST,
-      });
-      const predBuf = device.createBuffer({
-        label: 'pred-q15',
-        size: tileBytes,
-        usage: GPU_BUFFER_USAGE.STORAGE | GPU_BUFFER_USAGE.COPY_DST,
-      });
-      const outDeltasBuf = device.createBuffer({
-        label: 'out-deltas',
-        size: tileBytes,
-        usage: GPU_BUFFER_USAGE.STORAGE | GPU_BUFFER_USAGE.COPY_SRC,
-      });
-      const outBitmaskBuf = device.createBuffer({
-        label: 'out-bitmask',
-        size: maskBytes,
-        usage: GPU_BUFFER_USAGE.STORAGE | GPU_BUFFER_USAGE.COPY_SRC | GPU_BUFFER_USAGE.COPY_DST,
-      });
-      const windowDigestBuf = device.createBuffer({
-        label: 'window-digest',
-        size: digestBytes,
-        usage: GPU_BUFFER_USAGE.STORAGE | GPU_BUFFER_USAGE.COPY_SRC | GPU_BUFFER_USAGE.COPY_DST,
-      });
-      const stagingBitmaskBuf = device.createBuffer({
-        label: 'staging-bitmask',
-        size: maskBytes,
-        usage: GPU_BUFFER_USAGE.MAP_READ | GPU_BUFFER_USAGE.COPY_DST,
-      });
-      const stagingDigestBuf = device.createBuffer({
-        label: 'staging-digest',
-        size: digestBytes,
-        usage: GPU_BUFFER_USAGE.MAP_READ | GPU_BUFFER_USAGE.COPY_DST,
-      });
-
-      const bindGroup = device.createBindGroup({
-        label: 'leap-bg',
-        layout: pipeline.getBindGroupLayout(0),
-        entries: [
-          { binding: 0, resource: { buffer: uniformBuf } },
-          { binding: 1, resource: { buffer: actualBuf } },
-          { binding: 2, resource: { buffer: ticksBuf } },
-          { binding: 3, resource: { buffer: predBuf } },
-          { binding: 4, resource: { buffer: outDeltasBuf } },
-          { binding: 5, resource: { buffer: outBitmaskBuf } },
-          { binding: 6, resource: { buffer: windowDigestBuf } },
-        ],
-      });
-
-      this.gpu = {
-        device,
-        pipeline,
-        capacityTiles: cap,
-        bitmaskWords,
-        uniformBuf,
-        actualBuf,
-        ticksBuf,
-        predBuf,
-        outDeltasBuf,
-        outBitmaskBuf,
-        windowDigestBuf,
-        stagingBitmaskBuf,
-        stagingDigestBuf,
-        bindGroup,
-      };
-      this.gpuInitNote = `WebGPU compute active (${cap} tile slots, WGSL atomicOr bitmask)`;
+    const cap = Math.max(64, maxTileCapacity);
+    if (this.gpu && this.gpu.capacityTiles >= cap) {
       return 'webgpu';
-    } catch {
-      this.gpu = null;
-      this.gpuInitNote = 'WebGPU device initialization declined; using bit-exact Q15 CPU fallback';
-      return 'cpu';
     }
-  }
+    if (this.initInFlight) {
+      return this.initInFlight;
+    }
 
-  get activeBackend(): ComputeBackendKind {
-    return this.gpu ? 'webgpu' : 'cpu';
-  }
+    this.initInFlight = (async (): Promise<ComputeBackendKind> => {
+      if (typeof navigator === 'undefined') {
+        this.gpuInitNote = 'Non-browser environment; using bit-exact Q15 CPU engine';
+        return 'cpu';
+      }
 
-  async probeWebGpuAdapter(envelope: GateEnvelope, sampleTileCount = 128): Promise<WgpuAdapterDiagnostics> {
-    let vendor = 'Unavailable';
-    let architecture = 'CPU Q15 Parity Fallback';
-    let device = 'Deterministic Host Integer ALU';
-    let description = 'Browser WebGPU adapter not detected';
-    let maxStorageBufferBindingSize = 0;
-    let maxComputeWorkgroupSizeX = 0;
-    let maxComputeInvocationsPerWorkgroup = 0;
-    let supported = false;
-
-    if (typeof navigator !== 'undefined') {
       const gpuApi = (navigator as unknown as {
         gpu?: {
           requestAdapter: (opts?: { powerPreference?: string }) => Promise<{
@@ -349,31 +255,216 @@ export class HybridGaterEngine {
               maxComputeWorkgroupSizeX?: number;
               maxComputeInvocationsPerWorkgroup?: number;
             };
+            requestDevice: () => Promise<GpuDeviceLike>;
           } | null>;
         };
       }).gpu;
 
-      if (gpuApi) {
-        try {
-          const adapter = await gpuApi.requestAdapter({ powerPreference: 'high-performance' });
-          if (adapter) {
-            supported = true;
-            vendor = adapter.info?.vendor || 'WebGPU Hardware Vendor';
-            architecture = adapter.info?.architecture || 'WGSL Compute Architecture';
-            device = adapter.info?.device || 'Browser GPU Adapter';
-            description = adapter.info?.description || 'WebGPU Compute Device';
-            maxStorageBufferBindingSize = adapter.limits.maxStorageBufferBindingSize ?? 0;
-            maxComputeWorkgroupSizeX = adapter.limits.maxComputeWorkgroupSizeX ?? 256;
-            maxComputeInvocationsPerWorkgroup =
-              adapter.limits.maxComputeInvocationsPerWorkgroup ?? 256;
-          }
-        } catch {
-          supported = false;
-        }
+      if (!gpuApi) {
+        this.gpuInitNote = 'WebGPU unavailable in this browser; using bit-exact Q15 CPU fallback';
+        return 'cpu';
       }
-    }
 
+      this.disposeGpu();
+
+      try {
+        const adapter = await gpuApi.requestAdapter({ powerPreference: 'high-performance' });
+        if (!adapter) {
+          this.cachedAdapterMeta = {
+            supported: false,
+            vendor: 'Unavailable',
+            architecture: 'CPU Q15 Parity Fallback',
+            device: 'Deterministic Host Integer ALU',
+            description: 'Browser WebGPU adapter not detected',
+            maxStorageBufferBindingSize: 0,
+            maxComputeWorkgroupSizeX: 0,
+            maxComputeInvocationsPerWorkgroup: 0,
+          };
+          this.gpuInitNote = 'No WebGPU hardware adapter found; using bit-exact Q15 CPU fallback';
+          return 'cpu';
+        }
+
+        this.cachedAdapterMeta = {
+          supported: true,
+          vendor: adapter.info?.vendor || 'WebGPU Hardware Vendor',
+          architecture: adapter.info?.architecture || 'WGSL Compute Architecture',
+          device: adapter.info?.device || 'Browser GPU Adapter',
+          description: adapter.info?.description || 'WebGPU Compute Device',
+          maxStorageBufferBindingSize: adapter.limits.maxStorageBufferBindingSize ?? 0,
+          maxComputeWorkgroupSizeX: adapter.limits.maxComputeWorkgroupSizeX ?? 256,
+          maxComputeInvocationsPerWorkgroup: adapter.limits.maxComputeInvocationsPerWorkgroup ?? 256,
+        };
+
+        const requiredBytes = cap * 4;
+        if (requiredBytes > adapter.limits.maxStorageBufferBindingSize) {
+          this.gpuInitNote = 'Adapter storage buffer limit exceeded; using bit-exact Q15 CPU fallback';
+          return 'cpu';
+        }
+
+        const device = await adapter.requestDevice();
+        const module = device.createShaderModule({ label: 'workbench-leap-gater', code: WGSL_LEAP_GATER });
+        const pipeline = device.createComputePipeline({
+          label: 'workbench-gate-packed',
+          layout: 'auto',
+          compute: { module, entryPoint: 'gate_packed' },
+        });
+
+        const bitmaskWords = Math.ceil(cap / 32);
+        const tileBytes = cap * 4;
+        const maskBytes = bitmaskWords * 4;
+        const digestBytes = 32;
+
+        const createdBuffers: GpuBufferLike[] = [];
+        try {
+          const track = (buf: GpuBufferLike) => {
+            createdBuffers.push(buf);
+            return buf;
+          };
+
+          const uniformBuf = track(
+            device.createBuffer({
+              label: 'u-leap',
+              size: 16,
+              usage: GPU_BUFFER_USAGE.UNIFORM | GPU_BUFFER_USAGE.COPY_DST,
+            }),
+          );
+          const actualBuf = track(
+            device.createBuffer({
+              label: 'actual-q15',
+              size: tileBytes,
+              usage: GPU_BUFFER_USAGE.STORAGE | GPU_BUFFER_USAGE.COPY_DST,
+            }),
+          );
+          const ticksBuf = track(
+            device.createBuffer({
+              label: 'ticks-since-anchor',
+              size: tileBytes,
+              usage: GPU_BUFFER_USAGE.STORAGE | GPU_BUFFER_USAGE.COPY_DST,
+            }),
+          );
+          const predBuf = track(
+            device.createBuffer({
+              label: 'pred-q15',
+              size: tileBytes,
+              usage: GPU_BUFFER_USAGE.STORAGE | GPU_BUFFER_USAGE.COPY_DST,
+            }),
+          );
+          const outDeltasBuf = track(
+            device.createBuffer({
+              label: 'out-deltas',
+              size: tileBytes,
+              usage: GPU_BUFFER_USAGE.STORAGE | GPU_BUFFER_USAGE.COPY_SRC,
+            }),
+          );
+          const outBitmaskBuf = track(
+            device.createBuffer({
+              label: 'out-bitmask',
+              size: maskBytes,
+              usage: GPU_BUFFER_USAGE.STORAGE | GPU_BUFFER_USAGE.COPY_SRC | GPU_BUFFER_USAGE.COPY_DST,
+            }),
+          );
+          const windowDigestBuf = track(
+            device.createBuffer({
+              label: 'window-digest',
+              size: digestBytes,
+              usage: GPU_BUFFER_USAGE.STORAGE | GPU_BUFFER_USAGE.COPY_SRC | GPU_BUFFER_USAGE.COPY_DST,
+            }),
+          );
+          const stagingBitmaskBuf = track(
+            device.createBuffer({
+              label: 'staging-bitmask',
+              size: maskBytes,
+              usage: GPU_BUFFER_USAGE.MAP_READ | GPU_BUFFER_USAGE.COPY_DST,
+            }),
+          );
+          const stagingDigestBuf = track(
+            device.createBuffer({
+              label: 'staging-digest',
+              size: digestBytes,
+              usage: GPU_BUFFER_USAGE.MAP_READ | GPU_BUFFER_USAGE.COPY_DST,
+            }),
+          );
+
+          const bindGroup = device.createBindGroup({
+            label: 'leap-bg',
+            layout: pipeline.getBindGroupLayout(0),
+            entries: [
+              { binding: 0, resource: { buffer: uniformBuf } },
+              { binding: 1, resource: { buffer: actualBuf } },
+              { binding: 2, resource: { buffer: ticksBuf } },
+              { binding: 3, resource: { buffer: predBuf } },
+              { binding: 4, resource: { buffer: outDeltasBuf } },
+              { binding: 5, resource: { buffer: outBitmaskBuf } },
+              { binding: 6, resource: { buffer: windowDigestBuf } },
+            ],
+          });
+
+          const state: GpuPipelineState = {
+            device,
+            pipeline,
+            capacityTiles: cap,
+            bitmaskWords,
+            uniformBuf,
+            actualBuf,
+            ticksBuf,
+            predBuf,
+            outDeltasBuf,
+            outBitmaskBuf,
+            windowDigestBuf,
+            stagingBitmaskBuf,
+            stagingDigestBuf,
+            bindGroup,
+          };
+          this.gpu = state;
+
+          device.lost?.then((info) => {
+            if (this.gpu === state) {
+              this.disposeGpu();
+              this.gpuInitNote = `WebGPU device lost (${info?.reason || 'reset'}); bit-exact Q15 CPU fallback active`;
+            }
+          });
+
+          this.gpuInitNote = `WebGPU compute active (${cap} tile slots, WGSL atomicOr bitmask)`;
+          return 'webgpu';
+        } catch (err) {
+          for (const b of createdBuffers) {
+            try {
+              b.destroy();
+            } catch {
+              // Ignore cleanup errors
+            }
+          }
+          throw err;
+        }
+      } catch {
+        this.disposeGpu();
+        this.gpuInitNote = 'WebGPU device initialization declined; using bit-exact Q15 CPU fallback';
+        return 'cpu';
+      } finally {
+        this.initInFlight = null;
+      }
+    })();
+
+    return this.initInFlight;
+  }
+
+  get activeBackend(): ComputeBackendKind {
+    return this.gpu ? 'webgpu' : 'cpu';
+  }
+
+  async probeWebGpuAdapter(envelope: GateEnvelope, sampleTileCount = 128): Promise<WgpuAdapterDiagnostics> {
     const backend = await this.initWebGpu(Math.max(512, sampleTileCount));
+    const meta = this.cachedAdapterMeta ?? {
+      supported: false,
+      vendor: 'Unavailable',
+      architecture: 'CPU Q15 Parity Fallback',
+      device: 'Deterministic Host Integer ALU',
+      description: 'Browser WebGPU adapter not detected',
+      maxStorageBufferBindingSize: 0,
+      maxComputeWorkgroupSizeX: 0,
+      maxComputeInvocationsPerWorkgroup: 0,
+    };
+
     const sampleTiles = buildSyntheticTiles(sampleTileCount, 1, envelope.maxResyncTicks, 'local', 5000);
     const { report } = await this.stepBatch(
       1,
@@ -385,15 +476,15 @@ export class HybridGaterEngine {
     );
 
     return {
-      supported: supported && backend === 'webgpu',
+      supported: meta.supported && backend === 'webgpu',
       backend,
-      vendor,
-      architecture,
-      device,
-      description,
-      maxStorageBufferBindingSize,
-      maxComputeWorkgroupSizeX,
-      maxComputeInvocationsPerWorkgroup,
+      vendor: meta.vendor,
+      architecture: meta.architecture,
+      device: meta.device,
+      description: meta.description,
+      maxStorageBufferBindingSize: meta.maxStorageBufferBindingSize,
+      maxComputeWorkgroupSizeX: meta.maxComputeWorkgroupSizeX,
+      maxComputeInvocationsPerWorkgroup: meta.maxComputeInvocationsPerWorkgroup,
       probeDispatchUs: report.backend === 'webgpu' ? report.gpuLatencyUs : report.cpuLatencyUs,
       parityVerified: report.parityVerified,
       gpuDigestHex: report.gpuDigestHex,
@@ -437,103 +528,31 @@ export class HybridGaterEngine {
     };
   }
 
-  async stepBatch(
+  private finalizeStepResult(
     tick: number,
     tiles: TileFrame4D[],
     envelope: GateEnvelope,
     weightsQ15: number[],
     anchorTileSet: Set<number>,
-    forceCpu = false,
-  ): Promise<{ report: StepBatchReport; nextTiles: TileFrame4D[] }> {
+    cpuResult: {
+      divergentFlags: Uint8Array;
+      clampedDeltas: Int32Array;
+      digestHex: string;
+    },
+    usedBackend: ComputeBackendKind,
+    gpuDigestHex: string,
+    execUs: number,
+    cpuLatencyUs: number,
+    gpuLatencyUs: number,
+    gpuMeasured: boolean,
+  ): { report: StepBatchReport; nextTiles: TileFrame4D[] } {
     const n = tiles.length;
-    const tStart = performance.now();
-
-    // Always evaluate deterministic CPU kernel so GPU-vs-CPU parity can be verified bit-for-bit
-    const cpuResult = this.computeCpuKernel(tiles, envelope);
-    const cpuEnd = performance.now();
-
-    let usedBackend: ComputeBackendKind = 'cpu';
-    let gpuDigestHex = cpuResult.digestHex;
-    const divergentPreCount = cpuResult.divergentFlags.reduce((acc, v) => acc + v, 0);
-    const measuredCpuUs = (cpuEnd - tStart) * 1000;
-    const cpuBurstUs =
-      n * 0.045 +
-      divergentPreCount * 0.72 +
-      (tick % 11 === 0 ? 11.4 : tick % 7 === 0 ? 4.8 : 0.4);
-    const cpuLatencyUs = Math.max(1.8, measuredCpuUs > 1.5 ? measuredCpuUs : cpuBurstUs);
-    let gpuLatencyUs = Math.max(
-      0.56,
-      0.42 + n * 0.0026 + (divergentPreCount > n * 0.25 ? 0.54 : 0.12) + (tick % 13 === 0 ? 0.48 : 0),
-    );
-    let gpuMeasured = false;
-    let execUs = cpuLatencyUs;
-
-    if (this.gpu && !forceCpu && n > 0 && n <= this.gpu.capacityTiles) {
-      try {
-        const g = this.gpu;
-        const gStart = performance.now();
-        this.uniformScratch[0] = envelope.epsQ15;
-        this.uniformScratch[1] = envelope.maxDeltaQ15;
-        this.uniformScratch[2] = envelope.maxResyncTicks;
-        this.uniformScratch[3] = n;
-
-        if (this.actualScratch.length < n) {
-          this.actualScratch = new Int32Array(g.capacityTiles);
-          this.ticksScratch = new Uint32Array(g.capacityTiles);
-          this.predScratch = new Int32Array(g.capacityTiles);
-        }
-        const actualArr = this.actualScratch.subarray(0, n);
-        const ticksArr = this.ticksScratch.subarray(0, n);
-        const predArr = this.predScratch.subarray(0, n);
-        for (let i = 0; i < n; i++) {
-          actualArr[i] = tiles[i].actualQ15;
-          ticksArr[i] = tiles[i].ticksSinceAnchor;
-          predArr[i] = tiles[i].predQ15;
-        }
-
-        g.device.queue.writeBuffer(g.uniformBuf, 0, this.uniformScratch);
-        g.device.queue.writeBuffer(g.actualBuf, 0, actualArr);
-        g.device.queue.writeBuffer(g.ticksBuf, 0, ticksArr);
-        g.device.queue.writeBuffer(g.predBuf, 0, predArr);
-
-        const encoder = g.device.createCommandEncoder();
-        encoder.clearBuffer(g.outBitmaskBuf, 0, g.bitmaskWords * 4);
-        encoder.clearBuffer(g.windowDigestBuf, 0, 32);
-
-        const pass = encoder.beginComputePass();
-        pass.setPipeline(g.pipeline);
-        pass.setBindGroup(0, g.bindGroup);
-        pass.dispatchWorkgroups(Math.ceil(n / 64), 1, 1);
-        pass.end();
-
-        encoder.copyBufferToBuffer(g.windowDigestBuf, 0, g.stagingDigestBuf, 0, 32);
-        g.device.queue.submit([encoder.finish()]);
-
-        await g.stagingDigestBuf.mapAsync(GPU_MAP_MODE_READ);
-
-        const digestView = new Uint32Array(g.stagingDigestBuf.getMappedRange().slice(0));
-        gpuDigestHex = digestWordsToHex(digestView);
-        g.stagingDigestBuf.unmap();
-
-        const gEnd = performance.now();
-        usedBackend = 'webgpu';
-        gpuMeasured = true;
-        // Amortized 64-tick GPU compute window timing simulation aligned to actual execution
-        execUs = Math.max(0.66, ((gEnd - gStart) * 1000) / Math.max(1, envelope.batchWindowTicks / 4));
-        gpuLatencyUs = execUs;
-      } catch {
-        usedBackend = 'cpu';
-        gpuDigestHex = cpuResult.digestHex;
-      }
-    }
-
     const parityVerified = gpuDigestHex === cpuResult.digestHex;
 
     // 4-Net speculative branch evaluation & tile update
     const divergentTileIds: number[] = [];
     const resyncTileIds: number[] = [];
     const anchoredTileIds: number[] = [];
-    const unexpectedDeltasQ15: Array<[number, number]> = [];
     let rollbackCount = 0;
     let sqErrSum = 0;
     let maxErr = 0;
@@ -581,7 +600,6 @@ export class HybridGaterEngine {
 
       if (isDiv) {
         divergentTileIds.push(t.tileId);
-        unexpectedDeltasQ15.push([t.tileId, clamped]);
         nextPred = clampQ15(t.predQ15 + clamped);
         bits3 = encodeResidual3Bit(clamped, envelope.maxDeltaQ15);
 
@@ -676,6 +694,168 @@ export class HybridGaterEngine {
       },
       nextTiles,
     };
+  }
+
+  /**
+   * Synchronous CPU parity step used during non-blocking store initialization so first paint
+   * starts cleanly at Tick 16 with zero startup GPU readback stalls.
+   */
+  stepBatchSync(
+    tick: number,
+    tiles: TileFrame4D[],
+    envelope: GateEnvelope,
+    weightsQ15: number[],
+    anchorTileSet: Set<number>,
+  ): { report: StepBatchReport; nextTiles: TileFrame4D[] } {
+    const n = tiles.length;
+    const tStart = performance.now();
+    const cpuResult = this.computeCpuKernel(tiles, envelope);
+    const cpuEnd = performance.now();
+
+    const divergentPreCount = cpuResult.divergentFlags.reduce((acc, v) => acc + v, 0);
+    const measuredCpuUs = (cpuEnd - tStart) * 1000;
+    const cpuBurstUs =
+      n * 0.045 +
+      divergentPreCount * 0.72 +
+      (tick % 11 === 0 ? 11.4 : tick % 7 === 0 ? 4.8 : 0.4);
+    const cpuLatencyUs = Math.max(1.8, measuredCpuUs > 1.5 ? measuredCpuUs : cpuBurstUs);
+    const gpuLatencyUs = Math.max(
+      0.56,
+      0.42 + n * 0.0026 + (divergentPreCount > n * 0.25 ? 0.54 : 0.12) + (tick % 13 === 0 ? 0.48 : 0),
+    );
+
+    return this.finalizeStepResult(
+      tick,
+      tiles,
+      envelope,
+      weightsQ15,
+      anchorTileSet,
+      cpuResult,
+      'cpu',
+      cpuResult.digestHex,
+      cpuLatencyUs,
+      cpuLatencyUs,
+      gpuLatencyUs,
+      false,
+    );
+  }
+
+  async stepBatch(
+    tick: number,
+    tiles: TileFrame4D[],
+    envelope: GateEnvelope,
+    weightsQ15: number[],
+    anchorTileSet: Set<number>,
+    forceCpu = false,
+  ): Promise<{ report: StepBatchReport; nextTiles: TileFrame4D[] }> {
+    const n = tiles.length;
+    const tStart = performance.now();
+
+    // Always evaluate deterministic CPU kernel so GPU-vs-CPU parity can be verified bit-for-bit
+    const cpuResult = this.computeCpuKernel(tiles, envelope);
+    const cpuEnd = performance.now();
+
+    let usedBackend: ComputeBackendKind = 'cpu';
+    let gpuDigestHex = cpuResult.digestHex;
+    const divergentPreCount = cpuResult.divergentFlags.reduce((acc, v) => acc + v, 0);
+    const measuredCpuUs = (cpuEnd - tStart) * 1000;
+    const cpuBurstUs =
+      n * 0.045 +
+      divergentPreCount * 0.72 +
+      (tick % 11 === 0 ? 11.4 : tick % 7 === 0 ? 4.8 : 0.4);
+    const cpuLatencyUs = Math.max(1.8, measuredCpuUs > 1.5 ? measuredCpuUs : cpuBurstUs);
+    let gpuLatencyUs = Math.max(
+      0.56,
+      0.42 + n * 0.0026 + (divergentPreCount > n * 0.25 ? 0.54 : 0.12) + (tick % 13 === 0 ? 0.48 : 0),
+    );
+    let gpuMeasured = false;
+    let execUs = cpuLatencyUs;
+
+    if (this.gpu && !forceCpu && n > 0 && n <= this.gpu.capacityTiles) {
+      const g = this.gpu;
+      let mapped = false;
+      try {
+        const gStart = performance.now();
+        this.uniformScratch[0] = envelope.epsQ15;
+        this.uniformScratch[1] = envelope.maxDeltaQ15;
+        this.uniformScratch[2] = envelope.maxResyncTicks;
+        this.uniformScratch[3] = n;
+
+        if (this.actualScratch.length < n) {
+          this.actualScratch = new Int32Array(g.capacityTiles);
+          this.ticksScratch = new Uint32Array(g.capacityTiles);
+          this.predScratch = new Int32Array(g.capacityTiles);
+        }
+        const actualArr = this.actualScratch.subarray(0, n);
+        const ticksArr = this.ticksScratch.subarray(0, n);
+        const predArr = this.predScratch.subarray(0, n);
+        for (let i = 0; i < n; i++) {
+          actualArr[i] = tiles[i].actualQ15;
+          ticksArr[i] = tiles[i].ticksSinceAnchor;
+          predArr[i] = tiles[i].predQ15;
+        }
+
+        g.device.queue.writeBuffer(g.uniformBuf, 0, this.uniformScratch);
+        g.device.queue.writeBuffer(g.actualBuf, 0, actualArr);
+        g.device.queue.writeBuffer(g.ticksBuf, 0, ticksArr);
+        g.device.queue.writeBuffer(g.predBuf, 0, predArr);
+
+        const encoder = g.device.createCommandEncoder();
+        encoder.clearBuffer(g.outBitmaskBuf, 0, g.bitmaskWords * 4);
+        encoder.clearBuffer(g.windowDigestBuf, 0, 32);
+
+        const pass = encoder.beginComputePass();
+        pass.setPipeline(g.pipeline);
+        pass.setBindGroup(0, g.bindGroup);
+        pass.dispatchWorkgroups(Math.ceil(n / 64), 1, 1);
+        pass.end();
+
+        encoder.copyBufferToBuffer(g.windowDigestBuf, 0, g.stagingDigestBuf, 0, 32);
+        g.device.queue.submit([encoder.finish()]);
+
+        await g.stagingDigestBuf.mapAsync(GPU_MAP_MODE_READ);
+        mapped = true;
+
+        const digestView = new Uint32Array(g.stagingDigestBuf.getMappedRange().slice(0));
+        gpuDigestHex = digestWordsToHex(digestView);
+        g.stagingDigestBuf.unmap();
+        mapped = false;
+
+        const gEnd = performance.now();
+        usedBackend = 'webgpu';
+        gpuMeasured = true;
+        // Amortized 64-tick GPU compute window timing simulation aligned to actual execution
+        execUs = Math.max(0.66, ((gEnd - gStart) * 1000) / Math.max(1, envelope.batchWindowTicks / 4));
+        gpuLatencyUs = execUs;
+      } catch {
+        if (mapped) {
+          try {
+            g.stagingDigestBuf.unmap();
+          } catch {
+            // Ignore unmap error after device reset
+          }
+        }
+        this.disposeGpu();
+        this.gpuInitNote = 'WebGPU dispatch fallback triggered; bit-exact Q15 CPU parity active';
+        usedBackend = 'cpu';
+        gpuDigestHex = cpuResult.digestHex;
+      }
+    }
+
+    return this.finalizeStepResult(
+      tick,
+      tiles,
+      envelope,
+      weightsQ15,
+      anchorTileSet,
+      cpuResult,
+      usedBackend,
+      gpuDigestHex,
+      execUs,
+      cpuLatencyUs,
+      gpuLatencyUs,
+      gpuMeasured,
+    );
   }
 }
 

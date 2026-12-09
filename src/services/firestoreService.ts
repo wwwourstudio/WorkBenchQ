@@ -22,6 +22,7 @@ import {
   ChatThreadDoc,
   ConnectedQpuNode,
   QuantumMeshDoc,
+  QuantumMeshOpDoc,
   QuantumWorkspaceDoc,
   ResearchAgentModel,
   SavedResearchReport,
@@ -53,6 +54,40 @@ export interface FirestoreErrorInfo {
       email?: string | null;
     }[];
   };
+}
+
+export function reportFirestoreError(
+  error: unknown,
+  operationType: OperationType,
+  path: string | null,
+): string {
+  const rawMessage = error instanceof Error ? error.message : String(error);
+  const errInfo: FirestoreErrorInfo = {
+    error: rawMessage,
+    authInfo: {
+      userId: auth.currentUser?.uid,
+      email: auth.currentUser?.email,
+      emailVerified: auth.currentUser?.emailVerified,
+      isAnonymous: auth.currentUser?.isAnonymous,
+      tenantId: auth.currentUser?.tenantId,
+      providerInfo:
+        auth.currentUser?.providerData?.map((provider) => ({
+          providerId: provider.providerId,
+          email: provider.email,
+        })) || [],
+    },
+    operationType,
+    path,
+  };
+  console.error('Firestore Error: ', JSON.stringify(errInfo));
+  const lower = rawMessage.toLowerCase();
+  if (lower.includes('permission') || lower.includes('insufficient')) {
+    return `Firestore permission check failed (${operationType} on ${path ?? 'document'}).`;
+  }
+  if (lower.includes('quota')) {
+    return 'Firestore daily free-tier quota exceeded. Retry after quota resets.';
+  }
+  return `Cloud sync interrupted (${operationType} on ${path ?? 'collection'}).`;
 }
 
 export function handleFirestoreError(
@@ -87,7 +122,15 @@ export function getTodayUtcDate(): string {
 
 function toMillis(ts: unknown): number {
   if (ts instanceof Timestamp) return ts.toMillis();
+  if (ts && typeof (ts as { toMillis?: () => number }).toMillis === 'function') {
+    return (ts as { toMillis: () => number }).toMillis();
+  }
   return Date.now();
+}
+
+function clampInt(value: number, min: number, max: number, fallback: number): number {
+  if (!Number.isFinite(value)) return fallback;
+  return Math.min(max, Math.max(min, Math.round(value)));
 }
 
 const inFlightProfiles = new Map<string, Promise<UserProfileDoc>>();
@@ -182,6 +225,21 @@ export async function ensureUserProfile(user: User): Promise<UserProfileDoc> {
   }
 }
 
+export async function updateUserBillingCycle(
+  uid: string,
+  billingCycle: BillingCycle,
+): Promise<void> {
+  const path = `users/${uid}`;
+  try {
+    await updateDoc(doc(db, 'users', uid), {
+      billingCycle,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
 export async function updateUserTier(
   uid: string,
   tier: SubscriptionTier,
@@ -237,6 +295,7 @@ export async function incrementDailyPromptUsage(
 export function subscribeUserThreads(
   uid: string,
   onData: (threads: ChatThreadDoc[]) => void,
+  onError?: (message: string) => void,
 ): () => void {
   const path = 'threads';
   const q = query(collection(db, path), where('ownerId', '==', uid), limit(30));
@@ -258,7 +317,8 @@ export function subscribeUserThreads(
       onData(items);
     },
     (error) => {
-      handleFirestoreError(error, OperationType.LIST, path);
+      const msg = reportFirestoreError(error, OperationType.LIST, path);
+      onError?.(msg);
     },
   );
 }
@@ -349,37 +409,96 @@ export async function loadThreadMessages(
   }
 }
 
-export async function deleteChatThread(threadId: string): Promise<void> {
+export async function deleteChatThread(uid: string, threadId: string): Promise<void> {
   const path = `threads/${threadId}`;
   try {
+    // Delete subcollection messages while parent thread still exists so security rule get() passes
+    const msgQuery = query(
+      collection(db, 'threads', threadId, 'messages'),
+      where('ownerId', '==', uid),
+      limit(500),
+    );
+    const snap = await getDocs(msgQuery);
+    if (!snap.empty) {
+      for (let i = 0; i < snap.docs.length; i += 400) {
+        const chunk = snap.docs.slice(i, i + 400);
+        const batch = writeBatch(db);
+        for (const msgDoc of chunk) {
+          batch.delete(msgDoc.ref);
+        }
+        await batch.commit();
+      }
+    }
     await deleteDoc(doc(db, 'threads', threadId));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
 
+const DEFAULT_SAVED_WEIGHTS = [16384, 15728, 16384, 8192];
+
 export async function saveQuantumWorkspace(
   uid: string,
   ws: Omit<QuantumWorkspaceDoc, 'ownerId' | 'updatedAtMs'>,
-): Promise<void> {
+): Promise<QuantumWorkspaceDoc> {
   const path = `workspaces/${ws.id}`;
+  const ref = doc(db, 'workspaces', ws.id);
+  const cleanName = ws.name.trim().slice(0, 120) || 'Saved Workspace';
+  const cleanPreset = ws.presetId.trim().slice(0, 64) || 'qaoa_maxcut_6q';
+  const cleanQasm = ws.qasmSource.slice(0, 8000) || '// empty';
+  const epsQ15 = clampInt(ws.epsQ15, 16, 2048, 128);
+  const maxDeltaQ15 = clampInt(ws.maxDeltaQ15, 256, 32767, 4096);
+  const maxResyncTicks = clampInt(ws.maxResyncTicks, 1, 512, 32);
+  const batchWindowTicks = clampInt(ws.batchWindowTicks, 16, 4096, 64);
+  const weightsQ15 = [0, 1, 2, 3].map((idx) =>
+    clampInt(ws.weightsQ15[idx], -32768, 32767, DEFAULT_SAVED_WEIGHTS[idx]),
+  );
+
   try {
-    await setDoc(doc(db, 'workspaces', ws.id), {
+    const existingSnap = await getDoc(ref);
+    if (existingSnap.exists()) {
+      await updateDoc(ref, {
+        name: cleanName,
+        presetId: cleanPreset,
+        qasmSource: cleanQasm,
+        epsQ15,
+        maxDeltaQ15,
+        maxResyncTicks,
+        batchWindowTicks,
+        weightsQ15,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(ref, {
+        id: ws.id,
+        ownerId: uid,
+        name: cleanName,
+        presetId: cleanPreset,
+        qasmSource: cleanQasm,
+        epsQ15,
+        maxDeltaQ15,
+        maxResyncTicks,
+        batchWindowTicks,
+        weightsQ15,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    return {
       id: ws.id,
       ownerId: uid,
-      name: ws.name.slice(0, 120),
-      presetId: ws.presetId.slice(0, 64),
-      qasmSource: ws.qasmSource.slice(0, 8000),
-      epsQ15: Math.round(ws.epsQ15),
-      maxDeltaQ15: Math.round(ws.maxDeltaQ15),
-      maxResyncTicks: Math.round(ws.maxResyncTicks),
-      batchWindowTicks: Math.round(ws.batchWindowTicks),
-      weightsQ15: ws.weightsQ15.slice(0, 4).map((n) => Math.round(n)),
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
+      name: cleanName,
+      presetId: cleanPreset,
+      qasmSource: cleanQasm,
+      epsQ15,
+      maxDeltaQ15,
+      maxResyncTicks,
+      batchWindowTicks,
+      weightsQ15,
+      updatedAtMs: Date.now(),
+    };
   } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, path);
+    handleFirestoreError(error, OperationType.WRITE, path);
   }
 }
 
@@ -541,6 +660,7 @@ export async function loadOwnedMeshes(uid: string): Promise<QuantumMeshDoc[]> {
 export function subscribeMeshState(
   meshId: string,
   onData: (mesh: QuantumMeshDoc | null) => void,
+  onError?: (message: string) => void,
 ): () => void {
   const path = `meshes/${meshId}`;
   return onSnapshot(
@@ -561,11 +681,13 @@ export function subscribeMeshState(
         maxDeltaQ15: Number(data.maxDeltaQ15),
         maxResyncTicks: Number(data.maxResyncTicks),
         windowHash: String(data.windowHash),
+        logicalParityMask: typeof data.logicalParityMask === 'number' ? Number(data.logicalParityMask) : 0,
         updatedAtMs: toMillis(data.updatedAt),
       });
     },
     (error) => {
-      handleFirestoreError(error, OperationType.GET, path);
+      const msg = reportFirestoreError(error, OperationType.GET, path);
+      onError?.(msg);
     },
   );
 }
@@ -573,6 +695,7 @@ export function subscribeMeshState(
 export function subscribeMeshQpus(
   meshId: string,
   onData: (nodes: ConnectedQpuNode[]) => void,
+  onError?: (message: string) => void,
 ): () => void {
   const path = `meshes/${meshId}/qpus`;
   const q = query(collection(db, 'meshes', meshId, 'qpus'), limit(40));
@@ -601,13 +724,22 @@ export function subscribeMeshQpus(
           shotsSavedByWgpu: Number(data.shotsSavedByWgpu ?? 0),
           lastWindowHash: String(data.lastWindowHash ?? '00000000'),
           lastHeartbeatMs: toMillis(data.updatedAt),
+          logicalParity: data.logicalParity === 1 ? 1 : 0,
+          faultInjectedCount: Number(data.faultInjectedCount ?? 0),
+          lastFlipMode:
+            data.lastFlipMode === 'fault_injection' ||
+            data.lastFlipMode === 'logical_x_flip' ||
+            data.lastFlipMode === 'sync_all'
+              ? data.lastFlipMode
+              : 'sync_all',
         };
       });
       nodes.sort((a, b) => b.lastHeartbeatMs - a.lastHeartbeatMs);
       onData(nodes);
     },
     (error) => {
-      handleFirestoreError(error, OperationType.LIST, path);
+      const msg = reportFirestoreError(error, OperationType.LIST, path);
+      onError?.(msg);
     },
   );
 }
@@ -617,30 +749,62 @@ export async function upsertMeshQpuNode(
   node: ConnectedQpuNode,
 ): Promise<void> {
   const path = `meshes/${meshId}/qpus/${node.id}`;
+  const ref = doc(db, 'meshes', meshId, 'qpus', node.id);
+  const cleanHash = (node.lastWindowHash || '00000000').padEnd(8, '0').slice(0, 128);
+  const measuredGpuUs = Math.min(1000000, Math.max(0, Number(node.measuredGpuUs.toFixed(2))));
+  const t1Us = Math.min(1000000, Math.max(0, Number(node.t1Us.toFixed(1))));
+  const gateErr2Q = Math.min(1, Math.max(0, Number(node.gateErr2Q.toFixed(5))));
+  const shotsAllocated = Math.min(10000000, Math.max(0, Math.round(node.shotsAllocated)));
+  const shotsSavedByWgpu = Math.min(10000000, Math.max(0, Math.round(node.shotsSavedByWgpu)));
+  const logicalParity = node.logicalParity === 1 ? 1 : 0;
+  const faultInjectedCount = clampInt(node.faultInjectedCount ?? 0, 0, 100000, 0);
+  const lastFlipMode = node.lastFlipMode ?? 'sync_all';
+
   try {
-    await setDoc(doc(db, 'meshes', meshId, 'qpus', node.id), {
-      id: node.id,
-      meshId,
-      ownerId: node.ownerId,
-      operatorName: node.operatorName.slice(0, 120) || 'Operator',
-      providerId: node.providerId,
-      providerName: node.providerName.slice(0, 80),
-      backendId: node.backendId.slice(0, 80),
-      modality: node.modality,
-      transportMode: node.transportMode,
-      endpointUrl: node.endpointUrl.slice(0, 256),
-      qubitCapacity: Math.min(10000, Math.max(1, Math.round(node.qubitCapacity))),
-      status: node.status,
-      wgpuVerified: Boolean(node.wgpuVerified),
-      measuredGpuUs: Number(node.measuredGpuUs.toFixed(2)),
-      t1Us: Number(node.t1Us.toFixed(1)),
-      gateErr2Q: Number(node.gateErr2Q.toFixed(5)),
-      shotsAllocated: Math.max(0, Math.round(node.shotsAllocated)),
-      shotsSavedByWgpu: Math.max(0, Math.round(node.shotsSavedByWgpu)),
-      lastWindowHash: (node.lastWindowHash || '00000000').padEnd(8, '0').slice(0, 128),
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
+    const existingSnap = await getDoc(ref);
+    if (existingSnap.exists()) {
+      await updateDoc(ref, {
+        status: node.status,
+        wgpuVerified: Boolean(node.wgpuVerified),
+        measuredGpuUs,
+        t1Us,
+        gateErr2Q,
+        shotsAllocated,
+        shotsSavedByWgpu,
+        lastWindowHash: cleanHash,
+        logicalParity,
+        faultInjectedCount,
+        lastFlipMode,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(ref, {
+        id: node.id,
+        meshId,
+        ownerId: node.ownerId,
+        operatorName: node.operatorName.slice(0, 120) || 'Operator',
+        providerId: node.providerId,
+        providerName: node.providerName.slice(0, 80),
+        backendId: node.backendId.slice(0, 80),
+        modality: node.modality,
+        transportMode: node.transportMode,
+        endpointUrl: node.endpointUrl.slice(0, 256),
+        qubitCapacity: clampInt(node.qubitCapacity, 1, 10000, 32),
+        status: node.status,
+        wgpuVerified: Boolean(node.wgpuVerified),
+        measuredGpuUs,
+        t1Us,
+        gateErr2Q,
+        shotsAllocated,
+        shotsSavedByWgpu,
+        lastWindowHash: cleanHash,
+        logicalParity,
+        faultInjectedCount,
+        lastFlipMode,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
   }
@@ -652,11 +816,11 @@ export async function updateMeshQpuNodeTelemetry(
   patch: Pick<
     ConnectedQpuNode,
     'status' | 'wgpuVerified' | 'measuredGpuUs' | 't1Us' | 'gateErr2Q' | 'shotsAllocated' | 'shotsSavedByWgpu' | 'lastWindowHash'
-  >,
+  > & Partial<Pick<ConnectedQpuNode, 'logicalParity' | 'faultInjectedCount' | 'lastFlipMode'>>,
 ): Promise<void> {
   const path = `meshes/${meshId}/qpus/${nodeId}`;
   try {
-    await updateDoc(doc(db, 'meshes', meshId, 'qpus', nodeId), {
+    const payload: Record<string, unknown> = {
       status: patch.status,
       wgpuVerified: Boolean(patch.wgpuVerified),
       measuredGpuUs: Number(patch.measuredGpuUs.toFixed(2)),
@@ -666,10 +830,264 @@ export async function updateMeshQpuNodeTelemetry(
       shotsSavedByWgpu: Math.max(0, Math.round(patch.shotsSavedByWgpu)),
       lastWindowHash: (patch.lastWindowHash || '00000000').padEnd(8, '0').slice(0, 128),
       updatedAt: serverTimestamp(),
-    });
+    };
+    if (patch.logicalParity !== undefined) {
+      payload.logicalParity = patch.logicalParity === 1 ? 1 : 0;
+    }
+    if (patch.faultInjectedCount !== undefined) {
+      payload.faultInjectedCount = clampInt(patch.faultInjectedCount, 0, 100000, 0);
+    }
+    if (patch.lastFlipMode !== undefined) {
+      payload.lastFlipMode = patch.lastFlipMode;
+    }
+    await updateDoc(doc(db, 'meshes', meshId, 'qpus', nodeId), payload);
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
+}
+
+export async function syncAllMeshQpusOnline(
+  meshId: string,
+  nodes: ConnectedQpuNode[],
+  windowHash: string,
+  logicalParityMask: number,
+): Promise<void> {
+  const path = `meshes/${meshId}`;
+  const cleanHash = (windowHash || '00000000').padEnd(8, '0').slice(0, 128);
+  const cleanMask = Math.min(1023, Math.max(0, Math.round(logicalParityMask)));
+  try {
+    const batch = writeBatch(db);
+    batch.update(doc(db, 'meshes', meshId), {
+      windowHash: cleanHash,
+      logicalParityMask: cleanMask,
+      updatedAt: serverTimestamp(),
+    });
+    for (const node of nodes.slice(0, 30)) {
+      batch.update(doc(db, 'meshes', meshId, 'qpus', node.id), {
+        status: 'synced',
+        wgpuVerified: true,
+        lastWindowHash: cleanHash,
+        lastFlipMode: 'sync_all',
+        updatedAt: serverTimestamp(),
+      });
+    }
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function commitMeshSyncBatch(
+  meshId: string,
+  nodes: ConnectedQpuNode[],
+  createMissingNodes: boolean,
+  envelopePatch: {
+    activePresetId: string;
+    epsQ15: number;
+    maxDeltaQ15: number;
+    maxResyncTicks: number;
+    windowHash: string;
+    logicalParityMask: number;
+  },
+  op: Omit<QuantumMeshOpDoc, 'meshId' | 'createdAtMs'>,
+): Promise<void> {
+  const path = `meshes/${meshId}`;
+  const cleanHash = (envelopePatch.windowHash || '00000000').padEnd(8, '0').slice(0, 128);
+  const cleanMask = Math.min(1023, Math.max(0, Math.round(envelopePatch.logicalParityMask)));
+  try {
+    const batch = writeBatch(db);
+    batch.update(doc(db, 'meshes', meshId), {
+      activePresetId: envelopePatch.activePresetId.slice(0, 64),
+      epsQ15: Math.min(2048, Math.max(16, Math.round(envelopePatch.epsQ15))),
+      maxDeltaQ15: Math.min(32767, Math.max(256, Math.round(envelopePatch.maxDeltaQ15))),
+      maxResyncTicks: Math.min(512, Math.max(1, Math.round(envelopePatch.maxResyncTicks))),
+      windowHash: cleanHash,
+      logicalParityMask: cleanMask,
+      updatedAt: serverTimestamp(),
+    });
+
+    for (const node of nodes.slice(0, 30)) {
+      const qpuRef = doc(db, 'meshes', meshId, 'qpus', node.id);
+      if (createMissingNodes) {
+        batch.set(qpuRef, {
+          id: node.id,
+          meshId,
+          ownerId: node.ownerId,
+          operatorName: (node.operatorName || 'Operator').slice(0, 120),
+          providerId: node.providerId,
+          providerName: node.providerName.slice(0, 80),
+          backendId: node.backendId.slice(0, 80),
+          modality: node.modality,
+          transportMode: node.transportMode,
+          endpointUrl: node.endpointUrl.slice(0, 256),
+          qubitCapacity: clampInt(node.qubitCapacity, 1, 10000, 32),
+          status: 'synced',
+          wgpuVerified: true,
+          measuredGpuUs: Math.min(1000000, Math.max(0, Number(node.measuredGpuUs.toFixed(2)))),
+          t1Us: Math.min(1000000, Math.max(0, Number(node.t1Us.toFixed(1)))),
+          gateErr2Q: Math.min(1, Math.max(0, Number(node.gateErr2Q.toFixed(5)))),
+          shotsAllocated: clampInt(node.shotsAllocated, 0, 10000000, 0),
+          shotsSavedByWgpu: clampInt(node.shotsSavedByWgpu, 0, 10000000, 0),
+          lastWindowHash: cleanHash,
+          logicalParity: node.logicalParity === 1 ? 1 : 0,
+          faultInjectedCount: clampInt(node.faultInjectedCount ?? 0, 0, 100000, 0),
+          lastFlipMode: 'sync_all',
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        batch.update(qpuRef, {
+          status: 'synced',
+          wgpuVerified: true,
+          measuredGpuUs: Math.min(1000000, Math.max(0, Number(node.measuredGpuUs.toFixed(2)))),
+          lastWindowHash: cleanHash,
+          logicalParity: node.logicalParity === 1 ? 1 : 0,
+          faultInjectedCount: clampInt(node.faultInjectedCount ?? 0, 0, 100000, 0),
+          lastFlipMode: 'sync_all',
+          updatedAt: serverTimestamp(),
+        });
+      }
+    }
+
+    batch.set(doc(db, 'meshes', meshId, 'ops', op.id), {
+      id: op.id,
+      meshId,
+      actorUid: op.actorUid,
+      actorName: (op.actorName || 'Operator').slice(0, 120),
+      opType: op.opType,
+      targetNodeId: (op.targetNodeId || 'cluster').slice(0, 128),
+      targetLabel: (op.targetLabel || 'Cluster').slice(0, 120),
+      detail: (op.detail || 'Mesh sync').slice(0, 320),
+      resultingParityMask: cleanMask,
+      createdAt: serverTimestamp(),
+    });
+
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function commitMeshFlipBatch(
+  meshId: string,
+  updatedNodes: ConnectedQpuNode[],
+  envelopePatch: {
+    activePresetId: string;
+    epsQ15: number;
+    maxDeltaQ15: number;
+    maxResyncTicks: number;
+    windowHash: string;
+    logicalParityMask: number;
+  },
+  op: Omit<QuantumMeshOpDoc, 'meshId' | 'createdAtMs'>,
+): Promise<void> {
+  const path = `meshes/${meshId}`;
+  const cleanHash = (envelopePatch.windowHash || '00000000').padEnd(8, '0').slice(0, 128);
+  const cleanMask = Math.min(1023, Math.max(0, Math.round(envelopePatch.logicalParityMask)));
+  try {
+    const batch = writeBatch(db);
+    for (const node of updatedNodes.slice(0, 30)) {
+      batch.update(doc(db, 'meshes', meshId, 'qpus', node.id), {
+        status: node.status,
+        wgpuVerified: Boolean(node.wgpuVerified),
+        measuredGpuUs: Math.min(1000000, Math.max(0, Number(node.measuredGpuUs.toFixed(2)))),
+        t1Us: Math.min(1000000, Math.max(0, Number(node.t1Us.toFixed(1)))),
+        gateErr2Q: Math.min(1, Math.max(0, Number(node.gateErr2Q.toFixed(5)))),
+        shotsAllocated: clampInt(node.shotsAllocated, 0, 10000000, 0),
+        shotsSavedByWgpu: clampInt(node.shotsSavedByWgpu, 0, 10000000, 0),
+        lastWindowHash: cleanHash,
+        logicalParity: node.logicalParity === 1 ? 1 : 0,
+        faultInjectedCount: clampInt(node.faultInjectedCount ?? 0, 0, 100000, 0),
+        lastFlipMode: node.lastFlipMode ?? 'sync_all',
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    batch.update(doc(db, 'meshes', meshId), {
+      activePresetId: envelopePatch.activePresetId.slice(0, 64),
+      epsQ15: Math.min(2048, Math.max(16, Math.round(envelopePatch.epsQ15))),
+      maxDeltaQ15: Math.min(32767, Math.max(256, Math.round(envelopePatch.maxDeltaQ15))),
+      maxResyncTicks: Math.min(512, Math.max(1, Math.round(envelopePatch.maxResyncTicks))),
+      windowHash: cleanHash,
+      logicalParityMask: cleanMask,
+      updatedAt: serverTimestamp(),
+    });
+
+    batch.set(doc(db, 'meshes', meshId, 'ops', op.id), {
+      id: op.id,
+      meshId,
+      actorUid: op.actorUid,
+      actorName: (op.actorName || 'Operator').slice(0, 120),
+      opType: op.opType,
+      targetNodeId: (op.targetNodeId || 'cluster').slice(0, 128),
+      targetLabel: (op.targetLabel || 'Cluster').slice(0, 120),
+      detail: (op.detail || 'Mesh op').slice(0, 320),
+      resultingParityMask: cleanMask,
+      createdAt: serverTimestamp(),
+    });
+
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function recordMeshOperation(
+  meshId: string,
+  op: Omit<QuantumMeshOpDoc, 'meshId' | 'createdAtMs'>,
+): Promise<void> {
+  const path = `meshes/${meshId}/ops/${op.id}`;
+  try {
+    await setDoc(doc(db, 'meshes', meshId, 'ops', op.id), {
+      id: op.id,
+      meshId,
+      actorUid: op.actorUid,
+      actorName: (op.actorName || 'Operator').slice(0, 120),
+      opType: op.opType,
+      targetNodeId: (op.targetNodeId || 'cluster').slice(0, 128),
+      targetLabel: (op.targetLabel || 'Cluster').slice(0, 120),
+      detail: (op.detail || 'Mesh op').slice(0, 320),
+      resultingParityMask: Math.min(1023, Math.max(0, Math.round(op.resultingParityMask))),
+      createdAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export function subscribeMeshOperations(
+  meshId: string,
+  onData: (ops: QuantumMeshOpDoc[]) => void,
+  onError?: (message: string) => void,
+): () => void {
+  const path = `meshes/${meshId}/ops`;
+  const q = query(collection(db, 'meshes', meshId, 'ops'), limit(30));
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const ops: QuantumMeshOpDoc[] = snapshot.docs.map((d) => {
+        const data = d.data();
+        return {
+          id: d.id,
+          meshId: String(data.meshId ?? meshId),
+          actorUid: String(data.actorUid ?? ''),
+          actorName: String(data.actorName ?? 'Operator'),
+          opType: (data.opType as QuantumMeshOpDoc['opType']) || 'sync_all',
+          targetNodeId: String(data.targetNodeId ?? 'cluster'),
+          targetLabel: String(data.targetLabel ?? 'Cluster'),
+          detail: String(data.detail ?? ''),
+          resultingParityMask: Number(data.resultingParityMask ?? 0),
+          createdAtMs: toMillis(data.createdAt),
+        };
+      });
+      ops.sort((a, b) => b.createdAtMs - a.createdAtMs);
+      onData(ops);
+    },
+    (error) => {
+      const msg = reportFirestoreError(error, OperationType.LIST, path);
+      onError?.(msg);
+    },
+  );
 }
 
 export async function removeMeshQpuNode(meshId: string, nodeId: string): Promise<void> {
@@ -688,17 +1106,22 @@ export async function syncMeshEnvelope(
   maxDeltaQ15: number,
   maxResyncTicks: number,
   windowHash: string,
+  logicalParityMask?: number,
 ): Promise<void> {
   const path = `meshes/${meshId}`;
   try {
-    await updateDoc(doc(db, 'meshes', meshId), {
+    const payload: Record<string, unknown> = {
       activePresetId: activePresetId.slice(0, 64),
       epsQ15: Math.min(2048, Math.max(16, Math.round(epsQ15))),
       maxDeltaQ15: Math.min(32767, Math.max(256, Math.round(maxDeltaQ15))),
       maxResyncTicks: Math.min(512, Math.max(1, Math.round(maxResyncTicks))),
       windowHash: windowHash.slice(0, 128),
       updatedAt: serverTimestamp(),
-    });
+    };
+    if (logicalParityMask !== undefined) {
+      payload.logicalParityMask = Math.min(1023, Math.max(0, Math.round(logicalParityMask)));
+    }
+    await updateDoc(doc(db, 'meshes', meshId), payload);
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
@@ -707,27 +1130,54 @@ export async function syncMeshEnvelope(
 export async function saveResearchReport(
   uid: string,
   report: Omit<SavedResearchReport, 'ownerId' | 'updatedAtMs'>,
-): Promise<void> {
+): Promise<SavedResearchReport> {
   const path = `researchReports/${report.id}`;
+  const ref = doc(db, 'researchReports', report.id);
+  const cleanTitle = report.title.trim().slice(0, 160) || 'Research Report';
+  const cleanPrompt = report.prompt.trim().slice(0, 4000) || 'Quantum Research Query';
+  const cleanInteractionId = report.interactionId.trim().slice(0, 256) || 'session';
+  const cleanMarkdown = report.reportMarkdown.slice(0, 120000) || 'Empty report';
+  const cleanCitations = report.citations.slice(0, 50).map((c) => ({
+    title: String(c.title || 'Source').slice(0, 256),
+    url: String(c.url || '').slice(0, 1024),
+  }));
+
   try {
-    const cleanCitations = report.citations.slice(0, 50).map((c) => ({
-      title: String(c.title || 'Source').slice(0, 256),
-      url: String(c.url || '').slice(0, 1024),
-    }));
-    await setDoc(doc(db, 'researchReports', report.id), {
+    const existingSnap = await getDoc(ref);
+    if (existingSnap.exists()) {
+      await updateDoc(ref, {
+        title: cleanTitle,
+        reportMarkdown: cleanMarkdown,
+        citations: cleanCitations,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(ref, {
+        id: report.id,
+        ownerId: uid,
+        title: cleanTitle,
+        prompt: cleanPrompt,
+        agent: report.agent,
+        interactionId: cleanInteractionId,
+        reportMarkdown: cleanMarkdown,
+        citations: cleanCitations,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    return {
       id: report.id,
       ownerId: uid,
-      title: report.title.slice(0, 160) || 'Research Report',
-      prompt: report.prompt.slice(0, 4000) || 'Quantum Research Query',
+      title: cleanTitle,
+      prompt: cleanPrompt,
       agent: report.agent,
-      interactionId: report.interactionId.slice(0, 256) || 'session',
-      reportMarkdown: report.reportMarkdown.slice(0, 120000),
+      interactionId: cleanInteractionId,
+      reportMarkdown: cleanMarkdown,
       citations: cleanCitations,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
+      updatedAtMs: Date.now(),
+    };
   } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, path);
+    handleFirestoreError(error, OperationType.WRITE, path);
   }
 }
 

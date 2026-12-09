@@ -62,13 +62,13 @@ export const SweepsCliView: React.FC<SweepsCliViewProps> = ({
   const [copiedCode, setCopiedCode] = useState(false);
 
   const rustBundle = useMemo(
-    () => buildRustWorkspaceBundle(envelope, weightsQ15),
-    [envelope, weightsQ15],
+    () => (artifactTab === 'bundle' ? buildRustWorkspaceBundle(envelope, weightsQ15) : []),
+    [artifactTab, envelope, weightsQ15],
   );
 
   const artifacts = useMemo(
-    () => generateProductionArtifacts(envelope, weightsQ15),
-    [envelope, weightsQ15],
+    () => (artifactTab !== 'bundle' ? generateProductionArtifacts(envelope, weightsQ15) : null),
+    [artifactTab, envelope, weightsQ15],
   );
 
   const appendLog = (line: string) => {
@@ -185,11 +185,11 @@ export const SweepsCliView: React.FC<SweepsCliViewProps> = ({
 
   const activeArtifactText =
     artifactTab === 'lean'
-      ? artifacts.leanSpec
+      ? artifacts?.leanSpec ?? ''
       : artifactTab === 'rust'
-      ? artifacts.rustSpec
+      ? artifacts?.rustSpec ?? ''
       : artifactTab === 'wgsl'
-      ? artifacts.wgslShader
+      ? artifacts?.wgslShader ?? ''
       : selectedBundleFile?.content ?? JSON.stringify({ files: rustBundle }, null, 2);
 
   const activeArtifactFilename =

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { memo, useEffect, useRef, useState } from 'react';
 import {
   ArrowUp,
   BookOpen,
@@ -62,6 +62,12 @@ const RESEARCH_PRESETS = [
     prompt:
       'Survey current industrial and academic uses of Lean 4 and Coq/Rocq for formally verifying quantum circuit compilers, ZX-calculus rewrites, and deterministic fixed-point GPU/DSP kernels.',
   },
+  {
+    title: 'DeepMind FQC & Ecosystem Audit',
+    subtitle: 'Audit google-deepmind/formal-quantum-computation & core JAX/Lean repos',
+    prompt:
+      'Perform a comprehensive technical audit of https://github.com/google-deepmind/formal-quantum-computation (QuantumComputation, QuantumComputationSpecs, discoveries branch, Lean 4 QHL with classical variables, resource counting) and the broader https://github.com/google-deepmind ecosystem (formal-papers, alphageometry, ferminet, torax, optax, chex, mctx, penzai, mujoco, alphafold3, WeatherNext), detailing architecture, verification guarantees, and gaps.',
+  },
 ];
 
 const REPORT_TEMPLATES = [
@@ -94,6 +100,30 @@ function safeParseCitationDomain(url?: string): string {
   }
 }
 
+const ElapsedTimerText: React.FC<{ active: boolean; startedAtMs: number; prefix?: string }> = memo(
+  ({ active, startedAtMs, prefix = '' }) => {
+    const [elapsedSec, setElapsedSec] = useState(0);
+
+    useEffect(() => {
+      if (!active || startedAtMs <= 0) {
+        setElapsedSec(0);
+        return;
+      }
+      const update = () => {
+        setElapsedSec(Math.max(0, Math.floor((Date.now() - startedAtMs) / 1000)));
+      };
+      update();
+      const id = window.setInterval(update, 1000);
+      return () => window.clearInterval(id);
+    }, [active, startedAtMs]);
+
+    if (!active) return null;
+    return <>{prefix}{elapsedSec}s</>;
+  },
+);
+
+ElapsedTimerText.displayName = 'ElapsedTimerText';
+
 export const ResearchAssistantView: React.FC<ResearchAssistantViewProps> = ({
   onShowToast,
   userProfile = null,
@@ -115,7 +145,7 @@ export const ResearchAssistantView: React.FC<ResearchAssistantViewProps> = ({
   >('idle');
   const [planFeedback, setPlanFeedback] = useState('');
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
-  const [elapsedSec, setElapsedSec] = useState(0);
+  const [runStartedAtMs, setRunStartedAtMs] = useState(0);
   const [copiedReport, setCopiedReport] = useState(false);
   const [savingToCloud, setSavingToCloud] = useState(false);
 
@@ -125,18 +155,18 @@ export const ResearchAssistantView: React.FC<ResearchAssistantViewProps> = ({
   const [lastFollowupInteractionId, setLastFollowupInteractionId] = useState<string | null>(null);
 
   const pollTimerRef = useRef<number | null>(null);
-  const elapsedTimerRef = useRef<number | null>(null);
   const activePollIdRef = useRef<string | null>(null);
+  const pollAbortRef = useRef<AbortController | null>(null);
 
   const stopPolling = () => {
     activePollIdRef.current = null;
+    if (pollAbortRef.current) {
+      pollAbortRef.current.abort();
+      pollAbortRef.current = null;
+    }
     if (pollTimerRef.current !== null) {
       window.clearTimeout(pollTimerRef.current);
       pollTimerRef.current = null;
-    }
-    if (elapsedTimerRef.current !== null) {
-      window.clearInterval(elapsedTimerRef.current);
-      elapsedTimerRef.current = null;
     }
   };
 
@@ -145,13 +175,7 @@ export const ResearchAssistantView: React.FC<ResearchAssistantViewProps> = ({
   }, []);
 
   const startElapsedClock = () => {
-    if (elapsedTimerRef.current !== null) {
-      window.clearInterval(elapsedTimerRef.current);
-    }
-    setElapsedSec(0);
-    elapsedTimerRef.current = window.setInterval(() => {
-      setElapsedSec((s) => s + 1);
-    }, 1000);
+    setRunStartedAtMs(Date.now());
   };
 
   const pollInteraction = async (
@@ -164,9 +188,26 @@ export const ResearchAssistantView: React.FC<ResearchAssistantViewProps> = ({
 
     const tick = async () => {
       if (activePollIdRef.current !== interactionId) return;
+      if (typeof document !== 'undefined' && document.hidden) {
+        pollTimerRef.current = window.setTimeout(() => {
+          void tick();
+        }, 4500);
+        return;
+      }
+
+      if (pollAbortRef.current) {
+        pollAbortRef.current.abort();
+      }
+      const controller = new AbortController();
+      pollAbortRef.current = controller;
+
       try {
-        const res = await fetch(`/api/research/${encodeURIComponent(interactionId)}`);
+        const res = await fetch(`/api/research/${encodeURIComponent(interactionId)}`, {
+          signal: controller.signal,
+        });
         const data = (await res.json()) as Partial<ResearchInteractionSnapshot> & { error?: string };
+
+        if (activePollIdRef.current !== interactionId) return;
 
         if (!res.ok) {
           throw new Error(data.error || `Research status check failed (${res.status}).`);
@@ -214,6 +255,7 @@ export const ResearchAssistantView: React.FC<ResearchAssistantViewProps> = ({
           void tick();
         }, 4500);
       } catch (err) {
+        if ((err as { name?: string })?.name === 'AbortError') return;
         stopPolling();
         setPhase('failed');
         setErrorBanner(
@@ -621,7 +663,7 @@ export const ResearchAssistantView: React.FC<ResearchAssistantViewProps> = ({
             {session?.interactionId ? (
               <span>
                 Session {session.interactionId.slice(0, 18)}... · Status: {session.status}
-                {isRunning ? ` · ${elapsedSec}s` : ''}
+                <ElapsedTimerText active={isRunning} startedAtMs={runStartedAtMs} prefix=" · " />
               </span>
             ) : (
               <span>Background execution · Multi-step web &amp; code verification</span>
@@ -662,7 +704,7 @@ export const ResearchAssistantView: React.FC<ResearchAssistantViewProps> = ({
       {/* Starter Prompt Grid + Cloud Report Library (before first run) */}
       {phase === 'idle' && !session && (
         <div className="space-y-4">
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-4">
             {RESEARCH_PRESETS.map((preset) => (
               <button
                 key={preset.title}
@@ -764,11 +806,15 @@ export const ResearchAssistantView: React.FC<ResearchAssistantViewProps> = ({
                       : 'text-[#FF5516]'
                   }`}
                 >
-                  {isRunning
-                    ? `Running · ${elapsedSec}s`
-                    : phase === 'awaiting_plan_approval'
-                    ? 'Awaiting Plan Approval'
-                    : session.status}
+                  {isRunning ? (
+                    <>
+                      Running · <ElapsedTimerText active={isRunning} startedAtMs={runStartedAtMs} />
+                    </>
+                  ) : phase === 'awaiting_plan_approval' ? (
+                    'Awaiting Plan Approval'
+                  ) : (
+                    session.status
+                  )}
                 </span>
               </div>
 
@@ -1055,7 +1101,7 @@ export const ResearchAssistantView: React.FC<ResearchAssistantViewProps> = ({
                       : 'Executing autonomous web searches & compiling report...'}
                   </div>
                   <div className="mt-1 font-mono text-xs text-[#6B6B76] tabular-nums">
-                    Elapsed {elapsedSec}s · Interaction {session.interactionId.slice(0, 14)}...
+                    Elapsed <ElapsedTimerText active={isRunning} startedAtMs={runStartedAtMs} /> · Interaction {session.interactionId.slice(0, 14)}...
                   </div>
                 </div>
               )}

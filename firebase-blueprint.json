@@ -242,6 +242,7 @@
         "maxDeltaQ15": { "type": "integer" },
         "maxResyncTicks": { "type": "integer" },
         "windowHash": { "type": "string", "minLength": 8, "maxLength": 128 },
+        "logicalParityMask": { "type": "integer" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -288,6 +289,9 @@
         "shotsAllocated": { "type": "integer" },
         "shotsSavedByWgpu": { "type": "integer" },
         "lastWindowHash": { "type": "string", "minLength": 8, "maxLength": 128 },
+        "logicalParity": { "type": "integer" },
+        "faultInjectedCount": { "type": "integer" },
+        "lastFlipMode": { "type": "string", "enum": ["fault_injection", "logical_x_flip", "sync_all"], "maxLength": 24 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -296,6 +300,27 @@
         "backendId", "modality", "transportMode", "endpointUrl", "qubitCapacity",
         "status", "wgpuVerified", "measuredGpuUs", "t1Us", "gateErr2Q",
         "shotsAllocated", "shotsSavedByWgpu", "lastWindowHash", "createdAt", "updatedAt"
+      ]
+    },
+    "MeshOperation": {
+      "title": "MeshOperation",
+      "description": "Immutable multi-user Super-QPU operation event (sync_all, fault_injection, logical_x_flip, fault_burst, qec_recover).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "meshId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "opType": { "type": "string", "enum": ["sync_all", "fault_injection", "logical_x_flip", "logical_all_x", "fault_burst", "qec_recover"], "maxLength": 24 },
+        "targetNodeId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "targetLabel": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "detail": { "type": "string", "minLength": 1, "maxLength": 320 },
+        "resultingParityMask": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "meshId", "actorUid", "actorName", "opType",
+        "targetNodeId", "targetLabel", "detail", "resultingParityMask", "createdAt"
       ]
     },
     "ResearchReport": {
@@ -348,6 +373,10 @@
     "/meshes/{meshId}/qpus/{qpuId}": {
       "schema": { "$ref": "#/entities/MeshQpuNode" },
       "description": "Live connected quantum computer nodes synced inside a QuantumMesh."
+    },
+    "/meshes/{meshId}/ops/{opId}": {
+      "schema": { "$ref": "#/entities/MeshOperation" },
+      "description": "Real-time multi-user sync, bit-flip, and QEC operation stream within a QuantumMesh."
     },
     "/researchReports/{reportId}": {
       "schema": { "$ref": "#/entities/ResearchReport" },

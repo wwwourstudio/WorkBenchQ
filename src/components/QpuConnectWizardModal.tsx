@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Activity,
+  AlertCircle,
   ArrowLeft,
   ArrowRight,
   Check,
@@ -143,8 +145,15 @@ export const QpuConnectWizardModal: React.FC<QpuConnectWizardModalProps> = ({
     checked: boolean;
     reachable: boolean;
     detail: string;
+    latencyMs?: number;
+    status?: number;
+    endpoint?: string;
+    label?: string;
   } | null>(null);
   const [probingEndpoint, setProbingEndpoint] = useState(false);
+  const [wgpuProbeSettled, setWgpuProbeSettled] = useState(false);
+  const [endpointProbeSettled, setEndpointProbeSettled] = useState(false);
+  const [handshakeSettled, setHandshakeSettled] = useState(false);
 
   const [connecting, setConnecting] = useState(false);
   const [handshakeDone, setHandshakeDone] = useState<QpuConnectionProfile | null>(null);
@@ -157,15 +166,48 @@ export const QpuConnectWizardModal: React.FC<QpuConnectWizardModalProps> = ({
   onProbeWgpuRef.current = onProbeWgpu;
   const hasDiagnosticsRef = useRef(Boolean(diagnostics));
   hasDiagnosticsRef.current = Boolean(diagnostics);
+  const settleTimersRef = useRef<{ wgpu?: number; endpoint?: number; handshake?: number }>({});
+
+  const triggerWgpuSettle = () => {
+    window.clearTimeout(settleTimersRef.current.wgpu);
+    setWgpuProbeSettled(true);
+    settleTimersRef.current.wgpu = window.setTimeout(() => setWgpuProbeSettled(false), 850);
+  };
+
+  const triggerEndpointSettle = () => {
+    window.clearTimeout(settleTimersRef.current.endpoint);
+    setEndpointProbeSettled(true);
+    settleTimersRef.current.endpoint = window.setTimeout(() => setEndpointProbeSettled(false), 850);
+  };
+
+  const triggerHandshakeSettle = () => {
+    window.clearTimeout(settleTimersRef.current.handshake);
+    setHandshakeSettled(true);
+    settleTimersRef.current.handshake = window.setTimeout(() => setHandshakeSettled(false), 850);
+  };
+
+  useEffect(() => {
+    return () => {
+      window.clearTimeout(settleTimersRef.current.wgpu);
+      window.clearTimeout(settleTimersRef.current.endpoint);
+      window.clearTimeout(settleTimersRef.current.handshake);
+    };
+  }, []);
 
   useEffect(() => {
     if (!open) return;
     setStep(1);
     setHandshakeDone(null);
     setEndpointProbe(null);
+    setWgpuProbeSettled(false);
+    setEndpointProbeSettled(false);
+    setHandshakeSettled(false);
     if (!hasDiagnosticsRef.current) {
       setProbingWgpu(true);
-      void onProbeWgpuRef.current().finally(() => setProbingWgpu(false));
+      void onProbeWgpuRef.current().finally(() => {
+        setProbingWgpu(false);
+        triggerWgpuSettle();
+      });
     }
   }, [open]);
 
@@ -190,20 +232,23 @@ export const QpuConnectWizardModal: React.FC<QpuConnectWizardModalProps> = ({
     setTransportMode(opt.id === 'local_wgpu' ? 'native_wgpu_daemon' : 'browser_webgpu');
     onChangeModality(opt.modality);
     setEndpointProbe(null);
+    setEndpointProbeSettled(false);
   };
 
   const handleRunWgpuProbe = async () => {
+    setWgpuProbeSettled(false);
     setProbingWgpu(true);
     try {
       await onProbeWgpu();
     } finally {
       setProbingWgpu(false);
+      triggerWgpuSettle();
     }
   };
 
   const handleCheckEndpoint = async () => {
+    setEndpointProbeSettled(false);
     setProbingEndpoint(true);
-    setEndpointProbe(null);
     try {
       if (providerId === 'local_wgpu') {
         const parsed = new URL(endpointUrl.trim());
@@ -218,6 +263,8 @@ export const QpuConnectWizardModal: React.FC<QpuConnectWizardModalProps> = ({
             reachable: false,
             detail:
               'Local bridge probe only permits loopback http(s):// addresses (127.0.0.1, localhost, or [::1]).',
+            endpoint: endpointUrl.trim(),
+            label: activeProvider.name,
           });
           return;
         }
@@ -233,12 +280,21 @@ export const QpuConnectWizardModal: React.FC<QpuConnectWizardModalProps> = ({
           setEndpointProbe({
             checked: true,
             reachable: true,
+            latencyMs: ms,
+            status: resp.status,
+            endpoint: parsed.toString(),
+            label: activeProvider.name,
             detail: `Local wgpu bridge responded HTTP ${resp.status} in ${ms} ms`,
           });
         } catch {
+          const ms = Math.max(1, Math.round(performance.now() - t0));
           setEndpointProbe({
             checked: true,
             reachable: false,
+            latencyMs: ms,
+            status: 0,
+            endpoint: parsed.toString(),
+            label: activeProvider.name,
             detail:
               'No local bridge listener detected yet on this address. Start the wgpu daemon in Step 4 or continue in Q15 emulation mode.',
           });
@@ -254,10 +310,15 @@ export const QpuConnectWizardModal: React.FC<QpuConnectWizardModalProps> = ({
           status?: number;
           latencyMs?: number;
           label?: string;
+          endpoint?: string;
         };
         setEndpointProbe({
           checked: true,
           reachable: Boolean(data.reachable),
+          latencyMs: data.latencyMs,
+          status: data.status,
+          endpoint: data.endpoint ?? endpointUrl,
+          label: data.label ?? activeProvider.name,
           detail: data.reachable
             ? `${data.label ?? activeProvider.name} reachable (HTTP ${data.status}, ${data.latencyMs} ms)`
             : `${activeProvider.name} gateway probe timed out — verify network or run via local wgpu bridge.`,
@@ -267,14 +328,18 @@ export const QpuConnectWizardModal: React.FC<QpuConnectWizardModalProps> = ({
       setEndpointProbe({
         checked: true,
         reachable: false,
+        endpoint: endpointUrl,
+        label: activeProvider.name,
         detail: 'Enter a valid http:// or https:// endpoint URL.',
       });
     } finally {
       setProbingEndpoint(false);
+      triggerEndpointSettle();
     }
   };
 
   const handleFinishHandshake = async () => {
+    setHandshakeSettled(false);
     setConnecting(true);
     try {
       const updated = await onCompleteHandshake({
@@ -288,6 +353,7 @@ export const QpuConnectWizardModal: React.FC<QpuConnectWizardModalProps> = ({
         qubitCapacity: activeProvider.qubitCapacity,
       });
       setHandshakeDone(updated);
+      triggerHandshakeSettle();
     } finally {
       setConnecting(false);
     }
@@ -449,8 +515,23 @@ def dispatch_divergent_anchors(qasm3_source: str, divergent_tile_ids: list[int],
               {diagnostics ? (
                 <div className="space-y-4">
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <div className="rounded-lg border border-white/[0.08] bg-[#111116] p-4">
-                      <div className="text-[11px] text-[#8E8E98]">Adapter Status</div>
+                    <div
+                      className={`wb-telemetry-card rounded-lg border border-white/[0.08] bg-[#111116] p-4 ${
+                        probingWgpu
+                          ? 'wb-telemetry-card--pinging'
+                          : wgpuProbeSettled
+                          ? 'wb-telemetry-card--settled'
+                          : ''
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2 text-[11px] text-[#8E8E98]">
+                        <span>Adapter Status</span>
+                        {probingWgpu && (
+                          <span className="font-mono text-[10.5px] text-[#FF5516]">
+                            Probing...
+                          </span>
+                        )}
+                      </div>
                       <div
                         className={`mt-1 font-display text-sm font-semibold ${
                           diagnostics.supported ? 'text-emerald-400' : 'text-amber-400'
@@ -467,8 +548,23 @@ def dispatch_divergent_anchors(qasm3_source: str, divergent_tile_ids: list[int],
                       </div>
                     </div>
 
-                    <div className="rounded-lg border border-white/[0.08] bg-[#111116] p-4">
-                      <div className="text-[11px] text-[#8E8E98]">WGSL Kernel &amp; Parity Check</div>
+                    <div
+                      className={`wb-telemetry-card rounded-lg border border-white/[0.08] bg-[#111116] p-4 ${
+                        probingWgpu
+                          ? 'wb-telemetry-card--pinging'
+                          : wgpuProbeSettled
+                          ? 'wb-telemetry-card--settled'
+                          : ''
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2 text-[11px] text-[#8E8E98]">
+                        <span>WGSL Kernel &amp; Parity Check</span>
+                        {probingWgpu && (
+                          <span className="font-mono text-[10.5px] text-[#FF5516]">
+                            Syncing...
+                          </span>
+                        )}
+                      </div>
                       <div className="mt-1 font-mono text-sm font-semibold text-white tabular-nums">
                         {diagnostics.probeDispatchUs.toFixed(2)} µs dispatch ·{' '}
                         <span className={diagnostics.parityVerified ? 'text-emerald-400' : 'text-rose-400'}>
@@ -495,14 +591,18 @@ def dispatch_divergent_anchors(qasm3_source: str, divergent_tile_ids: list[int],
                     </div>
                   </div>
 
-                  <div className="rounded-lg border border-white/[0.08] bg-[#08080B] p-3.5 text-xs text-[#9CA3AF]">
+                  <div
+                    className={`wb-telemetry-card rounded-lg border border-white/[0.08] bg-[#08080B] p-3.5 text-xs text-[#9CA3AF] ${
+                      probingWgpu ? 'wb-telemetry-card--pinging' : ''
+                    }`}
+                  >
                     {diagnostics.note}.{' '}
                     {!diagnostics.supported &&
                       'You can still link your QPU target below using deterministic CPU parity or export the native Rust wgpu-rs daemon in Step 4.'}
                   </div>
                 </div>
               ) : (
-                <div className="rounded-lg border border-white/[0.08] bg-[#111116] p-6 text-center text-xs text-[#8E8E98]">
+                <div className="wb-telemetry-card wb-telemetry-card--pinging rounded-lg border border-white/[0.08] bg-[#111116] p-6 text-center text-xs text-[#8E8E98]">
                   Inspecting WebGPU hardware limits and compiling WGSL_LEAP_GATER...
                 </div>
               )}
@@ -615,9 +715,10 @@ def dispatch_divergent_anchors(qasm3_source: str, divergent_tile_ids: list[int],
                       type="button"
                       disabled={probingEndpoint}
                       onClick={() => void handleCheckEndpoint()}
-                      className="shrink-0 rounded border border-white/[0.12] bg-[#191920] px-3 py-2 text-xs font-medium text-white hover:border-[#FF5516] disabled:opacity-50"
+                      className="flex shrink-0 items-center gap-1.5 rounded border border-white/[0.12] bg-[#191920] px-3 py-2 text-xs font-medium text-white transition-colors hover:border-[#FF5516] disabled:opacity-60"
                     >
-                      {probingEndpoint ? 'Checking...' : 'Check'}
+                      <Activity className={`h-3.5 w-3.5 ${probingEndpoint ? 'text-[#FF5516]' : ''}`} />
+                      <span>{probingEndpoint ? 'Pinging...' : 'Ping QPU'}</span>
                     </button>
                   </div>
                 </div>
@@ -636,15 +737,69 @@ def dispatch_divergent_anchors(qasm3_source: str, divergent_tile_ids: list[int],
                 </div>
               </div>
 
-              {endpointProbe && (
+              {(probingEndpoint || endpointProbe) && (
                 <div
-                  className={`rounded-lg border px-4 py-2.5 text-xs ${
-                    endpointProbe.reachable
-                      ? 'border-emerald-500/40 bg-emerald-950/20 text-emerald-300'
-                      : 'border-amber-500/40 bg-amber-950/20 text-amber-200'
+                  className={`wb-telemetry-card rounded-lg border px-4 py-3 text-xs ${
+                    probingEndpoint
+                      ? 'wb-telemetry-card--pinging border-[#FF5516]/45 bg-[#17110F] text-[#F4F5F7]'
+                      : endpointProbe?.reachable
+                      ? `border-emerald-500/40 bg-emerald-950/20 text-emerald-200 ${
+                          endpointProbeSettled ? 'wb-telemetry-card--settled' : ''
+                        }`
+                      : `border-amber-500/40 bg-amber-950/20 text-amber-200 ${
+                          endpointProbeSettled
+                            ? 'wb-telemetry-card--settled wb-telemetry-card--settled-warn'
+                            : ''
+                        }`
                   }`}
                 >
-                  {endpointProbe.detail}
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 font-medium">
+                      {probingEndpoint ? (
+                        <RefreshCw className="h-3.5 w-3.5 animate-spin text-[#FF5516]" />
+                      ) : endpointProbe?.reachable ? (
+                        <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
+                      ) : (
+                        <AlertCircle className="h-3.5 w-3.5 text-amber-400" />
+                      )}
+                      <span>
+                        {probingEndpoint
+                          ? `Pinging ${activeProvider.name} (${backendId || activeProvider.defaultBackendId})`
+                          : endpointProbe?.reachable
+                          ? `${endpointProbe.label ?? activeProvider.name} · Reachable`
+                          : `${endpointProbe?.label ?? activeProvider.name} · Unreachable`}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-2 font-mono text-[11px] tabular-nums text-[#D4D4DC]">
+                      {probingEndpoint ? (
+                        <span className="text-[#FF5516]">
+                          {transportMode === 'browser_webgpu' ? 'Browser WebGPU' : 'Native wgpu-rs'} · probing
+                        </span>
+                      ) : (
+                        <>
+                          {typeof endpointProbe?.status === 'number' && endpointProbe.status > 0 && (
+                            <span>HTTP {endpointProbe.status}</span>
+                          )}
+                          {typeof endpointProbe?.latencyMs === 'number' && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span className="text-white">{endpointProbe.latencyMs} ms</span>
+                            </>
+                          )}
+                          <span aria-hidden="true">·</span>
+                          <span>
+                            {transportMode === 'browser_webgpu' ? 'WebGPU' : 'wgpu-rs'}
+                          </span>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                  <div className="mt-1.5 font-mono text-[11px] text-[#A1A1AA]">
+                    {probingEndpoint
+                      ? `Dispatching WGPU telemetry probe to ${endpointUrl || activeProvider.endpointUrl}...`
+                      : endpointProbe?.detail}
+                  </div>
                 </div>
               )}
             </div>
@@ -815,31 +970,55 @@ def dispatch_divergent_anchors(qasm3_source: str, divergent_tile_ids: list[int],
                 </div>
               </div>
 
-              {handshakeDone && handshakeDone.connected && (
-                <div className="rounded-lg border border-emerald-500/40 bg-emerald-950/20 p-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 text-sm font-semibold text-emerald-300">
-                      <CheckCircle2 className="h-4 w-4" />
-                      <span>
-                        Synced {handshakeDone.providerName} ({handshakeDone.backendId}) through{' '}
-                        {handshakeDone.wgpuVerified ? 'WebGPU wgpu' : 'CPU Q15 Parity'}
-                      </span>
+              {(connecting || (handshakeDone && handshakeDone.connected)) && (
+                <div
+                  className={`wb-telemetry-card rounded-lg border p-4 ${
+                    connecting
+                      ? 'wb-telemetry-card--pinging border-[#FF5516]/45 bg-[#17110F]'
+                      : `border-emerald-500/40 bg-emerald-950/20 ${
+                          handshakeSettled ? 'wb-telemetry-card--settled' : ''
+                        }`
+                  }`}
+                >
+                  {connecting ? (
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <div className="flex items-center gap-2 font-semibold text-white">
+                        <RefreshCw className="h-4 w-4 animate-spin text-[#FF5516]" />
+                        <span>
+                          Pinging {activeProvider.name} ({backendId || activeProvider.defaultBackendId}) &amp; verifying WGSL parity...
+                        </span>
+                      </div>
+                      <span className="font-mono text-[11px] text-[#FF5516]">Handshake in progress</span>
                     </div>
-                    <button
-                      type="button"
-                      onClick={onClose}
-                      className="rounded bg-emerald-500 px-3 py-1 text-xs font-semibold text-[#050505] hover:bg-emerald-400"
-                    >
-                      Open WorkBench Controls
-                    </button>
-                  </div>
-                  <div className="mt-2 grid grid-cols-1 gap-2 font-mono text-[11px] text-[#D4D4DC] tabular-nums sm:grid-cols-3">
-                    <div>Dispatch: {handshakeDone.measuredGpuUs.toFixed(2)} µs</div>
-                    <div>Handshake: {handshakeDone.lastHandshakeAt ?? 'Just now'}</div>
-                    <div className="truncate">
-                      Window: {handshakeDone.lastWindowHash?.slice(0, 16) ?? 'sealed'}
-                    </div>
-                  </div>
+                  ) : (
+                    handshakeDone && (
+                      <>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 text-sm font-semibold text-emerald-300">
+                            <CheckCircle2 className="h-4 w-4" />
+                            <span>
+                              Synced {handshakeDone.providerName} ({handshakeDone.backendId}) through{' '}
+                              {handshakeDone.wgpuVerified ? 'WebGPU wgpu' : 'CPU Q15 Parity'}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={onClose}
+                            className="rounded bg-emerald-500 px-3 py-1 text-xs font-semibold text-[#050505] hover:bg-emerald-400"
+                          >
+                            Open WorkBench Controls
+                          </button>
+                        </div>
+                        <div className="mt-2 grid grid-cols-1 gap-2 font-mono text-[11px] text-[#D4D4DC] tabular-nums sm:grid-cols-3">
+                          <div>Dispatch: {handshakeDone.measuredGpuUs.toFixed(2)} µs</div>
+                          <div>Handshake: {handshakeDone.lastHandshakeAt ?? 'Just now'}</div>
+                          <div className="truncate">
+                            Window: {handshakeDone.lastWindowHash?.slice(0, 16) ?? 'sealed'}
+                          </div>
+                        </div>
+                      </>
+                    )
+                  )}
                 </div>
               )}
 

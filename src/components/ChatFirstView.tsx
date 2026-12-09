@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   ArrowUp,
@@ -31,7 +31,6 @@ import {
 import { TIER_DEFINITIONS } from '../config/tiers';
 import { getTodayUtcDate } from '../services/firestoreService';
 import { MarkdownRenderer } from './MarkdownRenderer';
-import { WorkBenchHeroBadge } from './WorkBenchLogo';
 
 export interface ParsedWorkBenchAction {
   type: 'set_envelope' | 'select_preset' | 'navigate' | 'run_stress' | 'open_qpu_connect';
@@ -58,7 +57,7 @@ interface ChatFirstViewProps {
   workspaces: QuantumWorkspaceDoc[];
   guestPromptsUsed: number;
   guestPromptLimit: number;
-  telemetryContext: string;
+  telemetryContext?: string;
   onSelectThread: (threadId: string) => Promise<void>;
   onNewThread: () => void;
   onDeleteThread: (threadId: string) => Promise<void>;
@@ -76,12 +75,12 @@ interface ChatFirstViewProps {
   onNavigateTab: (tab: NavTab) => void;
   onLoadQasmToComposer?: (qasm: string, openBloch?: boolean) => void;
   fleetNodes: ConnectedQpuNode[];
-  activeMesh: QuantumMeshDoc | null;
+  activeMesh?: QuantumMeshDoc | null;
   onOpenQpuConnect: () => void;
-  onOpenMeshSync: () => void;
-  backend: ComputeBackendKind;
-  latestReport: StepBatchReport | null;
-  wgpuDiagnostics: WgpuAdapterDiagnostics | null;
+  onOpenMeshSync?: () => void;
+  backend?: ComputeBackendKind;
+  latestReport?: StepBatchReport | null;
+  wgpuDiagnostics?: WgpuAdapterDiagnostics | null;
   onOpenCommandPalette: () => void;
   defaultIncludeTelemetry?: boolean;
 }
@@ -163,6 +162,117 @@ function deriveFollowupPrompts(lastContent: string, hasConnectedQpu: boolean): s
       ];
 }
 
+interface ChatMessageRowProps {
+  msg: LocalChatMessage;
+  isCopied: boolean;
+  hasSignedInProfile: boolean;
+  hasConnectedQpu: boolean;
+  onCopy: (id: string, content: string) => void;
+  onOpenQpuConnect: () => void;
+  onNavigateTab: (tab: NavTab) => void;
+  onLoadQasmToComposer?: (qasm: string, openBloch?: boolean) => void;
+}
+
+const ChatMessageRow: React.FC<ChatMessageRowProps> = memo(
+  ({
+    msg,
+    isCopied,
+    hasSignedInProfile,
+    hasConnectedQpu,
+    onCopy,
+    onOpenQpuConnect,
+    onNavigateTab,
+    onLoadQasmToComposer,
+  }) => {
+    const cleanMarkdown = useMemo(
+      () => msg.content.replace(/\[\[WB_ACTION:[\s\S]*?\]\]/g, '').trim(),
+      [msg.content],
+    );
+
+    if (msg.role === 'user') {
+      return (
+        <div className="flex flex-col items-end">
+          <div className="max-w-[82%] rounded-2xl rounded-tr-sm border border-white/[0.08] bg-[#16161C] px-4 py-2.5 text-[14px] leading-relaxed text-white">
+            {msg.content}
+          </div>
+        </div>
+      );
+    }
+
+    return (
+      <div className="flex flex-col items-start">
+        <div className="w-full">
+          <div className="mb-1.5 flex items-center justify-between">
+            <span className="text-[11.5px] font-medium text-[#FF5516]">WorkBench</span>
+            {msg.content && !msg.error && (
+              <button
+                type="button"
+                onClick={() => onCopy(msg.id, msg.content)}
+                className="flex items-center gap-1 rounded px-1.5 py-0.5 font-mono text-[10.5px] text-[#6B6B76] hover:text-white"
+              >
+                {isCopied ? (
+                  <Check className="h-3 w-3 text-emerald-400" />
+                ) : (
+                  <Copy className="h-3 w-3" />
+                )}
+                <span>{isCopied ? 'Copied' : 'Copy'}</span>
+              </button>
+            )}
+          </div>
+          <div
+            className={`rounded-xl border p-4 text-[14px] ${
+              msg.error
+                ? 'border-rose-500/40 bg-[#241217] text-rose-200'
+                : 'border-white/[0.1] bg-[#181A21]/95 text-[#E8EAF0]'
+            }`}
+          >
+            {msg.content ? (
+              <MarkdownRenderer
+                markdown={cleanMarkdown}
+                onLoadQasmToComposer={onLoadQasmToComposer}
+              />
+            ) : (
+              <span className="font-mono text-xs text-[#8C919F]">Synthesizing...</span>
+            )}
+
+            {msg.action && hasSignedInProfile && (
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.08] pt-3">
+                <span className="flex items-center gap-1.5 font-mono text-[11px] text-emerald-400">
+                  <Activity className="h-3.5 w-3.5" />
+                  {msg.action.type === 'open_qpu_connect' || !hasConnectedQpu
+                    ? 'Ready to configure QPU bridge'
+                    : 'Applied to live workspace'}
+                </span>
+                {msg.action.type === 'open_qpu_connect' || !hasConnectedQpu ? (
+                  <button
+                    type="button"
+                    onClick={onOpenQpuConnect}
+                    className="rounded-lg bg-[#FF5516] px-3 py-1 text-[11.5px] font-medium text-white hover:bg-[#FF6A33]"
+                  >
+                    Link QPU
+                  </button>
+                ) : (
+                  msg.action.tab && (
+                    <button
+                      type="button"
+                      onClick={() => onNavigateTab(msg.action!.tab!)}
+                      className="rounded-lg bg-[#FF5516] px-3 py-1 text-[11.5px] font-medium text-white hover:bg-[#FF6A33]"
+                    >
+                      Inspect in {msg.action.tab}
+                    </button>
+                  )
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  },
+);
+
+ChatMessageRow.displayName = 'ChatMessageRow';
+
 export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
   userProfile,
   threads,
@@ -196,17 +306,43 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
   const [wsName, setWsName] = useState('');
   const [savingWs, setSavingWs] = useState(false);
 
+  const copyTimerRef = useRef<number | null>(null);
+  const scrollRafRef = useRef<number | null>(null);
+
   useEffect(() => {
     setIncludeTelemetry(defaultIncludeTelemetry);
   }, [defaultIncludeTelemetry]);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+      if (scrollRafRef.current !== null) cancelAnimationFrame(scrollRafRef.current);
+    };
+  }, []);
+
+  const handleCopyMessage = useCallback((id: string, content: string) => {
+    navigator.clipboard?.writeText(content).catch(() => {});
+    setCopiedId(id);
+    if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = window.setTimeout(() => {
+      setCopiedId((curr) => (curr === id ? null : curr));
+    }, 1400);
+  }, []);
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
 
   useEffect(() => {
-    if (scrollRef.current) {
-      scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
-    }
+    const el = scrollRef.current;
+    if (!el) return;
+    if (scrollRafRef.current !== null) cancelAnimationFrame(scrollRafRef.current);
+    scrollRafRef.current = requestAnimationFrame(() => {
+      scrollRafRef.current = null;
+      const distFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+      if (!streaming || distFromBottom < 260) {
+        el.scrollTop = el.scrollHeight;
+      }
+    });
   }, [messages, streaming]);
 
   useEffect(() => {
@@ -254,16 +390,6 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
     } finally {
       setSavingWs(false);
     }
-  };
-
-  const renderMessageContent = (content: string) => {
-    const clean = content.replace(/\[\[WB_ACTION:[\s\S]*?\]\]/g, '').trim();
-    return (
-      <MarkdownRenderer
-        markdown={clean}
-        onLoadQasmToComposer={onLoadQasmToComposer}
-      />
-    );
   };
 
   const hasMessages = messages.length > 0;
@@ -436,10 +562,6 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
         {!hasMessages ? (
           <div className="flex flex-1 flex-col items-center justify-center px-5 pb-14">
             <div className="w-full max-w-[660px]">
-              <div className="mb-6 flex justify-center">
-                <WorkBenchHeroBadge />
-              </div>
-
               <h1 className="text-center font-display text-[30px] font-semibold leading-[1.12] tracking-[-0.03em] text-white sm:text-[38px]">
                 What are we computing today?
               </h1>
@@ -553,87 +675,17 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
             <div ref={scrollRef} className="flex-1 overflow-y-auto px-5 py-6">
               <div className="mx-auto max-w-3xl space-y-6">
                 {messages.map((msg) => (
-                  <div
+                  <ChatMessageRow
                     key={msg.id}
-                    className={`flex flex-col ${
-                      msg.role === 'user' ? 'items-end' : 'items-start'
-                    }`}
-                  >
-                    {msg.role === 'user' ? (
-                      <div className="max-w-[82%] rounded-2xl rounded-tr-sm border border-white/[0.08] bg-[#16161C] px-4 py-2.5 text-[14px] leading-relaxed text-white">
-                        {msg.content}
-                      </div>
-                    ) : (
-                      <div className="w-full">
-                        <div className="mb-1.5 flex items-center justify-between">
-                          <span className="text-[11.5px] font-medium text-[#FF5516]">
-                            WorkBench
-                          </span>
-                          {msg.content && !msg.error && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                navigator.clipboard?.writeText(msg.content).catch(() => {});
-                                setCopiedId(msg.id);
-                                setTimeout(() => setCopiedId(null), 1400);
-                              }}
-                              className="flex items-center gap-1 rounded px-1.5 py-0.5 font-mono text-[10.5px] text-[#6B6B76] hover:text-white"
-                            >
-                              {copiedId === msg.id ? (
-                                <Check className="h-3 w-3 text-emerald-400" />
-                              ) : (
-                                <Copy className="h-3 w-3" />
-                              )}
-                              <span>{copiedId === msg.id ? 'Copied' : 'Copy'}</span>
-                            </button>
-                          )}
-                        </div>
-                        <div
-                          className={`rounded-xl border p-4 text-[14px] ${
-                            msg.error
-                              ? 'border-rose-500/40 bg-[#241217] text-rose-200'
-                              : 'border-white/[0.1] bg-[#181A21]/95 text-[#E8EAF0]'
-                          }`}
-                        >
-                          {msg.content ? (
-                            renderMessageContent(msg.content)
-                          ) : (
-                            <span className="font-mono text-xs text-[#8C919F]">Synthesizing...</span>
-                          )}
-
-                          {msg.action && userProfile && (
-                            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.08] pt-3">
-                              <span className="flex items-center gap-1.5 font-mono text-[11px] text-emerald-400">
-                                <Activity className="h-3.5 w-3.5" />
-                                {msg.action.type === 'open_qpu_connect' || !hasConnectedQpu
-                                  ? 'Ready to configure QPU bridge'
-                                  : 'Applied to live workspace'}
-                              </span>
-                              {msg.action.type === 'open_qpu_connect' || !hasConnectedQpu ? (
-                                <button
-                                  type="button"
-                                  onClick={onOpenQpuConnect}
-                                  className="rounded-lg bg-[#FF5516] px-3 py-1 text-[11.5px] font-medium text-white hover:bg-[#FF6A33]"
-                                >
-                                  Link QPU
-                                </button>
-                              ) : (
-                                msg.action.tab && (
-                                  <button
-                                    type="button"
-                                    onClick={() => onNavigateTab(msg.action!.tab!)}
-                                    className="rounded-lg bg-[#FF5516] px-3 py-1 text-[11.5px] font-medium text-white hover:bg-[#FF6A33]"
-                                  >
-                                    Inspect in {msg.action.tab}
-                                  </button>
-                                )
-                              )}
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    )}
-                  </div>
+                    msg={msg}
+                    isCopied={copiedId === msg.id}
+                    hasSignedInProfile={Boolean(userProfile)}
+                    hasConnectedQpu={hasConnectedQpu}
+                    onCopy={handleCopyMessage}
+                    onOpenQpuConnect={onOpenQpuConnect}
+                    onNavigateTab={onNavigateTab}
+                    onLoadQasmToComposer={onLoadQasmToComposer}
+                  />
                 ))}
 
                 {/* Contextual Follow-up Suggested Prompts beneath last completed reply */}

@@ -170,15 +170,23 @@ export const PricingModal: React.FC<PricingModalProps> = ({
                   {savingTier === tierId
                     ? 'Updating Plan...'
                     : !isSignedIn
-                    ? 'Sign in to Activate'
+                    ? 'Sign in to Continue'
                     : isActive && currentCycle === cycle
                     ? 'Current Plan'
-                    : `Select ${def.name}`}
+                    : isActive
+                    ? `Switch to ${cycle === 'annual' ? 'Annual' : 'Monthly'} Billing`
+                    : tierId === 'free'
+                    ? `Select ${def.name}`
+                    : `Upgrade to ${def.name}`}
                 </button>
               </div>
             );
           })}
         </div>
+
+        <p className="mt-4 text-center text-[11px] text-[#7D8291]">
+          Billing cycle changes update immediately; paid tier upgrades require verified checkout or workspace admin provisioning.
+        </p>
       </div>
     </div>
   );

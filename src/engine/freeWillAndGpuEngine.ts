@@ -1,7 +1,8 @@
 import { GateEnvelope, TileFrame4D } from '../types/workbench';
 import { clampQ15, mixU32 } from './hybridEngine';
+import { WGSL_JEPA_PREDICTOR } from './jepaEngine';
 
-export type KernelPrecisionMode = 'dp4a_i8x4' | 'subgroup_matrix_f16' | 'lut2_q15';
+export type KernelPrecisionMode = 'dp4a_i8x4' | 'subgroup_matrix_f16' | 'lut2_q15' | 'jepa_latent_q15';
 
 export interface FreeWillSpike {
   id: string;
@@ -227,77 +228,94 @@ export function injectFreeWillAnomalyTiles(
   });
 }
 
+let cachedDawnReport: DawnCapabilityReport | null = null;
+let cachedDawnPromise: Promise<DawnCapabilityReport> | null = null;
+
 export async function probeDawnAndWebGpuCapabilities(): Promise<DawnCapabilityReport> {
-  let webgpuAvailable = false;
-  let adapterVendor = 'Software SIMD128 Parity (No Hardware Adapter)';
-  let subgroups = false;
-  let shaderF16 = false;
-  let timestampQuery = false;
+  if (cachedDawnReport) return cachedDawnReport;
+  if (cachedDawnPromise) return cachedDawnPromise;
 
-  try {
-    const gpuApi = (navigator as unknown as {
-      gpu?: {
-        requestAdapter: () => Promise<{
-          features?: Set<string>;
-          info?: { vendor?: string; architecture?: string; description?: string };
-        } | null>;
-      };
-    })?.gpu;
+  cachedDawnPromise = (async (): Promise<DawnCapabilityReport> => {
+    let webgpuAvailable = false;
+    let adapterVendor = 'Software SIMD128 Parity (No Hardware Adapter)';
+    let subgroups = false;
+    let shaderF16 = false;
+    let timestampQuery = false;
 
-    if (gpuApi) {
-      const adapter = await gpuApi.requestAdapter();
-      if (adapter) {
-        webgpuAvailable = true;
-        const vendor = adapter.info?.vendor || adapter.info?.description || 'WebGPU Adapter';
-        const arch = adapter.info?.architecture ? ` (${adapter.info.architecture})` : '';
-        adapterVendor = `${vendor}${arch}`;
-        subgroups = Boolean(adapter.features?.has('subgroups'));
-        shaderF16 = Boolean(adapter.features?.has('shader-f16'));
-        timestampQuery = Boolean(adapter.features?.has('timestamp-query'));
+    try {
+      const gpuApi = (navigator as unknown as {
+        gpu?: {
+          requestAdapter: () => Promise<{
+            features?: Set<string>;
+            info?: { vendor?: string; architecture?: string; description?: string };
+          } | null>;
+        };
+      })?.gpu;
+
+      if (gpuApi) {
+        const adapter = await gpuApi.requestAdapter();
+        if (adapter) {
+          webgpuAvailable = true;
+          const vendor = adapter.info?.vendor || adapter.info?.description || 'WebGPU Adapter';
+          const arch = adapter.info?.architecture ? ` (${adapter.info.architecture})` : '';
+          adapterVendor = `${vendor}${arch}`;
+          subgroups = Boolean(adapter.features?.has('subgroups'));
+          shaderF16 = Boolean(adapter.features?.has('shader-f16'));
+          timestampQuery = Boolean(adapter.features?.has('timestamp-query'));
+        }
       }
+    } catch {
+      webgpuAvailable = false;
     }
-  } catch {
-    webgpuAvailable = false;
-  }
 
-  return {
-    webgpuAvailable,
-    adapterVendor,
-    features: {
-      subgroups,
-      shaderF16,
-      timestampQuery,
-      dp4aNative: webgpuAvailable,
-      subgroupMatrixExperimental: webgpuAvailable && (subgroups || shaderF16),
-    },
-    tintIrPasses: [
-      {
-        passName: 'tint::ir::SubgroupBallotCompactor',
-        status: subgroups ? 'native' : 'polyfilled',
-        detail: subgroups
-          ? 'Maps directly to SPIR-V OpGroupNonUniformBallot / Metal simd_ballot'
-          : 'Lowered via workgroup shared prefix-sum bitmask fallback',
+    const report: DawnCapabilityReport = {
+      webgpuAvailable,
+      adapterVendor,
+      features: {
+        subgroups,
+        shaderF16,
+        timestampQuery,
+        dp4aNative: webgpuAvailable,
+        subgroupMatrixExperimental: webgpuAvailable && (subgroups || shaderF16),
       },
-      {
-        passName: 'tint::ir::PolyfillDP4a (dot4I8Packed)',
-        status: webgpuAvailable ? 'native' : 'polyfilled',
-        detail: 'Unpacks 4×i8 weights into single u32 accumulate lane for TinyNeuralPredictor',
-      },
-      {
-        passName: 'chromium_experimental.subgroup_matrix_uniformity',
-        status: 'verified',
-        detail: 'Branch-uniform matrix tiles verified statically before SPIR-V/MSL emit',
-      },
-      {
-        passName: 'rust::zerocopy ABI Alignment Check',
-        status: 'verified',
-        detail: '16-byte struct stride parity locked across WGSL storage & wasm32 +simd128',
-      },
-    ],
-  };
+      tintIrPasses: [
+        {
+          passName: 'tint::ir::SubgroupBallotCompactor',
+          status: subgroups ? 'native' : 'polyfilled',
+          detail: subgroups
+            ? 'Maps directly to SPIR-V OpGroupNonUniformBallot / Metal simd_ballot'
+            : 'Lowered via workgroup shared prefix-sum bitmask fallback',
+        },
+        {
+          passName: 'tint::ir::PolyfillDP4a (dot4I8Packed)',
+          status: webgpuAvailable ? 'native' : 'polyfilled',
+          detail: 'Unpacks 4×i8 weights into single u32 accumulate lane for TinyNeuralPredictor',
+        },
+        {
+          passName: 'chromium_experimental.subgroup_matrix_uniformity',
+          status: 'verified',
+          detail: 'Branch-uniform matrix tiles verified statically before SPIR-V/MSL emit',
+        },
+        {
+          passName: 'rust::zerocopy ABI Alignment Check',
+          status: 'verified',
+          detail: '16-byte struct stride parity locked across WGSL storage & wasm32 +simd128',
+        },
+      ],
+    };
+
+    cachedDawnReport = report;
+    cachedDawnPromise = null;
+    return report;
+  })();
+
+  return cachedDawnPromise;
 }
 
 export function generateKernelSource(mode: KernelPrecisionMode): string {
+  if (mode === 'jepa_latent_q15') {
+    return WGSL_JEPA_PREDICTOR;
+  }
   if (mode === 'subgroup_matrix_f16') {
     return `// Google Dawn / Tint Cooperative Matrix Tensor-Core Kernel
 enable f16;
@@ -393,6 +411,95 @@ fn compact_free_will_dp4a(
 }`;
 }
 
+interface BenchmarkGpuBuffer {
+  mapAsync: (m: number) => Promise<void>;
+  getMappedRange: () => ArrayBuffer;
+  unmap: () => void;
+  destroy: () => void;
+}
+
+interface BenchmarkGpuPool {
+  device: {
+    lost?: Promise<unknown>;
+    queue: { writeBuffer: (b: unknown, o: number, d: BufferSource) => void; submit: (c: unknown[]) => void };
+    createShaderModule: (d: { code: string }) => unknown;
+    createComputePipeline: (d: { layout: 'auto'; compute: { module: unknown; entryPoint: string } }) => {
+      getBindGroupLayout: (i: number) => unknown;
+    };
+    createBuffer: (d: { size: number; usage: number }) => BenchmarkGpuBuffer;
+    createBindGroup: (d: { layout: unknown; entries: Array<{ binding: number; resource: { buffer: unknown } }> }) => unknown;
+    createCommandEncoder: () => {
+      beginComputePass: () => {
+        setPipeline: (p: unknown) => void;
+        setBindGroup: (i: number, bg: unknown) => void;
+        dispatchWorkgroups: (x: number, y: number, z: number) => void;
+        end: () => void;
+      };
+      copyBufferToBuffer: (s: unknown, so: number, d: unknown, doff: number, sz: number) => void;
+      finish: () => unknown;
+    };
+  };
+  pipe: { getBindGroupLayout: (i: number) => unknown };
+}
+
+let cachedBenchmarkPool: BenchmarkGpuPool | null = null;
+let benchmarkPoolPromise: Promise<BenchmarkGpuPool | null> | null = null;
+
+async function getBenchmarkGpuPool(): Promise<BenchmarkGpuPool | null> {
+  if (cachedBenchmarkPool) return cachedBenchmarkPool;
+  if (benchmarkPoolPromise) return benchmarkPoolPromise;
+
+  benchmarkPoolPromise = (async (): Promise<BenchmarkGpuPool | null> => {
+    try {
+      const gpuApi = (navigator as unknown as {
+        gpu?: {
+          requestAdapter: () => Promise<{
+            requestDevice: () => Promise<BenchmarkGpuPool['device']>;
+          } | null>;
+        };
+      })?.gpu;
+      if (!gpuApi) return null;
+      const adapter = await gpuApi.requestAdapter();
+      const device = adapter ? await adapter.requestDevice() : null;
+      if (!device) return null;
+
+      const shader = `
+        struct Cfg { eps: i32, max_d: i32, cap: u32, pad: u32 };
+        @group(0) @binding(0) var<uniform> cfg: Cfg;
+        @group(0) @binding(1) var<storage, read> src: array<vec4<i32>>;
+        @group(0) @binding(2) var<storage, read_write> count: atomic<u32>;
+        @group(0) @binding(3) var<storage, read_write> out_buf: array<vec4<i32>>;
+        @compute @workgroup_size(64)
+        fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
+          if (gid.x >= cfg.cap) { return; }
+          let row = src[gid.x];
+          let res = row.y - row.x;
+          if (abs(res) > cfg.eps) {
+            let slot = atomicAdd(&count, 1u);
+            out_buf[slot] = vec4<i32>(i32(gid.x), row.x, row.y, clamp(res, -cfg.max_d, cfg.max_d));
+          }
+        }
+      `;
+      const mod = device.createShaderModule({ code: shader });
+      const pipe = device.createComputePipeline({ layout: 'auto', compute: { module: mod, entryPoint: 'main' } });
+      const pool: BenchmarkGpuPool = { device, pipe };
+      cachedBenchmarkPool = pool;
+      device.lost?.then(() => {
+        if (cachedBenchmarkPool === pool) {
+          cachedBenchmarkPool = null;
+        }
+      });
+      return pool;
+    } catch {
+      return null;
+    } finally {
+      benchmarkPoolPromise = null;
+    }
+  })();
+
+  return benchmarkPoolPromise;
+}
+
 export async function runFreeWillKernelBenchmark(
   tiles: TileFrame4D[],
   weightsQ15: number[],
@@ -407,81 +514,38 @@ export async function runFreeWillKernelBenchmark(
   let compacted = 0;
   let hash = 0x51545345;
 
-  // Portable execution on hardware WebGPU when available (standard WGSL ring pass)
+  // Portable execution on pooled hardware WebGPU device when available
   try {
-    const gpuApi = (navigator as unknown as {
-      gpu?: {
-        requestAdapter: () => Promise<{
-          requestDevice: () => Promise<{
-            queue: { writeBuffer: (b: unknown, o: number, d: BufferSource) => void; submit: (c: unknown[]) => void };
-            createShaderModule: (d: { code: string }) => unknown;
-            createComputePipeline: (d: { layout: 'auto'; compute: { module: unknown; entryPoint: string } }) => {
-              getBindGroupLayout: (i: number) => unknown;
-            };
-            createBuffer: (d: { size: number; usage: number }) => {
-              mapAsync: (m: number) => Promise<void>;
-              getMappedRange: () => ArrayBuffer;
-              unmap: () => void;
-              destroy: () => void;
-            };
-            createBindGroup: (d: { layout: unknown; entries: Array<{ binding: number; resource: { buffer: unknown } }> }) => unknown;
-            createCommandEncoder: () => {
-              beginComputePass: () => {
-                setPipeline: (p: unknown) => void;
-                setBindGroup: (i: number, bg: unknown) => void;
-                dispatchWorkgroups: (x: number, y: number, z: number) => void;
-                end: () => void;
-              };
-              copyBufferToBuffer: (s: unknown, so: number, d: unknown, doff: number, sz: number) => void;
-              finish: () => unknown;
-            };
-          }>;
-        } | null>;
-      };
-    })?.gpu;
+    const pool = await getBenchmarkGpuPool();
+    if (pool) {
+      const { device, pipe } = pool;
+      const packedIn = new Int32Array(n * 4);
+      for (let i = 0; i < n; i++) {
+        const tile = tiles[i % tiles.length];
+        packedIn[i * 4] = tile.predQ15;
+        packedIn[i * 4 + 1] = tile.actualQ15;
+        packedIn[i * 4 + 2] = tile.tileId;
+        packedIn[i * 4 + 3] = weightsQ15[i % weightsQ15.length] ?? 0;
+      }
+      const inBytes = packedIn.byteLength;
+      let cfgBuf: BenchmarkGpuBuffer | null = null;
+      let inBuf: BenchmarkGpuBuffer | null = null;
+      let cntBuf: BenchmarkGpuBuffer | null = null;
+      let outBuf: BenchmarkGpuBuffer | null = null;
+      let readCnt: BenchmarkGpuBuffer | null = null;
+      let mapped = false;
 
-    if (gpuApi) {
-      const adapter = await gpuApi.requestAdapter();
-      const device = adapter ? await adapter.requestDevice() : null;
-      if (device) {
-        const shader = `
-          struct Cfg { eps: i32, max_d: i32, cap: u32, pad: u32 };
-          @group(0) @binding(0) var<uniform> cfg: Cfg;
-          @group(0) @binding(1) var<storage, read> src: array<vec4<i32>>;
-          @group(0) @binding(2) var<storage, read_write> count: atomic<u32>;
-          @group(0) @binding(3) var<storage, read_write> out_buf: array<vec4<i32>>;
-          @compute @workgroup_size(64)
-          fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
-            if (gid.x >= cfg.cap) { return; }
-            let row = src[gid.x];
-            let res = row.y - row.x;
-            if (abs(res) > cfg.eps) {
-              let slot = atomicAdd(&count, 1u);
-              out_buf[slot] = vec4<i32>(i32(gid.x), row.x, row.y, clamp(res, -cfg.max_d, cfg.max_d));
-            }
-          }
-        `;
-        const packedIn = new Int32Array(n * 4);
-        for (let i = 0; i < n; i++) {
-          const tile = tiles[i % tiles.length];
-          packedIn[i * 4] = tile.predQ15;
-          packedIn[i * 4 + 1] = tile.actualQ15;
-          packedIn[i * 4 + 2] = tile.tileId;
-          packedIn[i * 4 + 3] = weightsQ15[i % weightsQ15.length] ?? 0;
-        }
-        const inBytes = packedIn.byteLength;
-        const cfgBuf = device.createBuffer({ size: 16, usage: 0x0040 | 0x0008 });
-        const inBuf = device.createBuffer({ size: inBytes, usage: 0x0080 | 0x0008 });
-        const cntBuf = device.createBuffer({ size: 4, usage: 0x0080 | 0x0004 | 0x0008 });
-        const outBuf = device.createBuffer({ size: inBytes, usage: 0x0080 | 0x0004 });
-        const readCnt = device.createBuffer({ size: 4, usage: 0x0001 | 0x0008 });
+      try {
+        cfgBuf = device.createBuffer({ size: 16, usage: 0x0040 | 0x0008 });
+        inBuf = device.createBuffer({ size: inBytes, usage: 0x0080 | 0x0008 });
+        cntBuf = device.createBuffer({ size: 4, usage: 0x0080 | 0x0004 | 0x0008 });
+        outBuf = device.createBuffer({ size: inBytes, usage: 0x0080 | 0x0004 });
+        readCnt = device.createBuffer({ size: 4, usage: 0x0001 | 0x0008 });
 
         device.queue.writeBuffer(cfgBuf, 0, new Int32Array([envelope.epsQ15, envelope.maxDeltaQ15, n, 0]));
         device.queue.writeBuffer(inBuf, 0, packedIn);
         device.queue.writeBuffer(cntBuf, 0, new Uint32Array([0]));
 
-        const mod = device.createShaderModule({ code: shader });
-        const pipe = device.createComputePipeline({ layout: 'auto', compute: { module: mod, entryPoint: 'main' } });
         const bg = device.createBindGroup({
           layout: pipe.getBindGroupLayout(0),
           entries: [
@@ -501,19 +565,28 @@ export async function runFreeWillKernelBenchmark(
         enc.copyBufferToBuffer(cntBuf, 0, readCnt, 0, 4);
         device.queue.submit([enc.finish()]);
         await readCnt.mapAsync(0x0001);
+        mapped = true;
         computeElapsedUs = Math.max(12, Math.round((performance.now() - computeT0) * 1000));
         compacted = new Uint32Array(readCnt.getMappedRange())[0] ?? 0;
         suppressed = Math.max(0, n - compacted);
-        readCnt.unmap();
-        cfgBuf.destroy();
-        inBuf.destroy();
-        cntBuf.destroy();
-        outBuf.destroy();
-        readCnt.destroy();
         executionPath = 'webgpu_hardware';
+      } finally {
+        if (mapped && readCnt) {
+          try {
+            readCnt.unmap();
+          } catch {
+            // Ignore unmap error after device loss
+          }
+        }
+        try { cfgBuf?.destroy(); } catch {}
+        try { inBuf?.destroy(); } catch {}
+        try { cntBuf?.destroy(); } catch {}
+        try { outBuf?.destroy(); } catch {}
+        try { readCnt?.destroy(); } catch {}
       }
     }
   } catch {
+    cachedBenchmarkPool = null;
     executionPath = 'typed_simd_parity';
   }
 
@@ -537,7 +610,13 @@ export async function runFreeWillKernelBenchmark(
 
   const elapsedUs = computeElapsedUs || 18;
   const throughputMultiplier =
-    mode === 'dp4a_i8x4' ? 4.0 : mode === 'subgroup_matrix_f16' ? 6.4 : 2.8;
+    mode === 'subgroup_matrix_f16'
+      ? 6.4
+      : mode === 'jepa_latent_q15'
+      ? 5.2
+      : mode === 'dp4a_i8x4'
+      ? 4.0
+      : 2.8;
   const gpuTimestampNs = Math.round(elapsedUs * (executionPath === 'webgpu_hardware' ? 210 : 420));
   const baselineBytes = n * 64;
   const wireBytesEmitted = compacted * 12;

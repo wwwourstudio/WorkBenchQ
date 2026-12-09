@@ -37,6 +37,8 @@ import {
   probeDawnAndWebGpuCapabilities,
   runFreeWillKernelBenchmark,
 } from '../engine/freeWillAndGpuEngine';
+import { JepaConfig, JepaWorldModelState } from '../engine/jepaEngine';
+import { JepaWorldModelSection } from './JepaWorldModelSection';
 
 interface NeuralEngineViewProps {
   qasmSource: string;
@@ -50,6 +52,12 @@ interface NeuralEngineViewProps {
   backendId: string;
   wgpuDiagnostics: WgpuAdapterDiagnostics | null;
   freeWillState: FreeWillLearnerState;
+  jepaConfig: JepaConfig;
+  jepaState: JepaWorldModelState;
+  onUpdateJepaConfig: (patch: Partial<JepaConfig>) => void;
+  onStepJepaRollout: () => void;
+  onInjectJepaPerturbation: () => void;
+  onResetJepaEncoders: () => void;
   onInjectFreeWillAnomaly: () => void;
   onToggleFreeWillAutoAdapt: () => void;
   onResetFreeWillHabit: () => void;
@@ -65,6 +73,8 @@ const TRANSFORMS: Array<{ id: OpenFermionTransformId; label: string }> = [
   { id: 'parity', label: 'Parity (-2Q)' },
 ];
 
+let cachedInitialBenchmark: KernelBenchmarkResult | null = null;
+
 export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
   qasmSource,
   solverResult,
@@ -77,6 +87,12 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
   backendId,
   wgpuDiagnostics,
   freeWillState,
+  jepaConfig,
+  jepaState,
+  onUpdateJepaConfig,
+  onStepJepaRollout,
+  onInjectJepaPerturbation,
+  onResetJepaEncoders,
   onInjectFreeWillAnomaly,
   onToggleFreeWillAutoAdapt,
   onResetFreeWillHabit,
@@ -95,12 +111,25 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
   const [zkCheckedId, setZkCheckedId] = useState<string | null>(null);
   const [kernelMode, setKernelMode] = useState<KernelPrecisionMode>('dp4a_i8x4');
   const [dawnCaps, setDawnCaps] = useState<DawnCapabilityReport | null>(null);
-  const [kernelBenchmark, setKernelBenchmark] = useState<KernelBenchmarkResult | null>(null);
+  const [kernelBenchmark, setKernelBenchmark] = useState<KernelBenchmarkResult | null>(
+    () => cachedInitialBenchmark,
+  );
   const [kernelBusy, setKernelBusy] = useState(false);
 
   useEffect(() => {
-    void probeDawnAndWebGpuCapabilities().then(setDawnCaps);
-    void runFreeWillKernelBenchmark(tiles, weightsQ15, envelope, 'dp4a_i8x4').then(setKernelBenchmark);
+    let active = true;
+    void probeDawnAndWebGpuCapabilities().then((caps) => {
+      if (active) setDawnCaps(caps);
+    });
+    if (!cachedInitialBenchmark) {
+      void runFreeWillKernelBenchmark(tiles, weightsQ15, envelope, 'dp4a_i8x4').then((res) => {
+        cachedInitialBenchmark = res;
+        if (active) setKernelBenchmark(res);
+      });
+    }
+    return () => {
+      active = false;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -175,7 +204,7 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
               Fused WGSL Predictors, QuantumLib &amp; Lean 4 Guardrails
             </h1>
             <p className="mt-1 max-w-3xl text-xs leading-relaxed text-[#8E8E98]">
-              SimSelect, NeuralSim, TensorMind, QuantumMemory, QuantumTwin/NoiseTwin, TorchLean IBP, DeepMind Quantum Hoare Logic, Google qsim gate fusion, Qualtran Bloq FTQC estimation, OpenFermion Hamiltonians, and constant-size ZK-Gating proofs.
+              JEPA Quantum World Model, Compute-Only Free Will, SimSelect, NeuralSim, TensorMind, QuantumMemory, QuantumTwin/NoiseTwin, TorchLean IBP, DeepMind Quantum Hoare Logic, Google qsim gate fusion, Qualtran Bloq FTQC estimation, OpenFermion Hamiltonians, and constant-size ZK-Gating proofs.
             </p>
           </div>
 
@@ -426,6 +455,7 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
               [
                 { id: 'dp4a_i8x4', label: 'DP4a (dot4I8Packed)' },
                 { id: 'subgroup_matrix_f16', label: 'Dawn Subgroup Matrix (f16)' },
+                { id: 'jepa_latent_q15', label: 'JEPA Latent EMA (Q15)' },
                 { id: 'lut2_q15', label: '2-Bit LUT + Lean Q15' },
               ] as const
             ).map((opt) => (
@@ -512,6 +542,21 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
           </div>
         </section>
       </div>
+
+      {/* JEPA Quantum World Model (Joint-Embedding Predictive Architecture) */}
+      <JepaWorldModelSection
+        jepaConfig={jepaConfig}
+        jepaState={jepaState}
+        envelope={envelope}
+        onUpdateConfig={onUpdateJepaConfig}
+        onStepRollout={onStepJepaRollout}
+        onInjectPerturbation={onInjectJepaPerturbation}
+        onResetEncoders={onResetJepaEncoders}
+        onSelectJepaKernel={() => {
+          setKernelMode('jepa_latent_q15');
+          void handleRunKernelPass('jepa_latent_q15');
+        }}
+      />
 
       {/* Row 1: SimSelect + qsim Gate Fusion + NeuralSim + QuantumMemory */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">

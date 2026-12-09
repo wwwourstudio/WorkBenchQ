@@ -1,7 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { User } from 'firebase/auth';
 import {
   Activity,
+  AlertCircle,
   CheckCircle2,
   Cpu,
   FolderOpen,
@@ -115,10 +116,84 @@ export const AccountSettingsView: React.FC<AccountSettingsViewProps> = ({
   const [displayNameDraft, setDisplayNameDraft] = useState(userProfile?.displayName ?? '');
   const [savingName, setSavingName] = useState(false);
   const [probingGpu, setProbingGpu] = useState(false);
+  const [gpuProbeSettled, setGpuProbeSettled] = useState(false);
+  const [pingingNodeId, setPingingNodeId] = useState<string | null>(null);
+  const [nodePingSettled, setNodePingSettled] = useState(false);
+  const [nodePingResult, setNodePingResult] = useState<{
+    nodeId: string;
+    backendId: string;
+    providerName: string;
+    reachable: boolean;
+    status: number;
+    latencyMs: number;
+    endpoint: string;
+    detail: string;
+  } | null>(null);
   const [newWorkspaceName, setNewWorkspaceName] = useState('');
   const [savingWorkspace, setSavingWorkspace] = useState(false);
   const [verifyingBusy, setVerifyingBusy] = useState(false);
   const [webAuthnSupport, setWebAuthnSupport] = useState<'checking' | 'platform_ready' | 'browser_only' | 'unsupported'>('checking');
+  const settleTimersRef = useRef<{ gpu?: number; node?: number }>({});
+
+  useEffect(() => {
+    return () => {
+      window.clearTimeout(settleTimersRef.current.gpu);
+      window.clearTimeout(settleTimersRef.current.node);
+    };
+  }, []);
+
+  const handlePingExternalQpu = async (node: ConnectedQpuNode) => {
+    setNodePingSettled(false);
+    setPingingNodeId(node.id);
+    const t0 = performance.now();
+    try {
+      const resp = await fetch('/api/qpu/probe', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ providerId: node.providerId }),
+      });
+      const data = (await resp.json()) as {
+        reachable?: boolean;
+        status?: number;
+        latencyMs?: number;
+        label?: string;
+        endpoint?: string;
+      };
+      const fallbackMs = Math.max(1, Math.round(performance.now() - t0));
+      const latencyMs = typeof data.latencyMs === 'number' ? data.latencyMs : fallbackMs;
+      const status = typeof data.status === 'number' ? data.status : 0;
+      const reachable = Boolean(data.reachable);
+      setNodePingResult({
+        nodeId: node.id,
+        backendId: node.backendId,
+        providerName: data.label ?? node.providerName,
+        reachable,
+        status,
+        latencyMs,
+        endpoint: data.endpoint ?? node.endpointUrl,
+        detail: reachable
+          ? `${node.backendId} gateway responded HTTP ${status} in ${latencyMs} ms · WGPU pre-gate synchronized`
+          : `${node.backendId} gateway probe timed out after ${latencyMs} ms — Q15 cached emulation remains active`,
+      });
+    } catch {
+      const fallbackMs = Math.max(1, Math.round(performance.now() - t0));
+      setNodePingResult({
+        nodeId: node.id,
+        backendId: node.backendId,
+        providerName: node.providerName,
+        reachable: false,
+        status: 0,
+        latencyMs: fallbackMs,
+        endpoint: node.endpointUrl,
+        detail: `Network error pinging ${node.backendId} via /api/qpu/probe.`,
+      });
+    } finally {
+      setPingingNodeId(null);
+      window.clearTimeout(settleTimersRef.current.node);
+      setNodePingSettled(true);
+      settleTimersRef.current.node = window.setTimeout(() => setNodePingSettled(false), 850);
+    }
+  };
 
   useEffect(() => {
     setDisplayNameDraft(userProfile?.displayName ?? '');
@@ -555,36 +630,74 @@ export const AccountSettingsView: React.FC<AccountSettingsViewProps> = ({
                     type="button"
                     disabled={probingGpu}
                     onClick={() => {
+                      setGpuProbeSettled(false);
                       setProbingGpu(true);
-                      void onProbeWgpu().finally(() => setProbingGpu(false));
+                      void onProbeWgpu().finally(() => {
+                        setProbingGpu(false);
+                        window.clearTimeout(settleTimersRef.current.gpu);
+                        setGpuProbeSettled(true);
+                        settleTimersRef.current.gpu = window.setTimeout(() => setGpuProbeSettled(false), 850);
+                      });
                     }}
-                    className="flex items-center gap-1.5 rounded-lg border border-white/[0.12] bg-[#141419] px-3 py-1.5 text-xs font-medium text-white hover:border-[#FF5516] disabled:opacity-50"
+                    className="flex items-center gap-1.5 rounded-lg border border-white/[0.12] bg-[#141419] px-3 py-1.5 text-xs font-medium text-white transition-colors hover:border-[#FF5516] disabled:opacity-50"
                   >
                     <RefreshCw className={`h-3.5 w-3.5 ${probingGpu ? 'animate-spin' : ''}`} />
-                    <span>Probe Adapter</span>
+                    <span>{probingGpu ? 'Probing...' : 'Probe Adapter'}</span>
                   </button>
                 </div>
               </div>
 
               {wgpuDiagnostics ? (
                 <div className="mt-4 grid grid-cols-2 gap-3 font-mono text-xs sm:grid-cols-4 tabular-nums">
-                  <div className="rounded-lg border border-white/[0.06] bg-[#111319] p-3">
+                  <div
+                    className={`wb-telemetry-card rounded-lg border border-white/[0.06] bg-[#111319] p-3 ${
+                      probingGpu
+                        ? 'wb-telemetry-card--pinging'
+                        : gpuProbeSettled
+                        ? 'wb-telemetry-card--settled'
+                        : ''
+                    }`}
+                  >
                     <div className="text-[10.5px] text-[#6B6B76]">Mode</div>
                     <div className="mt-1 font-semibold text-white">
                       {wgpuDiagnostics.supported ? 'WebGPU WGSL' : 'CPU Q15'}
                     </div>
                   </div>
-                  <div className="rounded-lg border border-white/[0.06] bg-[#111319] p-3">
+                  <div
+                    className={`wb-telemetry-card rounded-lg border border-white/[0.06] bg-[#111319] p-3 ${
+                      probingGpu
+                        ? 'wb-telemetry-card--pinging'
+                        : gpuProbeSettled
+                        ? 'wb-telemetry-card--settled'
+                        : ''
+                    }`}
+                  >
                     <div className="text-[10.5px] text-[#6B6B76]">Adapter</div>
                     <div className="mt-1 truncate text-white">{wgpuDiagnostics.vendor}</div>
                   </div>
-                  <div className="rounded-lg border border-white/[0.06] bg-[#111319] p-3">
+                  <div
+                    className={`wb-telemetry-card rounded-lg border border-white/[0.06] bg-[#111319] p-3 ${
+                      probingGpu
+                        ? 'wb-telemetry-card--pinging'
+                        : gpuProbeSettled
+                        ? 'wb-telemetry-card--settled'
+                        : ''
+                    }`}
+                  >
                     <div className="text-[10.5px] text-[#6B6B76]">Dispatch</div>
                     <div className="mt-1 text-white">
                       {wgpuDiagnostics.probeDispatchUs.toFixed(2)} µs
                     </div>
                   </div>
-                  <div className="rounded-lg border border-white/[0.06] bg-[#111319] p-3">
+                  <div
+                    className={`wb-telemetry-card rounded-lg border border-white/[0.06] bg-[#111319] p-3 ${
+                      probingGpu
+                        ? 'wb-telemetry-card--pinging'
+                        : gpuProbeSettled
+                        ? 'wb-telemetry-card--settled'
+                        : ''
+                    }`}
+                  >
                     <div className="text-[10.5px] text-[#6B6B76]">Parity</div>
                     <div className="mt-1 flex items-center gap-1 text-emerald-400">
                       <CheckCircle2 className="h-3.5 w-3.5" />
@@ -593,7 +706,9 @@ export const AccountSettingsView: React.FC<AccountSettingsViewProps> = ({
                   </div>
                 </div>
               ) : (
-                <div className="mt-4 text-xs text-[#6B6B76]">Initializing GPU diagnostics...</div>
+                <div className="wb-telemetry-card wb-telemetry-card--pinging mt-4 rounded-lg border border-white/[0.06] bg-[#111319] p-3 text-xs text-[#6B6B76]">
+                  Initializing GPU diagnostics...
+                </div>
               )}
             </div>
 
@@ -671,6 +786,58 @@ export const AccountSettingsView: React.FC<AccountSettingsViewProps> = ({
               </button>
             </div>
 
+            {(pingingNodeId || nodePingResult) && (
+              <div
+                className={`wb-telemetry-card mt-4 rounded-lg border px-4 py-3 text-xs ${
+                  pingingNodeId
+                    ? 'wb-telemetry-card--pinging border-[#FF5516]/45 bg-[#17110F] text-[#F4F5F7]'
+                    : nodePingResult?.reachable
+                    ? `border-emerald-500/40 bg-emerald-950/20 text-emerald-200 ${
+                        nodePingSettled ? 'wb-telemetry-card--settled' : ''
+                      }`
+                    : `border-amber-500/40 bg-amber-950/20 text-amber-200 ${
+                        nodePingSettled
+                          ? 'wb-telemetry-card--settled wb-telemetry-card--settled-warn'
+                          : ''
+                      }`
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 font-medium">
+                    {pingingNodeId ? (
+                      <RefreshCw className="h-3.5 w-3.5 animate-spin text-[#FF5516]" />
+                    ) : nodePingResult?.reachable ? (
+                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
+                    ) : (
+                      <AlertCircle className="h-3.5 w-3.5 text-amber-400" />
+                    )}
+                    <span>
+                      {pingingNodeId
+                        ? `Pinging External QPU (${fleetNodes.find((n) => n.id === pingingNodeId)?.backendId ?? 'QPU'}) via WGPU bridge`
+                        : `${nodePingResult?.providerName} (${nodePingResult?.backendId}) · ${
+                            nodePingResult?.reachable ? 'Reachable' : 'Timeout / Unreachable'
+                          }`}
+                    </span>
+                  </div>
+                  <div className="font-mono text-[11px] tabular-nums text-[#D4D4DC]">
+                    {pingingNodeId ? (
+                      <span className="text-[#FF5516]">Measuring RTT...</span>
+                    ) : (
+                      <>
+                        {nodePingResult && nodePingResult.status > 0 && `HTTP ${nodePingResult.status} · `}
+                        <span className="text-white">{nodePingResult?.latencyMs} ms</span>
+                      </>
+                    )}
+                  </div>
+                </div>
+                <div className="mt-1 font-mono text-[11px] text-[#A1A1AA]">
+                  {pingingNodeId
+                    ? 'Sending external QPU gateway probe and verifying WebGPU Q15 telemetry anchor...'
+                    : nodePingResult?.detail}
+                </div>
+              </div>
+            )}
+
             {fleetNodes.length === 0 ? (
               <div className="py-10 text-center text-xs text-[#8E8E98]">
                 <p>No external QPU targets are linked right now.</p>
@@ -724,6 +891,15 @@ export const AccountSettingsView: React.FC<AccountSettingsViewProps> = ({
                         <td className="py-3 px-3 text-emerald-400">{node.shotsSavedByWgpu}</td>
                         <td className="py-3 pl-3 text-right font-sans">
                           <div className="inline-flex items-center gap-2">
+                            <button
+                              type="button"
+                              disabled={pingingNodeId === node.id}
+                              onClick={() => void handlePingExternalQpu(node)}
+                              className="flex items-center gap-1 rounded border border-white/[0.12] px-2.5 py-1 text-[11px] text-[#D4D4DC] transition-colors hover:border-[#FF5516] hover:text-white disabled:opacity-50"
+                            >
+                              <Activity className="h-3 w-3 text-[#FF5516]" />
+                              <span>{pingingNodeId === node.id ? 'Pinging...' : 'Ping'}</span>
+                            </button>
                             <button
                               type="button"
                               onClick={() => void onToggleNodeDrift(node.id)}

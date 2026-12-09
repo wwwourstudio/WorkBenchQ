@@ -1,6 +1,6 @@
 import 'dotenv/config';
-import express, { NextFunction, Request, Response } from 'express';
-import fs from 'fs';
+import express from 'express';
+import type { NextFunction, Request, Response } from 'express';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI, ThinkingLevel } from '@google/genai';
@@ -8,8 +8,13 @@ import { GoogleGenAI, ThinkingLevel } from '@google/genai';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const PORT = 3000;
+const PORT = Number(process.env.PORT) || 3000;
 const isProduction = process.env.NODE_ENV === 'production';
+
+function getSessionScope(req: Request): string {
+  const raw = req.header('x-wb-session-id')?.trim() ?? '';
+  return /^[a-zA-Z0-9_-]{8,64}$/.test(raw) ? raw : 'anon';
+}
 
 const ALLOWED_RESEARCH_AGENTS = new Set([
   'deep-research-preview-04-2026',
@@ -301,6 +306,7 @@ function extractInteractionDetails(interaction: unknown): ParsedInteractionRespo
 
 async function startServer() {
   const app = express();
+  app.set('trust proxy', 1);
   app.disable('x-powered-by');
   app.use((_req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -318,10 +324,11 @@ async function startServer() {
     ionq: { label: 'IonQ Cloud API', probeUrl: 'https://api.ionq.co/', submitUrl: 'https://api.ionq.co/v0.3/jobs' },
     quera: { label: 'QuEra Computing', probeUrl: 'https://www.quera.com/' },
     rigetti: { label: 'Rigetti QCS', probeUrl: 'https://qcs.rigetti.com/' },
-    local_wgpu: { label: 'Local WebGPU / Rust Rack', probeUrl: 'http://localhost:3000/api/health' },
+    local_wgpu: { label: 'Local WebGPU / Rust Rack', probeUrl: `http://localhost:${PORT}/api/health` },
   };
 
   interface ServerQpuJob {
+    sessionId: string;
     jobId: string;
     providerId: 'ibm' | 'ionq' | 'quera' | 'rigetti' | 'local_wgpu';
     backendId: string;
@@ -337,7 +344,7 @@ async function startServer() {
     topBitstring: string;
   }
 
-  const qpuJobQueue: ServerQpuJob[] = [];
+  let qpuJobQueue: ServerQpuJob[] = [];
   const qpuRateLimiter = createRateLimiter(30, 60_000);
 
   app.get('/api/health', (_req, res) => {
@@ -347,7 +354,7 @@ async function startServer() {
     });
   });
 
-  app.post('/api/qpu/probe', async (req, res) => {
+  app.post('/api/qpu/probe', qpuRateLimiter, async (req, res) => {
     const providerId = typeof req.body?.providerId === 'string' ? req.body.providerId.trim() : '';
     const entry = QPU_PROVIDER_ALLOWLIST[providerId];
     if (!entry) {
@@ -355,10 +362,22 @@ async function startServer() {
       return;
     }
 
+    if (providerId === 'local_wgpu') {
+      res.json({
+        reachable: true,
+        status: 200,
+        latencyMs: 1,
+        label: entry.label,
+        endpoint: entry.probeUrl,
+      });
+      return;
+    }
+
     const startedAt = performance.now();
     try {
       const response = await fetch(entry.probeUrl, {
         method: 'HEAD',
+        redirect: 'error',
         signal: AbortSignal.timeout(3000),
       });
       const latencyMs = Math.max(1, Math.round(performance.now() - startedAt));
@@ -411,13 +430,20 @@ async function startServer() {
       body?.dialect === 'cirq' || body?.dialect === 'quil' || body?.dialect === 'qir' || body?.dialect === 'native'
         ? body.dialect
         : 'openqasm3';
-    const backendId =
-      typeof body?.backendId === 'string' && body.backendId.trim()
-        ? body.backendId.trim().slice(0, 80)
-        : 'wb_wgpu_50q';
+    const rawBackendId = typeof body?.backendId === 'string' ? body.backendId.trim() : '';
+    const backendId = rawBackendId || 'wb_wgpu_50q';
+    if (!/^[a-zA-Z0-9._:-]{1,80}$/.test(backendId)) {
+      res.status(400).json({ error: 'Invalid QPU backend identifier.' });
+      return;
+    }
 
     let executionMode: 'dry_run_calibrated' | 'live_proxy_forwarded' = 'dry_run_calibrated';
     const callerToken = typeof body?.callerToken === 'string' ? body.callerToken.trim() : '';
+    if (callerToken && !/^[\x21-\x7E]{4,512}$/.test(callerToken)) {
+      res.status(400).json({ error: 'Invalid QPU caller token format.' });
+      return;
+    }
+
     const allowlistedSubmit = QPU_PROVIDER_ALLOWLIST[providerId].submitUrl;
 
     if (callerToken && allowlistedSubmit) {
@@ -433,18 +459,29 @@ async function startServer() {
             shots,
             input: { format: dialect, body: program.slice(0, 8000) },
           }),
-          signal: AbortSignal.timeout(3000),
+          redirect: 'error',
+          signal: AbortSignal.timeout(3500),
         });
-        if (upstream.ok) {
-          executionMode = 'live_proxy_forwarded';
+        if (!upstream.ok) {
+          const status = upstream.status >= 400 && upstream.status < 500 ? upstream.status : 502;
+          res.status(status).json({
+            error: `Upstream QPU provider rejected the dispatch request (HTTP ${upstream.status}).`,
+          });
+          return;
         }
+        executionMode = 'live_proxy_forwarded';
       } catch {
-        executionMode = 'dry_run_calibrated';
+        res.status(502).json({
+          error: 'Unable to reach upstream QPU provider endpoint within timeout.',
+        });
+        return;
       }
     }
 
+    const sessionId = getSessionScope(req);
     const nowMs = Date.now();
     const job: ServerQpuJob = {
+      sessionId,
       jobId: `qpu_${nowMs.toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
       providerId: providerId as ServerQpuJob['providerId'],
       backendId,
@@ -464,45 +501,50 @@ async function startServer() {
         typeof body?.topBitstring === 'string' ? body.topBitstring.slice(0, 16) : '0000',
     };
 
-    qpuJobQueue.unshift(job);
-    if (qpuJobQueue.length > 25) qpuJobQueue.length = 25;
+    const oneHourAgo = nowMs - 3_600_000;
+    qpuJobQueue = [job, ...qpuJobQueue.filter((j) => j.createdAtMs > oneHourAgo)].slice(0, 200);
 
+    const { sessionId: _hiddenSession, ...publicJob } = job;
     res.json({
       job: {
-        ...job,
+        ...publicJob,
         status: 'queued',
       },
     });
   });
 
-  app.get('/api/qpu/jobs', (_req, res) => {
+  app.get('/api/qpu/jobs', (req, res) => {
+    const sessionId = getSessionScope(req);
     const now = Date.now();
-    const jobs = qpuJobQueue.map((j) => {
-      const elapsedSec = (now - j.createdAtMs) / 1000;
-      const status =
-        elapsedSec >= j.estimatedQueueSec
-          ? 'completed'
-          : elapsedSec >= j.estimatedQueueSec * 0.55
-          ? 'running'
-          : elapsedSec >= 0.8
-          ? 'calibrating'
-          : 'queued';
-      return {
-        jobId: j.jobId,
-        providerId: j.providerId,
-        backendId: j.backendId,
-        dialect: j.dialect,
-        shots: j.shots,
-        status,
-        submittedAt: j.submittedAt,
-        estimatedQueueSec: j.estimatedQueueSec,
-        executionMode: j.executionMode,
-        riskScore: j.riskScore,
-        journalHash: j.journalHash,
-        expectationZ: j.expectationZ,
-        topBitstring: j.topBitstring,
-      };
-    });
+    const jobs = qpuJobQueue
+      .filter((j) => j.sessionId === sessionId)
+      .slice(0, 25)
+      .map((j) => {
+        const elapsedSec = (now - j.createdAtMs) / 1000;
+        const status =
+          elapsedSec >= j.estimatedQueueSec
+            ? 'completed'
+            : elapsedSec >= j.estimatedQueueSec * 0.55
+            ? 'running'
+            : elapsedSec >= 0.8
+            ? 'calibrating'
+            : 'queued';
+        return {
+          jobId: j.jobId,
+          providerId: j.providerId,
+          backendId: j.backendId,
+          dialect: j.dialect,
+          shots: j.shots,
+          status,
+          submittedAt: j.submittedAt,
+          estimatedQueueSec: j.estimatedQueueSec,
+          executionMode: j.executionMode,
+          riskScore: j.riskScore,
+          journalHash: j.journalHash,
+          expectationZ: j.expectationZ,
+          topBitstring: j.topBitstring,
+        };
+      });
     res.json({ jobs });
   });
 
@@ -547,7 +589,7 @@ async function startServer() {
       'When the user explicitly asks you to update WorkBench state (e.g., set eps_q15, run a preset circuit, open Viewport/Compiler/Overview/Audit), include at most ONE single-line directive at the very end of your response in exact format:',
       '[[WB_ACTION:{"type":"set_envelope","epsQ15":64,"tab":"viewport"}]] or [[WB_ACTION:{"type":"select_preset","presetId":"qaoa_maxcut_6q","tab":"compiler"}]] or [[WB_ACTION:{"type":"navigate","tab":"audit"}]] or [[WB_ACTION:{"type":"run_stress"}]] or [[WB_ACTION:{"type":"open_qpu_connect"}]]',
       'Valid presetId values: qaoa_maxcut_6q, vqe_h2_4q, ghz_entangle_6q, grover_oracle_5q, surface_d3_8q. Valid tab values: overview, viewport, compiler, neural, sweeps, audit, research. Use open_qpu_connect whenever the user asks how to connect their quantum computer or QPU via WebGPU / wgpu.',
-      'WorkBench capabilities: Compute-Only Free Will surprisal stream compaction (drops predictable states at 0 bytes; emits 12B surprise spikes only and runs Lean-clamped Fisher-LMS online adaptation), WebGPU Samples (dot4I8Packed DP4a, enable subgroups, indirect dispatch, timestamp queries), Google Dawn/Tint (chromium_experimental_subgroup_matrix, f16/DP4a polyfills), Rust #[repr(C)] zerocopy + wasm32 +simd128 + const fn LUTs, Google QuantumLib (Cirq, qsim, Qualtran, OpenFermion), TorchLean IBP, and DeepMind formal-quantum-computation QHL.',
+      'WorkBench capabilities: JEPA Quantum World Model (Joint-Embedding Predictive Architecture in Q15 latent space with stop-gradient EMA target encoder, VICReg collapse guard, shot-noise invariance, and TorchLean-bounded multi-step rollout), Compute-Only Free Will surprisal stream compaction (drops predictable states at 0 bytes; emits 12B surprise spikes only and runs Lean-clamped Fisher-LMS online adaptation), WebGPU Samples (dot4I8Packed DP4a, enable subgroups, indirect dispatch, timestamp queries), Google Dawn/Tint (chromium_experimental_subgroup_matrix, f16/DP4a polyfills), Rust #[repr(C)] zerocopy + wasm32 +simd128 + const fn LUTs, Google QuantumLib (Cirq, qsim, Qualtran, OpenFermion), TorchLean IBP, and DeepMind formal-quantum-computation QHL.',
       'Keep explanations clear, structured, and concise.',
       safeTelemetry ? `Live WorkBench Telemetry Snapshot:\n${safeTelemetry}` : '',
     ]
@@ -559,6 +601,17 @@ async function startServer() {
       parts: [{ text: m.content.slice(0, 8000) }],
     }));
 
+    const clientAbort = new AbortController();
+    let clientClosed = false;
+    const onClose = () => {
+      if (!res.writableFinished) {
+        clientClosed = true;
+        clientAbort.abort();
+      }
+    };
+    res.on('close', onClose);
+    const requestSignal = AbortSignal.any([clientAbort.signal, AbortSignal.timeout(60_000)]);
+
     try {
       res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
       res.setHeader('Cache-Control', 'no-cache, no-transform');
@@ -569,6 +622,7 @@ async function startServer() {
         contents,
         config: {
           systemInstruction,
+          abortSignal: requestSignal,
           thinkingConfig: {
             thinkingLevel: resolveThinkingLevel(body?.thinkingMode),
           },
@@ -576,22 +630,35 @@ async function startServer() {
       });
 
       for await (const chunk of stream) {
+        if (clientClosed || res.writableEnded || res.destroyed) {
+          break;
+        }
         const text = chunk.text;
         if (text) {
           res.write(`data: ${JSON.stringify({ text })}\n\n`);
         }
       }
 
-      res.write('data: [DONE]\n\n');
-      res.end();
+      if (!clientClosed && !res.writableEnded && !res.destroyed) {
+        res.write('data: [DONE]\n\n');
+        res.end();
+      }
     } catch (err) {
+      if (clientClosed || res.destroyed) {
+        if (!res.writableEnded) {
+          res.end();
+        }
+        return;
+      }
       const safe = sanitizeGeminiError(err, 'Failed to generate response from Gemini API.');
       if (!res.headersSent) {
         res.status(safe.status).json({ error: safe.message });
-      } else {
+      } else if (!res.writableEnded && !res.destroyed) {
         res.write(`data: ${JSON.stringify({ error: safe.message })}\n\n`);
         res.end();
       }
+    } finally {
+      res.off('close', onClose);
     }
   });
 
@@ -825,14 +892,26 @@ export default {};
     app.use(vite.middlewares);
   } else {
     const distPath = path.resolve(__dirname, 'dist');
-    app.use(express.static(distPath));
+    const assetsPath = path.join(distPath, 'assets');
+    app.use('/assets', express.static(assetsPath, { maxAge: '1y', immutable: true }));
+    app.use(
+      express.static(distPath, {
+        maxAge: '1h',
+        setHeaders: (res, filePath) => {
+          if (filePath.endsWith('index.html')) {
+            res.setHeader('Cache-Control', 'no-cache');
+          }
+        },
+      }),
+    );
     app.get('*', (_req, res) => {
       const indexFile = path.join(distPath, 'index.html');
-      if (fs.existsSync(indexFile)) {
-        res.sendFile(indexFile);
-      } else {
-        res.status(404).send('Build artifacts not found. Run npm run build first.');
-      }
+      res.setHeader('Cache-Control', 'no-cache');
+      res.sendFile(indexFile, (err) => {
+        if (err && !res.headersSent) {
+          res.status(404).send('Build artifacts not found. Run npm run build first.');
+        }
+      });
     });
   }
 

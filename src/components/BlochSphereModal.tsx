@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { RotateCcw, X } from 'lucide-react';
+import { isSoftwareWebGL } from '../lib/webglCapability';
 import { QubitBlochState, QubitNode } from '../types/workbench';
 
 interface BlochSphereModalProps {
@@ -12,21 +13,6 @@ interface BlochSphereModalProps {
   hardwareNodes: QubitNode[];
   selectedQubitId: number;
   onSelectQubit: (qubitId: number) => void;
-}
-
-function detectSoftwareWebGL(): boolean {
-  if (typeof document === 'undefined') return true;
-  try {
-    const gl = document.createElement('canvas').getContext('webgl2');
-    if (!gl) return true;
-    const ext = gl.getExtension('WEBGL_debug_renderer_info');
-    const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
-    const gpu = String(gl.getParameter(param) || '');
-    gl.getExtension('WEBGL_lose_context')?.loseContext();
-    return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
-  } catch {
-    return true;
-  }
 }
 
 export const BlochSphereModal: React.FC<BlochSphereModalProps> = ({
@@ -82,7 +68,7 @@ export const BlochSphereModal: React.FC<BlochSphereModalProps> = ({
     const container = mountRef.current;
     if (!container) return;
 
-    const isSoftwareGl = detectSoftwareWebGL();
+    const isSoftwareGl = isSoftwareWebGL();
     const width = Math.max(260, container.clientWidth || 460);
     const height = Math.max(260, container.clientHeight || 340);
 
@@ -96,15 +82,16 @@ export const BlochSphereModal: React.FC<BlochSphereModalProps> = ({
     renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(width, height);
     renderer.domElement.className = 'block h-full w-full cursor-grab touch-none active:cursor-grabbing';
-    container.innerHTML = '';
-    container.appendChild(renderer.domElement);
+    container.replaceChildren(renderer.domElement);
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x060609);
     scene.fog = new THREE.FogExp2(0x060609, 0.08);
 
     const pmrem = new THREE.PMREMGenerator(renderer);
-    const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    const roomEnv = new RoomEnvironment();
+    const envTex = pmrem.fromScene(roomEnv, 0.04).texture;
+    roomEnv.dispose();
     scene.environment = envTex;
     pmrem.dispose();
 
@@ -247,43 +234,76 @@ export const BlochSphereModal: React.FC<BlochSphereModalProps> = ({
       pAttr.needsUpdate = true;
     };
 
-    let frameId = 0;
+    let disposed = false;
+    let contextLost = false;
+    let rafId = 0;
+    let timeoutId = 0;
+    let activeSync: WebGLSync | null = null;
+    let activeGl: WebGL2RenderingContext | null = null;
     let renderBusy = false;
     let renderDirty = false;
 
+    function clearPendingSync() {
+      if (activeSync && activeGl) {
+        try {
+          activeGl.deleteSync(activeSync);
+        } catch {
+          // Ignore delete errors after context loss
+        }
+      }
+      activeSync = null;
+      activeGl = null;
+    }
+
     function afterDraw(cb: () => void) {
+      if (disposed || contextLost) return;
       const gl = renderer.getContext() as WebGL2RenderingContext;
       if (!gl || typeof gl.fenceSync !== 'function') {
-        frameId = window.setTimeout(cb, 80);
+        timeoutId = window.setTimeout(() => {
+          if (!disposed) cb();
+        }, 80);
         return;
       }
-      const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+      clearPendingSync();
+      activeGl = gl;
+      activeSync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
       gl.flush();
       const poll = () => {
-        const state = sync && gl.getSyncParameter(sync, gl.SYNC_STATUS);
+        if (disposed || contextLost) {
+          clearPendingSync();
+          return;
+        }
+        const state = activeSync && gl.getSyncParameter(activeSync, gl.SYNC_STATUS);
         if (state === gl.UNSIGNALED) {
-          frameId = window.setTimeout(poll, 5);
+          timeoutId = window.setTimeout(poll, 5);
         } else {
-          if (sync) gl.deleteSync(sync);
-          frameId = window.setTimeout(cb, 80);
+          clearPendingSync();
+          timeoutId = window.setTimeout(() => {
+            if (!disposed) cb();
+          }, 80);
         }
       };
-      frameId = window.setTimeout(poll, 5);
+      timeoutId = window.setTimeout(poll, 5);
     }
 
     function requestRender() {
+      if (disposed || contextLost) return;
       if (renderBusy) {
         renderDirty = true;
         return;
       }
       renderBusy = true;
-      frameId = requestAnimationFrame(() => {
+      rafId = requestAnimationFrame(() => {
+        if (disposed || contextLost) {
+          renderBusy = false;
+          return;
+        }
         renderDirty = false;
         controls.update();
         renderer.render(scene, camera);
         const done = () => {
           renderBusy = false;
-          if (renderDirty) requestRender();
+          if (!disposed && !contextLost && renderDirty) requestRender();
         };
         if (isSoftwareGl) afterDraw(done);
         else done();
@@ -293,7 +313,25 @@ export const BlochSphereModal: React.FC<BlochSphereModalProps> = ({
     const onControlChange = () => requestRender();
     controls.addEventListener('change', onControlChange);
 
+    const onContextLost = (e: Event) => {
+      e.preventDefault();
+      contextLost = true;
+      renderBusy = false;
+      cancelAnimationFrame(rafId);
+      clearTimeout(timeoutId);
+      clearPendingSync();
+    };
+    const onContextRestored = () => {
+      if (disposed) return;
+      contextLost = false;
+      syncVector();
+      requestRender();
+    };
+    renderer.domElement.addEventListener('webglcontextlost', onContextLost);
+    renderer.domElement.addEventListener('webglcontextrestored', onContextRestored);
+
     const ro = new ResizeObserver((entries) => {
+      if (disposed) return;
       const entry = entries[0];
       if (!entry) return;
       const w = Math.max(240, Math.floor(entry.contentRect.width));
@@ -307,10 +345,13 @@ export const BlochSphereModal: React.FC<BlochSphereModalProps> = ({
 
     sceneActionsRef.current = {
       syncVector: () => {
-        syncVector();
-        requestRender();
+        if (!disposed) {
+          syncVector();
+          requestRender();
+        }
       },
       resetOrbit: () => {
+        if (disposed) return;
         camera.position.set(2.15, 1.5, 2.35);
         controls.target.set(0, 0, 0);
         controls.update();
@@ -323,10 +364,14 @@ export const BlochSphereModal: React.FC<BlochSphereModalProps> = ({
     requestRender();
 
     return () => {
-      cancelAnimationFrame(frameId);
-      clearTimeout(frameId);
+      disposed = true;
+      cancelAnimationFrame(rafId);
+      clearTimeout(timeoutId);
+      clearPendingSync();
       ro.disconnect();
       controls.removeEventListener('change', onControlChange);
+      renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
+      renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored);
       controls.dispose();
       eqGeo.dispose();
       titaniumMat.dispose();
@@ -345,6 +390,7 @@ export const BlochSphereModal: React.FC<BlochSphereModalProps> = ({
       projMat.dispose();
       envTex.dispose();
       renderer.dispose();
+      container.replaceChildren();
       sceneActionsRef.current = { syncVector: () => {}, resetOrbit: () => {} };
     };
   }, [open]);

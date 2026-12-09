@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, Cpu, Lock, RefreshCw, ShieldCheck, Zap } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Cpu, ExternalLink, Lock, RefreshCw, Search, ShieldCheck, Zap } from 'lucide-react';
 import {
   DispatchJournalEntry,
   FederatedNodeState,
@@ -21,6 +21,11 @@ import {
   verifyWasmCoreParity,
 } from '../engine/formalMath';
 import { runFreivaldsBenchmark } from '../engine/zeptoGpu';
+import {
+  DEEPMIND_ECOSYSTEM_REPOS,
+  DeepMindDomainCategory,
+  runDeepMindFqcAudit,
+} from '../engine/deepmindAudit';
 
 interface AuditStressViewProps {
   envelope: GateEnvelope;
@@ -40,6 +45,10 @@ interface AuditStressViewProps {
   onRunStressTest: () => Promise<void>;
   onAutoDistill: () => Promise<void>;
   hasFailureSamples: boolean;
+  qasmSource?: string;
+  numQubits?: number;
+  gateCount?: number;
+  depth?: number;
 }
 
 export const AuditStressView: React.FC<AuditStressViewProps> = ({
@@ -60,6 +69,10 @@ export const AuditStressView: React.FC<AuditStressViewProps> = ({
   onRunStressTest,
   onAutoDistill,
   hasFailureSamples,
+  qasmSource = '',
+  numQubits = 6,
+  gateCount = 12,
+  depth = 5,
 }) => {
   const [selectedTheoremId, setSelectedTheoremId] = useState(LEAN_THEOREMS[0].id);
   const [wasmParity, setWasmParity] = useState<{ ready: boolean; magicHex: string; clampParity: boolean } | null>(null);
@@ -68,6 +81,8 @@ export const AuditStressView: React.FC<AuditStressViewProps> = ({
   const [freivaldsTamper, setFreivaldsTamper] = useState(false);
   const [erEprFault, setErEprFault] = useState(false);
   const [journalTamperSeq, setJournalTamperSeq] = useState<number | null>(null);
+  const [dmCategory, setDmCategory] = useState<DeepMindDomainCategory>('all');
+  const [dmQuery, setDmQuery] = useState('');
 
   useEffect(() => {
     void verifyWasmCoreParity().then(setWasmParity);
@@ -106,6 +121,31 @@ export const AuditStressView: React.FC<AuditStressViewProps> = ({
     () => verifyErEprMeshIntegrity(tiles, envelope, erEprFault),
     [tiles, envelope, erEprFault],
   );
+  const deepmindAudit = useMemo(
+    () =>
+      runDeepMindFqcAudit({
+        envelope,
+        theorems: LEAN_THEOREMS,
+        qasmSource,
+        numQubits,
+        gateCount,
+        depth,
+      }),
+    [envelope, qasmSource, numQubits, gateCount, depth],
+  );
+  const filteredDeepmindRepos = useMemo(() => {
+    const q = dmQuery.trim().toLowerCase();
+    return DEEPMIND_ECOSYSTEM_REPOS.filter((r) => {
+      if (dmCategory !== 'all' && r.category !== dmCategory) return false;
+      if (!q) return true;
+      return (
+        r.repo.toLowerCase().includes(q) ||
+        r.primaryStack.toLowerCase().includes(q) ||
+        r.workbenchMapping.toLowerCase().includes(q) ||
+        r.auditFinding.toLowerCase().includes(q)
+      );
+    });
+  }, [dmCategory, dmQuery]);
 
   const handleRunFreivalds = async (injectFault: boolean) => {
     setFreivaldsBusy(true);
@@ -688,6 +728,156 @@ export const AuditStressView: React.FC<AuditStressViewProps> = ({
               ))}
             </div>
           </div>
+        </div>
+      </div>
+
+      {/* Row 4: Google DeepMind formal-quantum-computation & Open-Source Ecosystem Audit */}
+      <div className="rounded-xl border border-white/[0.085] bg-[#181A21]/92 p-5 space-y-5">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <h2 className="font-display text-base font-semibold text-white">
+              Google DeepMind formal-quantum-computation &amp; Ecosystem Audit
+            </h2>
+            <p className="mt-0.5 text-xs text-[#8E8E98]">
+              Live audit against QuantumComputation (QHL + classical variables), QuantumComputationSpecs, and open-source github.com/google-deepmind repositories.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 font-mono text-xs tabular-nums text-[#D4D4DC]">
+            <span className="text-emerald-400">{deepmindAudit.alignedCount} Aligned</span>
+            <span aria-hidden="true" className="text-[#6B6B76]">·</span>
+            <span className="text-[#FF5516]">{deepmindAudit.partialCount} Partial Port</span>
+            <span aria-hidden="true" className="text-[#6B6B76]">·</span>
+            <span className="text-amber-400">{deepmindAudit.advisoryCount} Advisory</span>
+            <span aria-hidden="true" className="text-[#6B6B76]">·</span>
+            <span className="text-white">Readiness {deepmindAudit.overallScorePct}%</span>
+          </div>
+        </div>
+
+        {/* formal-quantum-computation Live Check Matrix */}
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          {deepmindAudit.fqcChecks.map((item) => (
+            <div
+              key={item.id}
+              className="rounded-lg border border-white/[0.07] bg-[#111319] p-3 font-mono text-[11px] tabular-nums"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="truncate text-[#FF5516]">{item.module}</span>
+                <span
+                  className={`flex shrink-0 items-center gap-1 ${
+                    item.status === 'pass' ? 'text-emerald-400' : 'text-amber-400'
+                  }`}
+                >
+                  {item.status === 'pass' ? (
+                    <CheckCircle2 className="h-3 w-3" />
+                  ) : (
+                    <AlertTriangle className="h-3 w-3" />
+                  )}
+                  <span>{item.status === 'pass' ? 'PASS' : 'ADVISORY'}</span>
+                </span>
+              </div>
+              <div className="mt-1.5 font-sans text-xs font-medium text-white">{item.check}</div>
+              <div className="mt-1 text-[10.5px] leading-snug text-[#8E8E98]">{item.evidence}</div>
+            </div>
+          ))}
+        </div>
+
+        {/* Filter & Search Controls */}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.06] pt-4">
+          <div className="flex flex-wrap items-center gap-1 rounded-lg bg-white/[0.04] p-1">
+            {(
+              [
+                { id: 'all', label: `All (${DEEPMIND_ECOSYSTEM_REPOS.length})` },
+                { id: 'formal_lean', label: 'Formal / Lean 4' },
+                { id: 'quantum_physics', label: 'Quantum & Physics' },
+                { id: 'jax_neural', label: 'JAX Neural Core' },
+                { id: 'science_agents', label: 'Frontier & Agents' },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setDmCategory(tab.id)}
+                className={`rounded-md px-3 py-1 text-xs font-medium whitespace-nowrap transition-colors ${
+                  dmCategory === tab.id
+                    ? 'bg-[#FF5516] text-white'
+                    : 'text-[#8E8E98] hover:text-white'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="relative w-full sm:w-72">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#6B6B76]" />
+            <input
+              type="text"
+              value={dmQuery}
+              onChange={(e) => setDmQuery(e.target.value)}
+              placeholder="Filter repos, stacks, or findings..."
+              className="w-full rounded-lg border border-white/[0.1] bg-[#111319] py-1.5 pl-8 pr-3 text-xs text-white placeholder-[#6B6B76] focus:border-[#FF5516] focus:outline-none"
+            />
+          </div>
+        </div>
+
+        {/* Audited Repositories Table */}
+        <div className="max-h-[420px] overflow-auto rounded-lg border border-white/[0.08] bg-[#111319]">
+          <table className="w-full border-collapse text-left text-xs">
+            <thead className="sticky top-0 bg-[#141720]">
+              <tr className="border-b border-white/[0.08] text-[11px] text-[#8E8E98]">
+                <th className="px-4 py-2.5 font-medium">Repository</th>
+                <th className="px-3 py-2.5 font-medium">Stack &amp; Domain</th>
+                <th className="px-3 py-2.5 font-medium">Verification Standard</th>
+                <th className="px-3 py-2.5 font-medium">Audit Finding &amp; WorkBench Mapping</th>
+                <th className="px-4 py-2.5 text-right font-medium">Status</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-white/[0.06]">
+              {filteredDeepmindRepos.map((item) => (
+                <tr key={item.repo} className="align-top hover:bg-white/[0.02]">
+                  <td className="px-4 py-3 font-mono text-[11px]">
+                    <a
+                      href={item.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 font-medium text-white hover:text-[#FF5516]"
+                    >
+                      <span>{item.repo.replace('google-deepmind/', '')}</span>
+                      <ExternalLink className="h-3 w-3 shrink-0 text-[#8E8E98]" />
+                    </a>
+                    <div className="mt-0.5 text-[10.5px] text-[#6B6B76]">{item.categoryLabel}</div>
+                  </td>
+                  <td className="px-3 py-3 font-mono text-[11px] text-[#D4D4DC]">
+                    {item.primaryStack}
+                  </td>
+                  <td className="px-3 py-3 text-[11.5px] leading-snug text-[#A1A1AA]">
+                    {item.verificationStandard}
+                  </td>
+                  <td className="px-3 py-3 text-[11.5px] leading-snug">
+                    <div className="text-white">{item.workbenchMapping}</div>
+                    <div className="mt-1 text-[#8E8E98]">{item.auditFinding}</div>
+                  </td>
+                  <td className="px-4 py-3 text-right font-mono text-[11px] whitespace-nowrap">
+                    <span
+                      className={
+                        item.auditStatus === 'aligned'
+                          ? 'text-emerald-400'
+                          : item.auditStatus === 'partial_port'
+                          ? 'text-[#FF5516]'
+                          : 'text-amber-400'
+                      }
+                    >
+                      {item.auditStatus === 'aligned'
+                        ? 'Aligned'
+                        : item.auditStatus === 'partial_port'
+                        ? 'Partial Port'
+                        : 'Advisory'}
+                    </span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       </div>
     </div>
