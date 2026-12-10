@@ -1,4 +1,5 @@
-import React, { memo, useMemo } from 'react';
+import React, { memo, useCallback, useMemo, useState } from 'react';
+import { Check, Copy } from 'lucide-react';
 
 interface MarkdownRendererProps {
   markdown: string;
@@ -58,6 +59,68 @@ export function renderInlineMarkdown(text: string): React.ReactNode[] {
   });
 }
 
+const CodeBlockCard: React.FC<{
+  lang: string;
+  codeBody: string;
+  isQasm: boolean;
+  onLoadQasmToComposer?: (qasm: string, openBloch?: boolean) => void;
+}> = ({ lang, codeBody, isQasm, onLoadQasmToComposer }) => {
+  const [copied, setCopied] = useState(false);
+
+  const handleCopy = useCallback(() => {
+    navigator.clipboard?.writeText(codeBody).catch(() => {});
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 1600);
+  }, [codeBody]);
+
+  const displayLang = lang || (isQasm ? 'openqasm' : 'code');
+
+  return (
+    <div className="my-3 overflow-hidden rounded-lg border border-white/[0.08] bg-[#07080C]">
+      <div className="flex items-center justify-between border-b border-white/[0.06] bg-[#0D0E14] px-3 py-1.5 font-mono text-[11px]">
+        <span className="text-[#8E8E98]">{displayLang}</span>
+        <button
+          type="button"
+          onClick={handleCopy}
+          className="flex items-center gap-1 rounded px-1.5 py-0.5 text-[#9A9AA6] transition-colors hover:bg-white/[0.06] hover:text-white"
+          aria-label="Copy code block"
+        >
+          {copied ? (
+            <Check className="h-3 w-3 text-emerald-400" />
+          ) : (
+            <Copy className="h-3 w-3" />
+          )}
+          <span>{copied ? 'Copied' : 'Copy'}</span>
+        </button>
+      </div>
+      <pre className="overflow-x-auto p-3.5 font-mono text-[12px] leading-relaxed text-[#E4E4EA]">
+        <code>{codeBody}</code>
+      </pre>
+      {isQasm && onLoadQasmToComposer && (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.07] bg-[#0B0C11] px-3 py-2 text-[11px]">
+          <span className="font-mono text-[#8E8E98]">OpenQASM circuit detected</span>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => onLoadQasmToComposer(codeBody, false)}
+              className="rounded border border-[#FF5516]/60 bg-[#FF5516]/15 px-2.5 py-1 font-medium text-white whitespace-nowrap hover:bg-[#FF5516]/30"
+            >
+              Load in Composer
+            </button>
+            <button
+              type="button"
+              onClick={() => onLoadQasmToComposer(codeBody, true)}
+              className="rounded border border-white/[0.12] bg-[#121218] px-2.5 py-1 font-medium text-[#D4D4DC] whitespace-nowrap hover:text-white"
+            >
+              Open 3D Bloch
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
 export const MarkdownRenderer: React.FC<MarkdownRendererProps> = memo(
   ({ markdown, onLoadQasmToComposer, compact = false }) => {
     const elements = useMemo(() => {
@@ -67,44 +130,22 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = memo(
 
       for (const block of blocks) {
         if (block.startsWith('```') && block.endsWith('```')) {
-          const headerMatch = block.match(/^```([a-zA-Z0-9_-]*)\n/);
+          const headerMatch = block.match(/^```([a-zA-Z0-9_+-]*)\n/);
           const lang = (headerMatch?.[1] ?? '').toLowerCase();
-          const codeBody = block.slice(3, -3).replace(/^[a-zA-Z0-9_-]*\n/, '');
+          const codeBody = block.slice(3, -3).replace(/^[a-zA-Z0-9_+-]*\n/, '');
           const isQasm =
             lang.includes('qasm') ||
             /OPENQASM\s+[23]/i.test(codeBody) ||
             (/\b(qubit\[|qreg\s)/i.test(codeBody) && /\b(h|x|cx|rz|measure)\b/i.test(codeBody));
 
           out.push(
-            <div
+            <CodeBlockCard
               key={keyIdx++}
-              className="my-3 overflow-hidden rounded-lg border border-white/[0.08] bg-[#050507]"
-            >
-              <pre className="overflow-x-auto p-3.5 font-mono text-[12px] leading-relaxed text-[#E4E4EA]">
-                <code>{codeBody}</code>
-              </pre>
-              {isQasm && onLoadQasmToComposer && (
-                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.07] bg-[#0A0A0E] px-3 py-2 text-[11px]">
-                  <span className="font-mono text-[#8E8E98]">OpenQASM circuit detected</span>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => onLoadQasmToComposer(codeBody, false)}
-                      className="rounded border border-[#FF5516]/60 bg-[#FF5516]/15 px-2.5 py-1 font-medium text-white hover:bg-[#FF5516]/30"
-                    >
-                      Load in Composer
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onLoadQasmToComposer(codeBody, true)}
-                      className="rounded border border-white/[0.12] bg-[#121218] px-2.5 py-1 font-medium text-[#D4D4DC] hover:text-white"
-                    >
-                      Open 3D Bloch
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>,
+              lang={lang}
+              codeBody={codeBody}
+              isQasm={isQasm}
+              onLoadQasmToComposer={onLoadQasmToComposer}
+            />,
           );
           continue;
         }

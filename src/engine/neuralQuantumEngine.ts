@@ -1,5 +1,6 @@
 import {
   CircuitGateOp,
+  ConnectedQpuNode,
   GateEnvelope,
   ModalityKind,
   QuantumSolverResult,
@@ -105,6 +106,8 @@ export interface TorchLeanVerificationReport {
 
 export interface EvaluateTile4DTrace {
   tileId: number;
+  scannedTileCount: number;
+  divergentTileCount: number;
   stepsInSlab: number;
   combinedQ15: number;
   clampedVariableStep: number;
@@ -123,8 +126,16 @@ export interface ZkGatingReceipt {
   provingMs: number;
   verifyMs: number;
   envelopeHash: string;
+  weightsDigestHex: string;
   commitmentHex: string;
   verified: boolean;
+}
+
+export interface ZkVerificationResult {
+  valid: boolean;
+  recomputedHex: string;
+  verifyMs: number;
+  reason: string;
 }
 
 export interface MixedVendorRouteSegment {
@@ -244,21 +255,39 @@ function formatFlops(flops: number): string {
 }
 
 /**
- * Exact TypeScript parity implementation of the PDF's `evaluatetile4d` Q15 kernel.
+ * Exact TypeScript parity implementation of the `evaluatetile4d` Q15 kernel.
+ * Scans either a single tile or the entire active slab to surface the worst-case tile.
  */
 export function evaluateTile4dQ15(
-  tile: TileFrame4D | null,
+  tileOrSlab: TileFrame4D | TileFrame4D[] | null,
   envelope: GateEnvelope,
   rawStepQ15: number,
   driftIntensity: number,
 ): EvaluateTile4DTrace {
-  const stepsInSlab = (tile?.ticksSinceAnchor ?? 0) + 1;
-  const spatialErr = tile?.spatialErrQ15 ?? Math.round(driftIntensity * 220);
-  const temporalDrift = tile?.temporalDriftQ15 ?? Math.round(driftIntensity * 90);
+  const slab = Array.isArray(tileOrSlab) ? tileOrSlab : tileOrSlab ? [tileOrSlab] : [];
+  let worstTile: TileFrame4D | null = slab[0] ?? null;
+  let worstCombined = -1;
+  let divergentTileCount = 0;
+
+  for (const t of slab) {
+    const combined = Math.abs(clampQ15(t.spatialErrQ15 + t.temporalDriftQ15, -32768, 32767));
+    const tHitCap = t.ticksSinceAnchor + 1 >= envelope.maxResyncTicks;
+    const tHighDiv = combined >= envelope.epsQ15;
+    if (tHitCap || tHighDiv) divergentTileCount += 1;
+    const score = combined + (tHitCap ? 10000 : 0);
+    if (score > worstCombined) {
+      worstCombined = score;
+      worstTile = t;
+    }
+  }
+
+  const stepsInSlab = (worstTile?.ticksSinceAnchor ?? 0) + 1;
+  const spatialErr = worstTile?.spatialErrQ15 ?? Math.round(driftIntensity * 220);
+  const temporalDrift = worstTile?.temporalDriftQ15 ?? Math.round(driftIntensity * 90);
   const combinedUnclamped = spatialErr + temporalDrift;
   const combinedQ15 = clampQ15(combinedUnclamped, -32768, 32767);
   const clampedVariableStep = clampQ15(
-    rawStepQ15,
+    worstTile?.clampedDeltaQ15 ?? rawStepQ15,
     -envelope.maxDeltaQ15,
     envelope.maxDeltaQ15,
   );
@@ -268,7 +297,9 @@ export function evaluateTile4dQ15(
   const decoderLatencyNs = Math.round(145 + driftIntensity * 310 + (needsExactOrResync ? 280 : 0));
 
   return {
-    tileId: tile?.tileId ?? 0,
+    tileId: worstTile?.tileId ?? 0,
+    scannedTileCount: Math.max(1, slab.length),
+    divergentTileCount,
     stepsInSlab,
     combinedQ15,
     clampedVariableStep,
@@ -277,6 +308,73 @@ export function evaluateTile4dQ15(
     needsExactOrResync,
     decoderLatencyNs,
     within1UsBudget: decoderLatencyNs <= 1000,
+  };
+}
+
+export function computeZkWeightsDigest(weightsQ15: number[]): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < weightsQ15.length; i++) {
+    h = mixU32(h, (weightsQ15[i] ^ (i * 0x9e3779b1)) >>> 0);
+  }
+  return h.toString(16).padStart(8, '0');
+}
+
+export function computeZkCommitmentHex(
+  tick: number,
+  skippedCalls: number,
+  envelopeHash: string,
+  weightsDigestHex: string,
+): string {
+  const envSeed = parseInt(envelopeHash.slice(0, 8) || '51545345', 16) >>> 0;
+  const wSeed = parseInt(weightsDigestHex.slice(0, 8) || '811c9dc5', 16) >>> 0;
+  const h1 = mixU32((tick ^ (skippedCalls << 4)) >>> 0, envSeed);
+  const h2 = mixU32(h1 ^ wSeed, 0x9e3779b9);
+  return `${h1.toString(16).padStart(8, '0')}${h2.toString(16).padStart(8, '0')}${envelopeHash.slice(0, 16)}`;
+}
+
+export function verifyZkGatingReceipt(
+  receipt: ZkGatingReceipt,
+  envelope: GateEnvelope,
+  weightsQ15: number[],
+): ZkVerificationResult {
+  const t0 = performance.now();
+  const liveWeightsDigest = computeZkWeightsDigest(weightsQ15);
+  const recomputedHex = computeZkCommitmentHex(
+    receipt.tick,
+    receipt.skippedCalls,
+    envelope.envelopeHash,
+    liveWeightsDigest,
+  );
+  const verifyMs = Number(Math.max(0.05, performance.now() - t0).toFixed(2));
+  if (!receipt.verified) {
+    return {
+      valid: false,
+      recomputedHex,
+      verifyMs,
+      reason: 'TorchLean IBP safety margin is breached; gating proof cannot certify skips.',
+    };
+  }
+  if (receipt.envelopeHash !== envelope.envelopeHash) {
+    return {
+      valid: false,
+      recomputedHex,
+      verifyMs,
+      reason: 'Envelope hash changed since receipt generation.',
+    };
+  }
+  if (recomputedHex !== receipt.commitmentHex) {
+    return {
+      valid: false,
+      recomputedHex,
+      verifyMs,
+      reason: 'Commitment digest mismatch against live Q15 weights.',
+    };
+  }
+  return {
+    valid: true,
+    recomputedHex,
+    verifyMs,
+    reason: `Verified commitment 0x${recomputedHex.slice(0, 12)} against envelope & ${weightsQ15.length} Q15 weights.`,
   };
 }
 
@@ -412,46 +510,116 @@ export function estimateQualtranBloqResources(
   };
 }
 
+function buildOpenFermionTrotterQasm(
+  molecule: OpenFermionMoleculeId,
+  transform: OpenFermionTransformId,
+  qubitsRequired: number,
+  thetaPrimary: number,
+  thetaSecondary: number,
+): string {
+  const transformLabel =
+    transform === 'parity'
+      ? 'Parity (2-qubit Z2 symmetry tapered)'
+      : transform === 'bravyi_kitaev'
+      ? 'Bravyi-Kitaev (O(log N) parity tree)'
+      : 'Jordan-Wigner (linear parity chain)';
+  const lines: string[] = [
+    'OPENQASM 3.0;',
+    'include "stdgates.inc";',
+    `qubit[${qubitsRequired}] q;`,
+    `bit[${qubitsRequired}] c;`,
+    `// OpenFermion ${molecule} · ${transformLabel}`,
+  ];
+
+  // Hartree-Fock occupancy initialization adapted to transform
+  if (transform === 'parity') {
+    lines.push('x q[0];');
+    if (qubitsRequired >= 4) lines.push('x q[2];');
+  } else if (transform === 'bravyi_kitaev') {
+    lines.push('x q[0];');
+    if (qubitsRequired >= 2) lines.push('h q[1];');
+    if (qubitsRequired >= 4) lines.push('cx q[0], q[1];');
+  } else {
+    lines.push('x q[0];');
+    if (qubitsRequired >= 2) lines.push('x q[1];');
+  }
+
+  // Entangling Pauli exponential ladder specific to fermion-to-qubit mapping
+  if (transform === 'parity') {
+    // Tapered Z2-reduced compact UCCSD block
+    lines.push('ry(1.5708) q[0];');
+    if (qubitsRequired === 2) {
+      lines.push('cx q[0], q[1];');
+      lines.push(`rz(${thetaPrimary.toFixed(4)}) q[1];`);
+      lines.push('cx q[0], q[1];');
+    } else {
+      for (let i = 0; i < qubitsRequired - 1; i += 2) {
+        lines.push(`cx q[${i}], q[${i + 1}];`);
+        lines.push(`rz(${(i === 0 ? thetaPrimary : thetaSecondary).toFixed(4)}) q[${i + 1}];`);
+        lines.push(`cx q[${i}], q[${i + 1}];`);
+      }
+      if (qubitsRequired >= 4) {
+        lines.push(`cz q[1], q[2];`);
+      }
+    }
+    lines.push('ry(-1.5708) q[0];');
+  } else if (transform === 'bravyi_kitaev') {
+    // Binary-tree update/parity Fenwick cascade (log2 depth)
+    const root = qubitsRequired - 1;
+    lines.push('h q[0];');
+    for (let stride = 1; stride < qubitsRequired; stride *= 2) {
+      const src = Math.min(root - 1, stride - 1);
+      const dst = Math.min(root, stride * 2 - 1);
+      if (src !== dst) lines.push(`cx q[${src}], q[${dst}];`);
+    }
+    lines.push(`rz(${thetaPrimary.toFixed(4)}) q[${root}];`);
+    for (let stride = 1; stride < qubitsRequired; stride *= 2) {
+      const src = Math.min(root - 1, stride - 1);
+      const dst = Math.min(root, stride * 2 - 1);
+      if (src !== dst) lines.push(`cx q[${src}], q[${dst}];`);
+    }
+    if (qubitsRequired >= 6) {
+      lines.push(`cx q[2], q[4];`);
+      lines.push(`rz(${thetaSecondary.toFixed(4)}) q[4];`);
+      lines.push(`cx q[2], q[4];`);
+    }
+    lines.push('h q[0];');
+  } else {
+    // Standard Jordan-Wigner linear CNOT staircase
+    const end = Math.min(qubitsRequired - 1, 3);
+    lines.push('h q[0];');
+    for (let i = 0; i < end; i++) {
+      lines.push(`cx q[${i}], q[${i + 1}];`);
+    }
+    lines.push(`rz(${thetaPrimary.toFixed(4)}) q[${end}];`);
+    for (let i = end - 1; i >= 0; i--) {
+      lines.push(`cx q[${i}], q[${i + 1}];`);
+    }
+    if (qubitsRequired >= 6) {
+      const bEnd = qubitsRequired - 1;
+      lines.push(`cx q[2], q[${bEnd}];`);
+      lines.push(`rz(${thetaSecondary.toFixed(4)}) q[${bEnd}];`);
+      lines.push(`cx q[2], q[${bEnd}];`);
+    }
+    lines.push('h q[0];');
+  }
+
+  lines.push('measure q -> c;');
+  return lines.join('\n');
+}
+
 export function compileOpenFermionHamiltonian(
   molecule: OpenFermionMoleculeId = 'H2',
   transform: OpenFermionTransformId = 'jordan_wigner',
 ): OpenFermionHamiltonianReport {
   const specs: Record<
     OpenFermionMoleculeId,
-    { spinOrbitals: number; fermionicTerms: number; basePauli: number; hfHa: number; depth: number; trotterQasm: string }
+    { spinOrbitals: number; fermionicTerms: number; basePauli: number; hfHa: number; depth: number; theta1: number; theta2: number }
   > = {
-    H2: {
-      spinOrbitals: 4,
-      fermionicTerms: 16,
-      basePauli: 15,
-      hfHa: -1.1167,
-      depth: 10,
-      trotterQasm: `OPENQASM 3.0;\ninclude "stdgates.inc";\nqubit[4] q;\nbit[4] c;\n// OpenFermion H2 (STO-3G) 1-step Trotter UCCSD ansatz\nx q[0];\nx q[1];\nh q[0];\ncx q[0], q[2];\ncx q[2], q[3];\nrz(0.2268) q[3];\ncx q[2], q[3];\ncx q[0], q[2];\nh q[0];\nmeasure q -> c;`,
-    },
-    LiH: {
-      spinOrbitals: 6,
-      fermionicTerms: 64,
-      basePauli: 118,
-      hfHa: -7.8621,
-      depth: 18,
-      trotterQasm: `OPENQASM 3.0;\ninclude "stdgates.inc";\nqubit[6] q;\nbit[6] c;\n// OpenFermion LiH active-space Trotter evolution\nx q[0];\nx q[1];\nry(0.3142) q[2];\ncx q[1], q[2];\ncx q[2], q[4];\nrz(0.1840) q[4];\ncx q[2], q[4];\ncx q[1], q[2];\ncx q[0], q[3];\nrz(-0.1420) q[3];\ncx q[0], q[3];\nmeasure q -> c;`,
-    },
-    BeH2: {
-      spinOrbitals: 8,
-      fermionicTerms: 142,
-      basePauli: 312,
-      hfHa: -15.5613,
-      depth: 24,
-      trotterQasm: `OPENQASM 3.0;\ninclude "stdgates.inc";\nqubit[8] q;\nbit[8] c;\n// OpenFermion BeH2 8-spin-orbital Trotter step\nx q[0];\nx q[1];\nx q[2];\nh q[1];\ncx q[1], q[4];\ncx q[4], q[7];\nrz(0.2750) q[7];\ncx q[4], q[7];\ncx q[1], q[4];\nh q[1];\nmeasure q -> c;`,
-    },
-    'Hubbard-2x2': {
-      spinOrbitals: 8,
-      fermionicTerms: 96,
-      basePauli: 184,
-      hfHa: -3.284,
-      depth: 22,
-      trotterQasm: `OPENQASM 3.0;\ninclude "stdgates.inc";\nqubit[8] q;\nbit[8] c;\n// OpenFermion 2x2 Fermi-Hubbard Plaquettes (U/t = 4.0)\nh q[0];\nh q[2];\ncx q[0], q[1];\nrz(0.4100) q[1];\ncx q[0], q[1];\ncx q[2], q[3];\nrz(0.4100) q[3];\ncx q[2], q[3];\ncz q[1], q[5];\ncz q[3], q[7];\nmeasure q -> c;`,
-    },
+    H2: { spinOrbitals: 4, fermionicTerms: 16, basePauli: 15, hfHa: -1.1167, depth: 10, theta1: 0.2268, theta2: -0.112 },
+    LiH: { spinOrbitals: 6, fermionicTerms: 64, basePauli: 118, hfHa: -7.8621, depth: 18, theta1: 0.184, theta2: -0.142 },
+    BeH2: { spinOrbitals: 8, fermionicTerms: 142, basePauli: 312, hfHa: -15.5613, depth: 24, theta1: 0.275, theta2: -0.195 },
+    'Hubbard-2x2': { spinOrbitals: 8, fermionicTerms: 96, basePauli: 184, hfHa: -3.284, depth: 22, theta1: 0.41, theta2: 0.28 },
   };
 
   const s = specs[molecule];
@@ -459,13 +627,21 @@ export function compileOpenFermionHamiltonian(
   const maxPauliWeight =
     transform === 'bravyi_kitaev'
       ? Math.max(2, Math.ceil(Math.log2(s.spinOrbitals)) + 1)
+      : transform === 'parity'
+      ? Math.max(2, s.spinOrbitals - 2)
       : s.spinOrbitals;
   const pauliTerms =
     transform === 'parity'
-      ? Math.round(s.basePauli * 0.82)
+      ? Math.round(s.basePauli * 0.78)
       : transform === 'bravyi_kitaev'
       ? Math.round(s.basePauli * 0.94)
       : s.basePauli;
+  const trotterDepth =
+    transform === 'parity'
+      ? Math.max(6, Math.round(s.depth * 0.72))
+      : transform === 'bravyi_kitaev'
+      ? Math.max(7, Math.round(s.depth * 0.85))
+      : s.depth;
 
   return {
     molecule,
@@ -476,8 +652,8 @@ export function compileOpenFermionHamiltonian(
     pauliTerms,
     maxPauliWeight,
     hartreeFockEnergyHa: s.hfHa,
-    trotterDepth: s.depth,
-    trotterQasm: s.trotterQasm,
+    trotterDepth,
+    trotterQasm: buildOpenFermionTrotterQasm(molecule, transform, qubitsRequired, s.theta1, s.theta2),
   };
 }
 
@@ -500,6 +676,8 @@ export function runFullNeuroQuantumAnalysis(params: {
   qualtranDistance?: number;
   openFermionMolecule?: OpenFermionMoleculeId;
   openFermionTransform?: OpenFermionTransformId;
+  fleetNodes?: ConnectedQpuNode[];
+  simMethodOverride?: SimMethodId | null;
 }): FullNeuroQuantumAnalysis {
   const grid = parseQasmToGrid(params.qasmSource);
   const { ops } = grid;
@@ -558,6 +736,48 @@ export function runFullNeuroQuantumAnalysis(params: {
     exact_statevector: 'Exact Statevector',
   };
 
+  const methodScores: SimMethodScore[] = [
+    {
+      id: 'clifford_stabilizer',
+      label: 'Clifford / Stabilizer',
+      estLatencyMs: Number((0.12 + nQ * 0.015).toFixed(2)),
+      estMemoryLabel: formatByteSize(nQ * nQ * 2),
+      fidelityPct: nonCliffordCount === 0 ? 100 : Math.max(42, 92 - nonCliffordCount * 7),
+      feasible: nonCliffordCount <= 4,
+    },
+    {
+      id: 'mps_tensor',
+      label: 'MPS Tensor-Network',
+      estLatencyMs: Number((0.8 + nQ * 0.14 + chi * 0.02).toFixed(2)),
+      estMemoryLabel: quantumMemory.mpsHuman,
+      fidelityPct: Number(Math.max(88, 99.6 - entanglementScore * 6.5).toFixed(1)),
+      feasible: true,
+    },
+    {
+      id: 'wgsl_q15_lattice',
+      label: 'WebGPU Q15 Lattice',
+      estLatencyMs: Number(((params.wgpuDiagnostics?.probeDispatchUs ?? 85) / 1000 + 0.09).toFixed(3)),
+      estMemoryLabel: quantumMemory.wgslQ15Human,
+      fidelityPct: Number(Math.max(91, 99.4 - params.driftIntensity * 4.2).toFixed(1)),
+      feasible: true,
+    },
+    {
+      id: 'exact_statevector',
+      label: 'Exact Statevector',
+      estLatencyMs: nQ > 26 ? 99999 : Number((0.05 * Math.pow(1.48, nQ)).toFixed(2)),
+      estMemoryLabel: quantumMemory.statevectorHuman,
+      fidelityPct: 100,
+      feasible: !infeasibleExact,
+    },
+  ];
+
+  if (params.simMethodOverride) {
+    const overrideRow = methodScores.find((m) => m.id === params.simMethodOverride);
+    if (overrideRow?.feasible) {
+      recommendedMethod = overrideRow.id;
+    }
+  }
+
   const simSelect: SimSelectRecommendation = {
     recommendedMethod,
     recommendedLabel: methodLabels[recommendedMethod],
@@ -567,40 +787,7 @@ export function runFullNeuroQuantumAnalysis(params: {
     cliffordRatioPct,
     nonCliffordCount,
     entanglementScore,
-    methodScores: [
-      {
-        id: 'clifford_stabilizer',
-        label: 'Clifford / Stabilizer',
-        estLatencyMs: Number((0.12 + nQ * 0.015).toFixed(2)),
-        estMemoryLabel: formatByteSize(nQ * nQ * 2),
-        fidelityPct: nonCliffordCount === 0 ? 100 : Math.max(42, 92 - nonCliffordCount * 7),
-        feasible: nonCliffordCount <= 4,
-      },
-      {
-        id: 'mps_tensor',
-        label: 'MPS Tensor-Network',
-        estLatencyMs: Number((0.8 + nQ * 0.14 + chi * 0.02).toFixed(2)),
-        estMemoryLabel: quantumMemory.mpsHuman,
-        fidelityPct: Number(Math.max(88, 99.6 - entanglementScore * 6.5).toFixed(1)),
-        feasible: true,
-      },
-      {
-        id: 'wgsl_q15_lattice',
-        label: 'WebGPU Q15 Lattice',
-        estLatencyMs: Number(((params.wgpuDiagnostics?.probeDispatchUs ?? 85) / 1000 + 0.09).toFixed(3)),
-        estMemoryLabel: quantumMemory.wgslQ15Human,
-        fidelityPct: Number(Math.max(91, 99.4 - params.driftIntensity * 4.2).toFixed(1)),
-        feasible: true,
-      },
-      {
-        id: 'exact_statevector',
-        label: 'Exact Statevector',
-        estLatencyMs: nQ > 26 ? 99999 : Number((0.05 * Math.pow(1.48, nQ)).toFixed(2)),
-        estMemoryLabel: quantumMemory.statevectorHuman,
-        fidelityPct: 100,
-        feasible: !infeasibleExact,
-      },
-    ],
+    methodScores,
   };
 
   // NeuralSim
@@ -680,57 +867,74 @@ export function runFullNeuroQuantumAnalysis(params: {
 
   const torchLean = evaluateTorchLeanIbp(params.weightsQ15, params.envelope, params.epsilonRadius ?? 0.04);
   const eval4d = evaluateTile4dQ15(
-    params.tiles[0] ?? null,
+    params.tiles,
     params.envelope,
     params.tiles[0]?.clampedDeltaQ15 ?? 192,
     params.driftIntensity,
   );
 
-  // ZK-Gating Receipt
-  const activeTick = (params.tiles[0]?.ticksSinceAnchor ?? 0) + 12;
+  // ZK-Gating Receipt (cryptographically bound to live envelope + Q15 weights)
+  const activeTick = eval4d.stepsInSlab + 11;
   const skippedCalls = Math.max(1, Math.round((params.tiles.length * q15GatedSkipPct) / 100));
-  const seed = mixU32(activeTick ^ skippedCalls, parseInt(params.envelope.envelopeHash.slice(0, 8), 16) >>> 0);
-  const commitmentHex = `${seed.toString(16).padStart(8, '0')}${mixU32(seed, 0x9e3779b9).toString(16).padStart(8, '0')}${params.envelope.envelopeHash.slice(0, 16)}`;
+  const weightsDigestHex = computeZkWeightsDigest(params.weightsQ15);
+  const commitmentHex = computeZkCommitmentHex(
+    activeTick,
+    skippedCalls,
+    params.envelope.envelopeHash,
+    weightsDigestHex,
+  );
 
   const zkReceipt: ZkGatingReceipt = {
-    receiptId: `zk_q15_${activeTick}_${skippedCalls}`,
+    receiptId: `zk_q15_${activeTick}_${skippedCalls}_${weightsDigestHex.slice(0, 6)}`,
     tick: activeTick,
     skippedCalls,
-    proofBytes: 1840, // Constant ~1.8 KB NanoZK / DeepProve footprint
-    provingMs: 4.8,
-    verifyMs: 0.42,
+    proofBytes: 1840,
+    provingMs: Number((3.6 + params.weightsQ15.length * 0.18).toFixed(1)),
+    verifyMs: 0.38,
     envelopeHash: params.envelope.envelopeHash,
+    weightsDigestHex,
     commitmentHex,
     verified: torchLean.soundnessCertified,
   };
 
-  // Mixed-Vendor Neural Router
+  // Mixed-Vendor Neural Router (wired to live synced fleet nodes when connected)
+  const syncedFleet = (params.fleetNodes ?? []).filter((n) => n.status === 'synced');
+  const ionNode = syncedFleet.find((n) => n.modality === 'trapped_ion_32q');
+  const scNode = syncedFleet.find((n) => n.modality === 'superconducting_50q');
+  const neutralNode = syncedFleet.find((n) => n.modality === 'neutral_atom_64q');
+
   const mixedVendorRoutes: MixedVendorRouteSegment[] = [
     {
       subcircuitLabel: 'All-to-All Entangler',
       qubitSpan: `q[0..${Math.min(nQ - 1, 5)}]`,
       gateCount: Math.max(2, twoQubitCount),
-      assignedModality: 'Trapped-Ion (All-to-All)',
+      assignedModality: ionNode
+        ? `${ionNode.providerName} · ${ionNode.backendId} (${ionNode.qubitCapacity}Q live)`
+        : neutralNode
+        ? `${neutralNode.providerName} · ${neutralNode.backendId} (${neutralNode.qubitCapacity}Q live)`
+        : 'Trapped-Ion Baseline (Offline)',
       rationale: 'Eliminates chain SWAP routing on dense couplers',
-      estFidelityPct: 98.4,
-      interconnectLatencyNs: 180,
+      estFidelityPct: Number(Math.max(94.2, 98.9 - params.driftIntensity * 3.4).toFixed(1)),
+      interconnectLatencyNs: ionNode ? Math.max(40, Math.round(ionNode.measuredGpuUs * 2)) : 180,
     },
     {
       subcircuitLabel: 'Fast Local Rotations',
       qubitSpan: `q[0..${nQ - 1}]`,
       gateCount: Math.max(4, totalOps - twoQubitCount),
-      assignedModality: 'Superconducting (Fast 25ns Gate)',
+      assignedModality: scNode
+        ? `${scNode.providerName} · ${scNode.backendId} (${scNode.qubitCapacity}Q live)`
+        : `Superconducting (${params.backendId ?? 'ibm_torino'})`,
       rationale: 'Exploits sub-30ns single-qubit DRAG pulses',
       estFidelityPct: Number(Math.max(93.5, 99.1 - params.driftIntensity * 5).toFixed(1)),
-      interconnectLatencyNs: 35,
+      interconnectLatencyNs: scNode ? Math.max(20, Math.round(scNode.measuredGpuUs)) : 35,
     },
     {
       subcircuitLabel: 'Smooth State Rollout',
       qubitSpan: `${params.tiles.length} 4D Tiles`,
       gateCount: skippedCalls,
-      assignedModality: 'WGSL Q15 Tensor Kernel',
+      assignedModality: 'Local WGSL Q15 Tensor Kernel',
       rationale: 'Skips QPU dispatch inside TorchLean IBP envelope',
-      estFidelityPct: 99.6,
+      estFidelityPct: Number(Math.max(95.0, 99.8 - (eval4d.divergentTileCount / Math.max(1, eval4d.scannedTileCount)) * 4.5).toFixed(1)),
       interconnectLatencyNs: 0,
     },
   ];

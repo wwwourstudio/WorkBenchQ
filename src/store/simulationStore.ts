@@ -98,6 +98,9 @@ import {
 import {
   compileOpenQasmToQirArtifacts,
   QirCompileArtifact,
+  QirInlineMode,
+  QirLoopUnrollMode,
+  QirMitigationMode,
   triggerQirArtifactDownload,
 } from '../engine/qirCompiler';
 
@@ -122,6 +125,11 @@ export interface SimulationState {
   modality: ModalityKind;
   driftIntensity: number;
   crosstalkActive: boolean;
+  qirNoiseGateEnabled: boolean;
+  qirJitterThresholdRad: number;
+  qirMitigationMode: QirMitigationMode;
+  qirLoopUnrollMode: QirLoopUnrollMode;
+  qirInlineMode: QirInlineMode;
   wgpuDiagnostics: WgpuAdapterDiagnostics | null;
   localFleetNodes: ConnectedQpuNode[];
   dispatchLogs: QpuDispatchLogEntry[];
@@ -293,6 +301,11 @@ class SimulationStore {
       modality: 'superconducting_50q',
       driftIntensity: 0.2,
       crosstalkActive: false,
+      qirNoiseGateEnabled: true,
+      qirJitterThresholdRad: 0.06,
+      qirMitigationMode: 'dd_zne',
+      qirLoopUnrollMode: 'full',
+      qirInlineMode: 'aggressive',
       wgpuDiagnostics: null,
       localFleetNodes: [],
       dispatchLogs: [],
@@ -568,6 +581,27 @@ class SimulationStore {
 
   toggleCrosstalk = (): void => {
     this.patch({ crosstalkActive: !this.state.crosstalkActive });
+  };
+
+  setQirNoiseGateEnabled = (qirNoiseGateEnabled: boolean): void => {
+    this.patch({ qirNoiseGateEnabled });
+  };
+
+  setQirJitterThresholdRad = (qirJitterThresholdRad: number): void => {
+    const clamped = Math.min(0.25, Math.max(0.01, Number(qirJitterThresholdRad.toFixed(3))));
+    this.patch({ qirJitterThresholdRad: clamped });
+  };
+
+  setQirMitigationMode = (qirMitigationMode: QirMitigationMode): void => {
+    this.patch({ qirMitigationMode });
+  };
+
+  setQirLoopUnrollMode = (qirLoopUnrollMode: QirLoopUnrollMode): void => {
+    this.patch({ qirLoopUnrollMode });
+  };
+
+  setQirInlineMode = (qirInlineMode: QirInlineMode): void => {
+    this.patch({ qirInlineMode });
   };
 
   setQasmSource = (qasmSource: string): void => {
@@ -1864,20 +1898,39 @@ class SimulationStore {
   ): Promise<QirCompileArtifact | null> => {
     if (!(await this.billTokens('codegen_export'))) return null;
     const s = this.state;
-    const artifact = compileOpenQasmToQirArtifacts(s.qasmSource, s.selectedPresetId);
+    const artifact = compileOpenQasmToQirArtifacts(
+      s.qasmSource,
+      s.selectedPresetId,
+      s.modality,
+      {
+        enabled: s.qirNoiseGateEnabled,
+        jitterThresholdRad: s.qirJitterThresholdRad,
+        mitigationMode: s.qirMitigationMode,
+        driftIntensity: s.driftIntensity,
+        crosstalkActive: s.crosstalkActive,
+      },
+      {
+        loopUnrollMode: s.qirLoopUnrollMode,
+        inlineMode: s.qirInlineMode,
+        maxUnrollFactor: 16,
+        inlineGateThreshold: 4,
+      },
+    );
     triggerQirArtifactDownload(artifact, format);
+    const opt = artifact.optimization;
+    const mit = artifact.mitigation;
     this.recordJournalEvent(
       'gate_envelope',
-      `QIR ${format === 'both' ? '.bc + .ll' : `.${format}`} compiled (${artifact.numQubits}Q, ${artifact.gateCount} gates, ${artifact.byteLength}B)`,
+      `QIR ${format === 'both' ? '.bc + .ll' : `.${format}`} compiled (${artifact.numQubits}Q, ${opt.optimizedGateCount} gates, ${opt.estimatedLatencyNs}ns, unroll=${opt.loopUnrollMode}, inline=${opt.inlineMode}, ${mit.enabled ? `mitigated ${mit.mitigatedFidelityPct}%` : 'raw'}, ${artifact.byteLength}B)`,
       artifact.moduleDigestHex,
     );
     const label =
       format === 'bc'
-        ? `${artifact.baseFilename}.bc (${artifact.byteLength} B)`
+        ? `${artifact.baseFilename}.bc (${artifact.byteLength} B · ${opt.estimatedLatencyNs} ns)`
         : format === 'll'
-          ? `${artifact.baseFilename}.ll`
-          : `${artifact.baseFilename}.bc (${artifact.byteLength} B) & .ll`;
-    this.onToast?.(`Compiled OpenQASM → ${label}`);
+          ? `${artifact.baseFilename}.ll (${opt.estimatedLatencyNs} ns)`
+          : `${artifact.baseFilename}.bc (${artifact.byteLength} B) & .ll · ${opt.estimatedLatencyNs} ns`;
+    this.onToast?.(`Compiled ${mit.enabled ? 'noise-gated ' : ''}QIR → ${label}`);
     return artifact;
   };
 }

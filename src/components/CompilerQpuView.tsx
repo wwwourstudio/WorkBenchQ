@@ -1,5 +1,5 @@
 import React, { lazy, Suspense, useEffect, useMemo, useState } from 'react';
-import { Activity, Check, Copy, Cpu, Download, Globe, Network, Play, Plug, Send } from 'lucide-react';
+import { Activity, Check, Copy, Cpu, Download, Globe, Network, Play, Plug, Send, ShieldCheck } from 'lucide-react';
 import {
   AbBenchmarkComparison,
   CircuitGateKind,
@@ -29,7 +29,11 @@ import {
 } from '../engine/transpiler';
 import {
   compileOpenQasmToQirArtifacts,
+  mitigateBitstringDistribution,
   QirCompileArtifact,
+  QirInlineMode,
+  QirLoopUnrollMode,
+  QirMitigationMode,
   triggerQirArtifactDownload,
 } from '../engine/qirCompiler';
 import {
@@ -62,6 +66,16 @@ interface CompilerQpuViewProps {
   onChangeDrift: (v: number) => void;
   crosstalkActive: boolean;
   onToggleCrosstalk: () => void;
+  qirNoiseGateEnabled?: boolean;
+  onToggleQirNoiseGate?: (enabled: boolean) => void;
+  qirJitterThresholdRad?: number;
+  onChangeQirJitterThreshold?: (rad: number) => void;
+  qirMitigationMode?: QirMitigationMode;
+  onChangeQirMitigationMode?: (mode: QirMitigationMode) => void;
+  qirLoopUnrollMode?: QirLoopUnrollMode;
+  onChangeQirLoopUnrollMode?: (mode: QirLoopUnrollMode) => void;
+  qirInlineMode?: QirInlineMode;
+  onChangeQirInlineMode?: (mode: QirInlineMode) => void;
   abBenchmark: AbBenchmarkComparison;
   qpuConnection: QpuConnectionProfile;
   fleetNodes: ConnectedQpuNode[];
@@ -95,6 +109,16 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
   onChangeDrift,
   crosstalkActive,
   onToggleCrosstalk,
+  qirNoiseGateEnabled = true,
+  onToggleQirNoiseGate,
+  qirJitterThresholdRad = 0.06,
+  onChangeQirJitterThreshold,
+  qirMitigationMode = 'dd_zne',
+  onChangeQirMitigationMode,
+  qirLoopUnrollMode = 'full',
+  onChangeQirLoopUnrollMode,
+  qirInlineMode = 'aggressive',
+  onChangeQirInlineMode,
   abBenchmark,
   qpuConnection,
   fleetNodes,
@@ -134,8 +158,41 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
     [qasmSource, dialect, modality],
   );
   const qirArtifact = useMemo(
-    () => compileOpenQasmToQirArtifacts(qasmSource, selectedPresetId),
-    [qasmSource, selectedPresetId],
+    () =>
+      compileOpenQasmToQirArtifacts(
+        qasmSource,
+        selectedPresetId,
+        modality,
+        {
+          enabled: qirNoiseGateEnabled,
+          jitterThresholdRad: qirJitterThresholdRad,
+          mitigationMode: qirMitigationMode,
+          driftIntensity,
+          crosstalkActive,
+        },
+        {
+          loopUnrollMode: qirLoopUnrollMode,
+          inlineMode: qirInlineMode,
+          maxUnrollFactor: 16,
+          inlineGateThreshold: 4,
+        },
+      ),
+    [
+      qasmSource,
+      selectedPresetId,
+      modality,
+      qirNoiseGateEnabled,
+      qirJitterThresholdRad,
+      qirMitigationMode,
+      qirLoopUnrollMode,
+      qirInlineMode,
+      driftIntensity,
+      crosstalkActive,
+    ],
+  );
+  const displayBitstrings = useMemo(
+    () => mitigateBitstringDistribution(solverResult.topBitstrings, shots, qirArtifact.mitigation),
+    [solverResult.topBitstrings, shots, qirArtifact.mitigation],
   );
   const densitySummary = useMemo(() => computeTwoQubitDensitySummary(qasmSource), [qasmSource]);
   const pulseSamples = useMemo(
@@ -324,7 +381,7 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
           providerId: qpuConnection.providerId,
           backendId: qpuConnection.backendId,
           dialect,
-          program: transpiled.code,
+          program: dialect === 'qir' ? qirArtifact.llvmIrText : transpiled.code,
           shots,
           riskScore: dispatchRisk.riskScore,
           journalHash: jHash,
@@ -675,6 +732,203 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
             </span>
           </div>
 
+          <div className="mt-2 rounded-lg border border-cyan-500/20 bg-cyan-950/15 px-3 py-2 font-mono text-[10.5px] tabular-nums">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-cyan-300">
+                QIR Opt: {qirArtifact.optimization.estimatedLatencyNs} ns
+                {qirArtifact.optimization.latencyReductionPct > 0
+                  ? ` (-${qirArtifact.optimization.latencyReductionPct}%)`
+                  : ''}
+                {' · '}
+                {qirArtifact.optimization.scheduledLayers} ASAP layers · {qirArtifact.optimization.virtualZCount} virt-Z
+              </span>
+              <span className="text-[#A1A1AA]">
+                .bc {qirArtifact.byteLength} B ({qirArtifact.optimization.abbreviatedRecords} abbrev)
+                {qirArtifact.optimization.gatesEliminated > 0
+                  ? ` · -${qirArtifact.optimization.gatesEliminated} gates`
+                  : ''}
+              </span>
+            </div>
+
+            <div className="mt-2 grid grid-cols-1 gap-2 border-t border-cyan-500/15 pt-2 sm:grid-cols-2">
+              <div className="flex flex-col gap-1">
+                <div className="flex items-center justify-between text-[10px]">
+                  <span className="text-[#A1A1AA]">Loop Unrolling</span>
+                  <span className="text-cyan-300">
+                    {qirArtifact.optimization.loopBranchesEliminated > 0
+                      ? `-${qirArtifact.optimization.loopBranchesEliminated} br (${qirArtifact.optimization.loopsUnrolled}/${qirArtifact.optimization.loopsDetected})`
+                      : `${qirArtifact.optimization.loopsDetected} loop${qirArtifact.optimization.loopsDetected === 1 ? '' : 's'} rolled`}
+                  </span>
+                </div>
+                <div className="grid grid-cols-3 gap-0.5 rounded bg-[#0E1015] p-0.5 text-[10px]">
+                  {(
+                    [
+                      { id: 'full', label: 'Full' },
+                      { id: 'partial_4x', label: '4× Partial' },
+                      { id: 'off', label: 'Off' },
+                    ] as const
+                  ).map((mode) => (
+                    <button
+                      key={mode.id}
+                      type="button"
+                      onClick={() => onChangeQirLoopUnrollMode?.(mode.id)}
+                      className={`rounded px-1.5 py-0.5 transition-colors whitespace-nowrap ${
+                        qirLoopUnrollMode === mode.id
+                          ? 'bg-cyan-500/25 text-cyan-200 font-semibold'
+                          : 'text-[#8E8E98] hover:text-white'
+                      }`}
+                    >
+                      {mode.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex flex-col gap-1">
+                <div className="flex items-center justify-between text-[10px]">
+                  <span className="text-[#A1A1AA]">Subcircuit Inlining</span>
+                  <span className="text-cyan-300">
+                    {qirArtifact.optimization.callFramesEliminated > 0
+                      ? `-${qirArtifact.optimization.callFramesEliminated} frames (${qirArtifact.optimization.subcircuitsInlined}/${qirArtifact.optimization.subcircuitsDetected})`
+                      : `${qirArtifact.optimization.subcircuitsDetected} outlined`}
+                  </span>
+                </div>
+                <div className="grid grid-cols-3 gap-0.5 rounded bg-[#0E1015] p-0.5 text-[10px]">
+                  {(
+                    [
+                      { id: 'aggressive', label: 'Aggressive' },
+                      { id: 'threshold', label: 'Threshold' },
+                      { id: 'outlined', label: 'Outlined' },
+                    ] as const
+                  ).map((mode) => (
+                    <button
+                      key={mode.id}
+                      type="button"
+                      onClick={() => onChangeQirInlineMode?.(mode.id)}
+                      className={`rounded px-1.5 py-0.5 transition-colors whitespace-nowrap ${
+                        qirInlineMode === mode.id
+                          ? 'bg-cyan-500/25 text-cyan-200 font-semibold'
+                          : 'text-[#8E8E98] hover:text-white'
+                      }`}
+                    >
+                      {mode.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-[10px] text-[#8E8E98]">
+              <span>
+                {qirArtifact.optimization.controlOverheadSavedNs > 0
+                  ? `Saved ${qirArtifact.optimization.controlOverheadSavedNs} ns controller branch/call latency`
+                  : 'Controller branch & call-frame flattening disabled'}
+                {qirArtifact.optimization.remainingControlOverheadNs > 0
+                  ? ` (+${qirArtifact.optimization.remainingControlOverheadNs} ns remaining)`
+                  : ' (0 ns control overhead)'}
+              </span>
+              {qirArtifact.optimization.crossBoundaryOptGain > 0 && (
+                <span className="text-emerald-300">
+                  +{qirArtifact.optimization.crossBoundaryOptGain} cross-boundary opt
+                </span>
+              )}
+            </div>
+          </div>
+
+          {/* Real-Time Noise Gate & Error Mitigation Control */}
+          <div
+            className={`mt-2.5 rounded-lg border px-3 py-2.5 transition-colors ${
+              qirNoiseGateEnabled
+                ? 'border-emerald-500/35 bg-emerald-950/15'
+                : 'border-white/[0.08] bg-[#111319]'
+            }`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <ShieldCheck
+                  className={`h-3.5 w-3.5 ${qirNoiseGateEnabled ? 'text-emerald-400' : 'text-[#6B6B76]'}`}
+                />
+                <div>
+                  <div className="text-[11.5px] font-medium text-white">
+                    Real-Time Noise Gate &amp; Error Mitigation
+                  </div>
+                  <div className="font-mono text-[10px] text-[#8E8E98] tabular-nums">
+                    {qirNoiseGateEnabled
+                      ? `Fidelity ${qirArtifact.mitigation.rawFidelityPct}% → ${qirArtifact.mitigation.mitigatedFidelityPct}% (+${qirArtifact.mitigation.fidelityGainPct}%) · ${qirArtifact.mitigation.jitterRejectionDb} dB rejection`
+                      : `Bypassed · Raw unmitigated QIR (${qirArtifact.mitigation.rawFidelityPct}% est. fidelity)`}
+                  </div>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                role="switch"
+                aria-checked={qirNoiseGateEnabled}
+                aria-label="Toggle real-time QIR noise gate and error mitigation"
+                onClick={() => onToggleQirNoiseGate?.(!qirNoiseGateEnabled)}
+                className={`inline-flex items-center gap-1.5 rounded border px-2.5 py-1 font-mono text-[10.5px] font-semibold transition-colors ${
+                  qirNoiseGateEnabled
+                    ? 'border-emerald-400/50 bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30'
+                    : 'border-white/[0.12] bg-[#181A21] text-[#8E8E98] hover:text-white'
+                }`}
+              >
+                <span>{qirNoiseGateEnabled ? 'MITIGATION ON' : 'MITIGATION OFF'}</span>
+              </button>
+            </div>
+
+            {qirNoiseGateEnabled && (
+              <div className="mt-2.5 grid grid-cols-1 gap-2.5 border-t border-white/[0.07] pt-2.5 sm:grid-cols-2">
+                <div>
+                  <div className="flex items-center justify-between font-mono text-[10px] tabular-nums">
+                    <span className="text-[#A1A1AA]">Jitter Gate Floor</span>
+                    <span className="text-emerald-300">{qirJitterThresholdRad.toFixed(2)} rad</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0.02}
+                    max={0.2}
+                    step={0.01}
+                    value={qirJitterThresholdRad}
+                    onChange={(e) => onChangeQirJitterThreshold?.(Number(e.target.value))}
+                    aria-label="Noise gate micro-rotation jitter threshold in radians"
+                    className="mt-1 w-full accent-emerald-400"
+                  />
+                </div>
+
+                <div className="flex flex-col justify-between gap-1">
+                  <div className="flex items-center justify-between font-mono text-[10px] text-[#A1A1AA]">
+                    <span>Mitigation Pass</span>
+                    <span className="text-cyan-300 tabular-nums">
+                      -{qirArtifact.mitigation.jitterGatesFiltered} jitter · +{qirArtifact.mitigation.ddPulsesInserted} DD
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-0.5 rounded bg-[#0E1015] p-0.5 font-mono text-[10px]">
+                    {(
+                      [
+                        { id: 'dd_zne', label: 'DD + ZNE' },
+                        { id: 'dd_only', label: 'DD XY4' },
+                        { id: 'zne_only', label: 'ZNE' },
+                      ] as const
+                    ).map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => onChangeQirMitigationMode?.(m.id)}
+                        className={`rounded px-1.5 py-0.5 transition-colors whitespace-nowrap ${
+                          qirMitigationMode === m.id
+                            ? 'bg-emerald-500/25 text-emerald-200 font-semibold'
+                            : 'text-[#8E8E98] hover:text-white'
+                        }`}
+                      >
+                        {m.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+
           <div className="mt-2 flex items-center justify-between gap-2">
             <div className="flex items-center gap-1 font-mono text-[11px]">
               {[256, 1024, 4096].map((s) => (
@@ -729,17 +983,28 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
 
             {telemetryTab === 'shots' && (
               <div className="mt-3 space-y-1.5">
-                {solverResult.topBitstrings.slice(0, 6).map((row) => (
-                  <div key={row.bitstring} className="flex items-center gap-2.5 font-mono text-[11px] tabular-nums">
+                {displayBitstrings.slice(0, 6).map((row) => (
+                  <div
+                    key={row.bitstring}
+                    className={`flex items-center gap-2.5 font-mono text-[11px] tabular-nums ${
+                      row.filteredJitter ? 'opacity-45' : ''
+                    }`}
+                  >
                     <span className="w-20 text-white">|{row.bitstring}⟩</span>
                     <div className="h-2 flex-1 overflow-hidden rounded bg-[#141418]">
                       <div
-                        className="h-full bg-[#FF5516]"
-                        style={{ width: `${Math.max(2, row.probability * 100)}%` }}
+                        className={`h-full ${
+                          row.filteredJitter
+                            ? 'bg-[#3F3F46]'
+                            : qirNoiseGateEnabled
+                              ? 'bg-emerald-400'
+                              : 'bg-[#FF5516]'
+                        }`}
+                        style={{ width: `${row.filteredJitter ? 2 : Math.max(2, row.probability * 100)}%` }}
                       />
                     </div>
                     <span className="w-14 text-right text-[#D4D4DC]">
-                      {(row.probability * 100).toFixed(1)}%
+                      {row.filteredJitter ? 'gated' : `${(row.probability * 100).toFixed(1)}%`}
                     </span>
                     <span className="w-12 text-right text-[#6B6B76]">{row.shotCount}</span>
                   </div>

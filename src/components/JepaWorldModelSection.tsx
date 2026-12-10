@@ -150,7 +150,7 @@ export const JepaWorldModelSection: React.FC<JepaWorldModelSectionProps> = ({
                 onClick={() => onUpdateConfig({ emaMomentum: opt.value })}
                 className={`rounded px-2.5 py-1 whitespace-nowrap transition-colors ${
                   jepaConfig.emaMomentum === opt.value
-                    ? 'bg-white text-[#050505] font-medium'
+                    ? 'bg-[#FF5516] text-white font-medium'
                     : 'text-[#8E8E98] hover:text-white'
                 }`}
               >
@@ -167,7 +167,7 @@ export const JepaWorldModelSection: React.FC<JepaWorldModelSectionProps> = ({
                 onClick={() => onUpdateConfig({ rolloutHorizon: h })}
                 className={`rounded px-2.5 py-1 whitespace-nowrap transition-colors ${
                   jepaConfig.rolloutHorizon === h
-                    ? 'bg-[#FF5516]/20 text-[#FF5516] border border-[#FF5516]/50'
+                    ? 'bg-[#FF5516] text-white font-medium'
                     : 'text-[#8E8E98] hover:text-white'
                 }`}
               >
@@ -416,7 +416,7 @@ export const JepaWorldModelSection: React.FC<JepaWorldModelSectionProps> = ({
               <span>4D Tile Block Masking (32 Patches)</span>
               <span>Context · Masked Target · Shift</span>
             </div>
-            <div className="mt-2 grid grid-cols-16 gap-1">
+            <div className="mt-2 grid grid-cols-8 gap-1 sm:grid-cols-[repeat(16,minmax(0,1fr))]">
               {jepaState.patchMaskBitmap.map((kind, idx) => (
                 <div
                   key={idx}

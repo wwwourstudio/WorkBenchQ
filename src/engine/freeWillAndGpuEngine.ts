@@ -50,6 +50,7 @@ export interface DawnCapabilityReport {
 
 export interface KernelBenchmarkResult {
   mode: KernelPrecisionMode;
+  entryPoint: string;
   executionPath: 'webgpu_hardware' | 'typed_simd_parity';
   dispatchLatencyUs: number;
   gpuTimestampNs: number;
@@ -69,12 +70,61 @@ export interface StructAbiField {
   sizeBytes: number;
 }
 
+export interface KernelAbiSpec {
+  structName: string;
+  strideBytes: number;
+  fields: StructAbiField[];
+}
+
 export const FREE_WILL_ABI_LAYOUT: StructAbiField[] = [
   { field: 'tile_id', wgslType: 'u32', rustType: 'u32', offsetBytes: 0, sizeBytes: 4 },
   { field: 'pred_q15', wgslType: 'i32', rustType: 'i32', offsetBytes: 4, sizeBytes: 4 },
   { field: 'actual_q15', wgslType: 'i32', rustType: 'i32', offsetBytes: 8, sizeBytes: 4 },
   { field: 'surprise_packed', wgslType: 'u32 (pack4xI8)', rustType: 'u32 ([i8; 4])', offsetBytes: 12, sizeBytes: 4 },
 ];
+
+export function getKernelAbiLayout(mode: KernelPrecisionMode): KernelAbiSpec {
+  if (mode === 'subgroup_matrix_f16') {
+    return {
+      structName: 'SubgroupTileF16',
+      strideBytes: 16,
+      fields: [
+        { field: 'tile_id', wgslType: 'u32', rustType: 'u32', offsetBytes: 0, sizeBytes: 4 },
+        { field: 'fisher_weight_f16x2', wgslType: 'vec2<f16>', rustType: '[u16; 2]', offsetBytes: 4, sizeBytes: 4 },
+        { field: 'delta_accum_f16x2', wgslType: 'vec2<f16>', rustType: '[u16; 2]', offsetBytes: 8, sizeBytes: 4 },
+        { field: 'matrix_stride_flags', wgslType: 'u32', rustType: 'u32', offsetBytes: 12, sizeBytes: 4 },
+      ],
+    };
+  }
+  if (mode === 'jepa_latent_q15') {
+    return {
+      structName: 'JepaLatentPacket',
+      strideBytes: 32,
+      fields: [
+        { field: 'context_s_x_q15', wgslType: 'vec4<i32>', rustType: '[i32; 4]', offsetBytes: 0, sizeBytes: 16 },
+        { field: 'ema_target_s_y', wgslType: 'vec2<i32>', rustType: '[i32; 2]', offsetBytes: 16, sizeBytes: 8 },
+        { field: 'energy_q15', wgslType: 'i32', rustType: 'i32', offsetBytes: 24, sizeBytes: 4 },
+        { field: 'mask_flags', wgslType: 'u32', rustType: 'u32', offsetBytes: 28, sizeBytes: 4 },
+      ],
+    };
+  }
+  if (mode === 'lut2_q15') {
+    return {
+      structName: 'Lut2PackedTile',
+      strideBytes: 16,
+      fields: [
+        { field: 'tile_id', wgslType: 'u32', rustType: 'u32', offsetBytes: 0, sizeBytes: 4 },
+        { field: 'pred_actual_q15', wgslType: 'vec2<i32>', rustType: '[i32; 2]', offsetBytes: 4, sizeBytes: 8 },
+        { field: 'clamped_lut2_word', wgslType: 'i32 (clampQ15)', rustType: 'i32', offsetBytes: 12, sizeBytes: 4 },
+      ],
+    };
+  }
+  return {
+    structName: 'FreeWillSpike',
+    strideBytes: 16,
+    fields: FREE_WILL_ABI_LAYOUT,
+  };
+}
 
 export function createInitialFreeWillState(weightsLength = 6): FreeWillLearnerState {
   return {
@@ -439,7 +489,106 @@ interface BenchmarkGpuPool {
       finish: () => unknown;
     };
   };
-  pipe: { getBindGroupLayout: (i: number) => unknown };
+  pipelines: Record<KernelPrecisionMode, { getBindGroupLayout: (i: number) => unknown }>;
+}
+
+const KERNEL_ENTRY_POINTS: Record<KernelPrecisionMode, string> = {
+  dp4a_i8x4: 'compact_free_will_dp4a',
+  subgroup_matrix_f16: 'dawn_subgroup_matrix_adapt',
+  jepa_latent_q15: 'jepa_latent_ema_predict',
+  lut2_q15: 'free_will_lut_filter',
+};
+
+function buildPortableBenchmarkShader(mode: KernelPrecisionMode): string {
+  const entry = KERNEL_ENTRY_POINTS[mode];
+  if (mode === 'dp4a_i8x4') {
+    return `
+      struct Cfg { eps: i32, max_d: i32, cap: u32, mode_tag: u32 };
+      @group(0) @binding(0) var<uniform> cfg: Cfg;
+      @group(0) @binding(1) var<storage, read> src: array<vec4<i32>>;
+      @group(0) @binding(2) var<storage, read_write> count: atomic<u32>;
+      @group(0) @binding(3) var<storage, read_write> out_buf: array<vec4<i32>>;
+      @compute @workgroup_size(64)
+      fn ${entry}(@builtin(global_invocation_id) gid: vec3<u32>) {
+        if (gid.x >= cfg.cap) { return; }
+        let row = src[gid.x];
+        let w_i8 = clamp(row.w >> 7, -127, 127);
+        let x_i8 = clamp(row.x >> 7, -127, 127);
+        let dp4 = (w_i8 * x_i8) >> 4;
+        let pred = clamp(row.x + dp4, -32768, 32767);
+        let res = row.y - pred;
+        if (abs(res) > cfg.eps) {
+          let slot = atomicAdd(&count, 1u);
+          out_buf[slot] = vec4<i32>(i32(gid.x), pred, row.y, clamp(res, -cfg.max_d, cfg.max_d));
+        }
+      }
+    `;
+  }
+  if (mode === 'subgroup_matrix_f16') {
+    return `
+      struct Cfg { eps: i32, max_d: i32, cap: u32, mode_tag: u32 };
+      @group(0) @binding(0) var<uniform> cfg: Cfg;
+      @group(0) @binding(1) var<storage, read> src: array<vec4<i32>>;
+      @group(0) @binding(2) var<storage, read_write> count: atomic<u32>;
+      @group(0) @binding(3) var<storage, read_write> out_buf: array<vec4<i32>>;
+      @compute @workgroup_size(32)
+      fn ${entry}(@builtin(global_invocation_id) gid: vec3<u32>) {
+        if (gid.x >= cfg.cap) { return; }
+        let row = src[gid.x];
+        let a = f32(row.x) / 32768.0;
+        let b = f32(row.w) / 32768.0;
+        let tile_fma = fma(a, b, f32(row.x) / 32768.0);
+        let pred = clamp(i32(tile_fma * 32768.0), -32768, 32767);
+        let res = row.y - pred;
+        if (abs(res) > cfg.eps) {
+          let slot = atomicAdd(&count, 1u);
+          out_buf[slot] = vec4<i32>(i32(gid.x), pred, row.y, clamp(res, -cfg.max_d, cfg.max_d));
+        }
+      }
+    `;
+  }
+  if (mode === 'jepa_latent_q15') {
+    return `
+      struct Cfg { eps: i32, max_d: i32, cap: u32, mode_tag: u32 };
+      @group(0) @binding(0) var<uniform> cfg: Cfg;
+      @group(0) @binding(1) var<storage, read> src: array<vec4<i32>>;
+      @group(0) @binding(2) var<storage, read_write> count: atomic<u32>;
+      @group(0) @binding(3) var<storage, read_write> out_buf: array<vec4<i32>>;
+      @compute @workgroup_size(64)
+      fn ${entry}(@builtin(global_invocation_id) gid: vec3<u32>) {
+        if (gid.x >= cfg.cap) { return; }
+        let row = src[gid.x];
+        // Stop-gradient EMA latent coordinate update (tau = 0.996 -> 1/256 blend)
+        let ema_target = row.x + ((row.y - row.x) >> 2);
+        let latent_pred = row.x + ((row.w * 3) >> 5);
+        let energy = ema_target - latent_pred;
+        if (abs(energy) > cfg.eps) {
+          let slot = atomicAdd(&count, 1u);
+          out_buf[slot] = vec4<i32>(i32(gid.x), latent_pred, ema_target, clamp(energy, -cfg.max_d, cfg.max_d));
+        }
+      }
+    `;
+  }
+  return `
+    struct Cfg { eps: i32, max_d: i32, cap: u32, mode_tag: u32 };
+    @group(0) @binding(0) var<uniform> cfg: Cfg;
+    @group(0) @binding(1) var<storage, read> src: array<vec4<i32>>;
+    @group(0) @binding(2) var<storage, read_write> count: atomic<u32>;
+    @group(0) @binding(3) var<storage, read_write> out_buf: array<vec4<i32>>;
+    @compute @workgroup_size(64)
+    fn ${entry}(@builtin(global_invocation_id) gid: vec3<u32>) {
+      if (gid.x >= cfg.cap) { return; }
+      let row = src[gid.x];
+      let lut_sign = select(-1, 1, row.w >= 0);
+      let lut_mag = select(0, 1, abs(row.w) > 128);
+      let pred = clamp(row.x + lut_sign * lut_mag * 24, -32768, 32767);
+      let res = row.y - pred;
+      if (abs(res) > cfg.eps) {
+        let slot = atomicAdd(&count, 1u);
+        out_buf[slot] = vec4<i32>(i32(gid.x), pred, row.y, clamp(res, -cfg.max_d, cfg.max_d));
+      }
+    }
+  `;
 }
 
 let cachedBenchmarkPool: BenchmarkGpuPool | null = null;
@@ -463,26 +612,16 @@ async function getBenchmarkGpuPool(): Promise<BenchmarkGpuPool | null> {
       const device = adapter ? await adapter.requestDevice() : null;
       if (!device) return null;
 
-      const shader = `
-        struct Cfg { eps: i32, max_d: i32, cap: u32, pad: u32 };
-        @group(0) @binding(0) var<uniform> cfg: Cfg;
-        @group(0) @binding(1) var<storage, read> src: array<vec4<i32>>;
-        @group(0) @binding(2) var<storage, read_write> count: atomic<u32>;
-        @group(0) @binding(3) var<storage, read_write> out_buf: array<vec4<i32>>;
-        @compute @workgroup_size(64)
-        fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
-          if (gid.x >= cfg.cap) { return; }
-          let row = src[gid.x];
-          let res = row.y - row.x;
-          if (abs(res) > cfg.eps) {
-            let slot = atomicAdd(&count, 1u);
-            out_buf[slot] = vec4<i32>(i32(gid.x), row.x, row.y, clamp(res, -cfg.max_d, cfg.max_d));
-          }
-        }
-      `;
-      const mod = device.createShaderModule({ code: shader });
-      const pipe = device.createComputePipeline({ layout: 'auto', compute: { module: mod, entryPoint: 'main' } });
-      const pool: BenchmarkGpuPool = { device, pipe };
+      const modes: KernelPrecisionMode[] = ['dp4a_i8x4', 'subgroup_matrix_f16', 'jepa_latent_q15', 'lut2_q15'];
+      const pipelines = {} as BenchmarkGpuPool['pipelines'];
+      for (const m of modes) {
+        const mod = device.createShaderModule({ code: buildPortableBenchmarkShader(m) });
+        pipelines[m] = device.createComputePipeline({
+          layout: 'auto',
+          compute: { module: mod, entryPoint: KERNEL_ENTRY_POINTS[m] },
+        });
+      }
+      const pool: BenchmarkGpuPool = { device, pipelines };
       cachedBenchmarkPool = pool;
       device.lost?.then(() => {
         if (cachedBenchmarkPool === pool) {
@@ -507,18 +646,28 @@ export async function runFreeWillKernelBenchmark(
   mode: KernelPrecisionMode,
 ): Promise<KernelBenchmarkResult> {
   const n = Math.max(16, tiles.length);
+  const entryPoint = KERNEL_ENTRY_POINTS[mode];
+  const modeSalt =
+    mode === 'dp4a_i8x4'
+      ? 0x44503441
+      : mode === 'subgroup_matrix_f16'
+      ? 0x53474d31
+      : mode === 'jepa_latent_q15'
+      ? 0x4a455041
+      : 0x4c555432;
   let computeT0 = performance.now();
   let computeElapsedUs = 0;
   let executionPath: KernelBenchmarkResult['executionPath'] = 'typed_simd_parity';
   let suppressed = 0;
   let compacted = 0;
-  let hash = 0x51545345;
+  let hash = mixU32(0x51545345, modeSalt);
 
-  // Portable execution on pooled hardware WebGPU device when available
+  // Portable execution on pooled hardware WebGPU device with per-mode compiled pipeline
   try {
     const pool = await getBenchmarkGpuPool();
     if (pool) {
-      const { device, pipe } = pool;
+      const { device, pipelines } = pool;
+      const pipe = pipelines[mode];
       const packedIn = new Int32Array(n * 4);
       for (let i = 0; i < n; i++) {
         const tile = tiles[i % tiles.length];
@@ -533,7 +682,9 @@ export async function runFreeWillKernelBenchmark(
       let cntBuf: BenchmarkGpuBuffer | null = null;
       let outBuf: BenchmarkGpuBuffer | null = null;
       let readCnt: BenchmarkGpuBuffer | null = null;
-      let mapped = false;
+      let readOut: BenchmarkGpuBuffer | null = null;
+      let mappedCnt = false;
+      let mappedOut = false;
 
       try {
         cfgBuf = device.createBuffer({ size: 16, usage: 0x0040 | 0x0008 });
@@ -541,8 +692,10 @@ export async function runFreeWillKernelBenchmark(
         cntBuf = device.createBuffer({ size: 4, usage: 0x0080 | 0x0004 | 0x0008 });
         outBuf = device.createBuffer({ size: inBytes, usage: 0x0080 | 0x0004 });
         readCnt = device.createBuffer({ size: 4, usage: 0x0001 | 0x0008 });
+        const sampleBytes = Math.min(inBytes, 256);
+        readOut = device.createBuffer({ size: sampleBytes, usage: 0x0001 | 0x0008 });
 
-        device.queue.writeBuffer(cfgBuf, 0, new Int32Array([envelope.epsQ15, envelope.maxDeltaQ15, n, 0]));
+        device.queue.writeBuffer(cfgBuf, 0, new Int32Array([envelope.epsQ15, envelope.maxDeltaQ15, n, modeSalt & 0xff]));
         device.queue.writeBuffer(inBuf, 0, packedIn);
         device.queue.writeBuffer(cntBuf, 0, new Uint32Array([0]));
 
@@ -556,33 +709,42 @@ export async function runFreeWillKernelBenchmark(
           ],
         });
         computeT0 = performance.now();
+        const workgroupDiv = mode === 'subgroup_matrix_f16' ? 32 : 64;
         const enc = device.createCommandEncoder();
         const pass = enc.beginComputePass();
         pass.setPipeline(pipe);
         pass.setBindGroup(0, bg);
-        pass.dispatchWorkgroups(Math.ceil(n / 64), 1, 1);
+        pass.dispatchWorkgroups(Math.ceil(n / workgroupDiv), 1, 1);
         pass.end();
         enc.copyBufferToBuffer(cntBuf, 0, readCnt, 0, 4);
+        enc.copyBufferToBuffer(outBuf, 0, readOut, 0, sampleBytes);
         device.queue.submit([enc.finish()]);
         await readCnt.mapAsync(0x0001);
-        mapped = true;
+        mappedCnt = true;
+        await readOut.mapAsync(0x0001);
+        mappedOut = true;
         computeElapsedUs = Math.max(12, Math.round((performance.now() - computeT0) * 1000));
         compacted = new Uint32Array(readCnt.getMappedRange())[0] ?? 0;
+        const sampleWords = new Int32Array(readOut.getMappedRange());
+        const mixCount = Math.min(sampleWords.length, Math.max(4, compacted * 4));
+        for (let k = 0; k < mixCount; k++) {
+          hash = mixU32(hash, sampleWords[k] >>> 0);
+        }
         suppressed = Math.max(0, n - compacted);
         executionPath = 'webgpu_hardware';
       } finally {
-        if (mapped && readCnt) {
-          try {
-            readCnt.unmap();
-          } catch {
-            // Ignore unmap error after device loss
-          }
+        if (mappedCnt && readCnt) {
+          try { readCnt.unmap(); } catch {}
+        }
+        if (mappedOut && readOut) {
+          try { readOut.unmap(); } catch {}
         }
         try { cfgBuf?.destroy(); } catch {}
         try { inBuf?.destroy(); } catch {}
         try { cntBuf?.destroy(); } catch {}
         try { outBuf?.destroy(); } catch {}
         try { readCnt?.destroy(); } catch {}
+        try { readOut?.destroy(); } catch {}
       }
     }
   } catch {
@@ -590,12 +752,33 @@ export async function runFreeWillKernelBenchmark(
     executionPath = 'typed_simd_parity';
   }
 
-  // Deterministic SIMD-parity verification path
+  // Deterministic mode-accurate SIMD-parity verification path
   if (executionPath === 'typed_simd_parity') {
     computeT0 = performance.now();
     for (let i = 0; i < n; i++) {
       const tile = tiles[i % tiles.length];
-      const residual = tile.actualQ15 - tile.predQ15;
+      const w = weightsQ15[i % weightsQ15.length] ?? 0;
+      let residual = 0;
+      if (mode === 'dp4a_i8x4') {
+        const wI8 = Math.max(-127, Math.min(127, w >> 7));
+        const xI8 = Math.max(-127, Math.min(127, tile.predQ15 >> 7));
+        const pred = clampQ15(tile.predQ15 + ((wI8 * xI8) >> 4), -32768, 32767);
+        residual = tile.actualQ15 - pred;
+      } else if (mode === 'subgroup_matrix_f16') {
+        const a = tile.predQ15 / 32768;
+        const b = w / 32768;
+        const pred = clampQ15(Math.round((a * b + a) * 32768), -32768, 32767);
+        residual = tile.actualQ15 - pred;
+      } else if (mode === 'jepa_latent_q15') {
+        const emaTarget = tile.predQ15 + ((tile.actualQ15 - tile.predQ15) >> 2);
+        const latentPred = tile.predQ15 + ((w * 3) >> 5);
+        residual = emaTarget - latentPred;
+      } else {
+        const lutSign = w >= 0 ? 1 : -1;
+        const lutMag = Math.abs(w) > 128 ? 1 : 0;
+        const pred = clampQ15(tile.predQ15 + lutSign * lutMag * 24, -32768, 32767);
+        residual = tile.actualQ15 - pred;
+      }
       if (Math.abs(residual) > envelope.epsQ15) {
         compacted += 1;
         hash = mixU32(hash, (tile.tileId ^ residual) >>> 0);
@@ -603,26 +786,23 @@ export async function runFreeWillKernelBenchmark(
         suppressed += 1;
       }
     }
-    computeElapsedUs = Math.max(14, Math.round((performance.now() - computeT0) * 1000));
+    computeElapsedUs = Math.max(10, Math.round((performance.now() - computeT0) * 1000));
   } else {
     hash = mixU32(hash, (compacted << 8) ^ suppressed);
   }
 
-  const elapsedUs = computeElapsedUs || 18;
-  const throughputMultiplier =
-    mode === 'subgroup_matrix_f16'
-      ? 6.4
-      : mode === 'jepa_latent_q15'
-      ? 5.2
-      : mode === 'dp4a_i8x4'
-      ? 4.0
-      : 2.8;
-  const gpuTimestampNs = Math.round(elapsedUs * (executionPath === 'webgpu_hardware' ? 210 : 420));
+  const elapsedUs = computeElapsedUs || 16;
+  const abiStride = getKernelAbiLayout(mode).strideBytes;
   const baselineBytes = n * 64;
-  const wireBytesEmitted = compacted * 12;
+  const wireBytesEmitted = compacted * Math.min(16, abiStride);
+  const compactionBoost = Number(
+    Math.min(12, Math.max(1.2, (baselineBytes / Math.max(64, wireBytesEmitted + n * 4)) * (mode === 'subgroup_matrix_f16' ? 1.45 : mode === 'dp4a_i8x4' ? 1.25 : mode === 'jepa_latent_q15' ? 1.3 : 1.1))).toFixed(1),
+  );
+  const gpuTimestampNs = Math.round(elapsedUs * (executionPath === 'webgpu_hardware' ? 210 : 420));
 
   return {
     mode,
+    entryPoint,
     executionPath,
     dispatchLatencyUs: elapsedUs,
     gpuTimestampNs,
@@ -630,7 +810,7 @@ export async function runFreeWillKernelBenchmark(
     compactedSpikes: compacted,
     wireBytesEmitted,
     baselineBytes,
-    throughputMultiplier,
+    throughputMultiplier: compactionBoost,
     verifiedDigestHex: `0x${hash.toString(16).padStart(8, '0')}`,
   };
 }

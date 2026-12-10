@@ -1244,7 +1244,7 @@ export default function App() {
           }}
         />
 
-        <div className="flex-1 min-w-0 flex flex-col">
+        <div className="flex-1 min-w-0 flex flex-col overflow-x-hidden">
           {activeTab !== 'chat' &&
             activeTab !== 'research' &&
             activeTab !== 'account' &&
@@ -1261,7 +1261,11 @@ export default function App() {
             />
           )}
 
-          <main className="flex-1 min-w-0 pb-14 md:pb-0">
+          <main
+            className={`flex-1 min-w-0 ${
+              activeTab === 'chat' ? 'pb-0' : 'pb-14 md:pb-0'
+            }`}
+          >
             {activeTab === 'chat' && (
               <ChatFirstView
                 userProfile={userProfile}
@@ -1379,6 +1383,8 @@ export default function App() {
 
             {activeTab === 'neural' && (
               <ConnectedNeuralTab
+                activeMesh={activeMesh}
+                meshNodes={meshNodes}
                 onOpenCompiler={() => handleSelectTab('compiler')}
                 onRunStressAudit={() => {
                   handleSelectTab('audit');
@@ -1393,14 +1399,14 @@ export default function App() {
           </main>
 
           {activeTab !== 'chat' && (
-            <footer className="border-t border-white/[0.08] bg-[#14161B]/88 backdrop-blur-sm">
+            <footer className="hidden lg:block border-t border-white/[0.08] bg-[#14161B]/88 backdrop-blur-sm">
               <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-4 px-6 py-8 text-xs text-[#8C919F]">
                 <div className="flex items-center gap-2.5">
                   <WorkBenchWordmark size={18} textSizeClass="text-xs" />
                   <span aria-hidden="true">·</span>
                   <span>Deterministic Q15 Neuro-Quantum Control &amp; Formal Audit</span>
                 </div>
-                <div className="flex items-center gap-5">
+                <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
                   <button type="button" onClick={() => handleSelectTab('chat')} className="hover:text-white">
                     Chat
                   </button>

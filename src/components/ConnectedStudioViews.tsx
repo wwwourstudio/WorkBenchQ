@@ -22,13 +22,13 @@ import { TopBar } from './TopBar';
 import { WorkspaceToolbar } from './WorkspaceToolbar';
 
 async function retryImport<T>(loader: () => Promise<T>): Promise<T> {
-  const delays = [250, 600, 1200];
+  const delays = [300, 700, 1200, 1800, 2500];
   for (let i = 0; i <= delays.length; i += 1) {
     try {
       return await loader();
     } catch (err) {
       if (i === delays.length) throw err;
-      await new Promise((resolve) => window.setTimeout(resolve, delays[i]));
+      await new Promise((resolve) => globalThis.setTimeout(resolve, delays[i]));
     }
   }
   return loader();
@@ -285,6 +285,11 @@ export const ConnectedCompilerTab: React.FC<{
       modality: s.modality,
       driftIntensity: s.driftIntensity,
       crosstalkActive: s.crosstalkActive,
+      qirNoiseGateEnabled: s.qirNoiseGateEnabled,
+      qirJitterThresholdRad: s.qirJitterThresholdRad,
+      qirMitigationMode: s.qirMitigationMode,
+      qirLoopUnrollMode: s.qirLoopUnrollMode,
+      qirInlineMode: s.qirInlineMode,
       abBenchmark: s.abBenchmark,
       qpuConnection: s.qpuConnection,
       localFleetNodes: s.localFleetNodes,
@@ -315,6 +320,16 @@ export const ConnectedCompilerTab: React.FC<{
         onChangeDrift={simulationStore.setDriftIntensity}
         crosstalkActive={slice.crosstalkActive}
         onToggleCrosstalk={simulationStore.toggleCrosstalk}
+        qirNoiseGateEnabled={slice.qirNoiseGateEnabled}
+        onToggleQirNoiseGate={simulationStore.setQirNoiseGateEnabled}
+        qirJitterThresholdRad={slice.qirJitterThresholdRad}
+        onChangeQirJitterThreshold={simulationStore.setQirJitterThresholdRad}
+        qirMitigationMode={slice.qirMitigationMode}
+        onChangeQirMitigationMode={simulationStore.setQirMitigationMode}
+        qirLoopUnrollMode={slice.qirLoopUnrollMode}
+        onChangeQirLoopUnrollMode={simulationStore.setQirLoopUnrollMode}
+        qirInlineMode={slice.qirInlineMode}
+        onChangeQirInlineMode={simulationStore.setQirInlineMode}
         abBenchmark={slice.abBenchmark}
         qpuConnection={slice.qpuConnection}
         fleetNodes={fleetNodes}
@@ -335,9 +350,11 @@ export const ConnectedCompilerTab: React.FC<{
 };
 
 export const ConnectedNeuralTab: React.FC<{
+  activeMesh?: QuantumMeshDoc | null;
+  meshNodes?: ConnectedQpuNode[];
   onOpenCompiler: () => void;
   onRunStressAudit: () => void;
-}> = ({ onOpenCompiler, onRunStressAudit }) => {
+}> = ({ activeMesh, meshNodes = [], onOpenCompiler, onRunStressAudit }) => {
   const slice = useSimSelector(
     (s) => ({
       qasmSource: s.qasmSource,
@@ -345,6 +362,8 @@ export const ConnectedNeuralTab: React.FC<{
       envelope: s.envelope,
       tiles: s.tiles,
       weightsQ15: s.weightsQ15,
+      sealedWindows: s.sealedWindows,
+      localFleetNodes: s.localFleetNodes,
       driftIntensity: s.driftIntensity,
       crosstalkActive: s.crosstalkActive,
       modality: s.modality,
@@ -356,6 +375,7 @@ export const ConnectedNeuralTab: React.FC<{
     }),
     shallowEqualObject,
   );
+  const fleetNodes = activeMesh ? meshNodes : slice.localFleetNodes;
 
   return (
     <Suspense fallback={<StudioViewSkeleton />}>
@@ -365,6 +385,8 @@ export const ConnectedNeuralTab: React.FC<{
         envelope={slice.envelope}
         tiles={slice.tiles}
         weightsQ15={slice.weightsQ15}
+        sealedWindows={slice.sealedWindows}
+        fleetNodes={fleetNodes}
         driftIntensity={slice.driftIntensity}
         crosstalkActive={slice.crosstalkActive}
         modality={slice.modality}
@@ -531,6 +553,8 @@ export const ConnectedAuditTab: React.FC = () => {
     <Suspense fallback={<StudioViewSkeleton />}>
       <AuditStressView
         envelope={slice.envelope}
+        onUpdateEnvelope={simulationStore.updateEnvelope}
+        onApplyPreset={simulationStore.applyPreset}
         tiles={slice.tiles}
         dispatchJournal={slice.dispatchJournal}
         onRecordJournalEvent={simulationStore.recordJournalEvent}

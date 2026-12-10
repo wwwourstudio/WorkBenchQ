@@ -139,10 +139,16 @@ export interface CliRunSpec {
   assumeYes: boolean;
 }
 
+export type LeanTheoremCategory = 'q15_bounds' | 'closed_loop' | 'analysis';
+
 export interface LeanTheoremSpec {
   id: string;
   module: string;
   name: string;
+  title: string;
+  category: LeanTheoremCategory;
+  plainSummary: string;
+  tacticClass: 'kernel_omega' | 'induction_nlinarith' | 'real_analysis';
   statement: string;
   axioms: string[];
   code: string;
@@ -561,7 +567,7 @@ export interface DispatchRiskAssessment {
 export interface DispatchJournalEntry {
   seq: number;
   timestamp: string;
-  kind: 'qpu_submit' | 'gate_envelope' | 'freivalds_audit' | 'mesh_sync';
+  kind: 'qpu_submit' | 'gate_envelope' | 'freivalds_audit' | 'mesh_sync' | 'lean_audit';
   summary: string;
   payloadDigest: string;
   prevHash: string;
