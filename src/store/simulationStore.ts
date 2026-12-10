@@ -621,7 +621,20 @@ class SimulationStore {
   };
 
   setShots = (shots: number): void => {
-    this.patch({ shots });
+    const s = this.state;
+    const clampedShots = Math.min(8192, Math.max(64, Math.round(shots)));
+    const res = runQuantumCircuitSolver(s.selectedPresetId, s.qasmSource, clampedShots, s.tileCount);
+    this.rebuildAnchorCaches(res);
+    const fleet = this.activeFleetCache.length > 0 ? this.activeFleetCache : s.localFleetNodes;
+    const syncedSuper = syncSupercomputerWithFleet(
+      s.superQpuState,
+      fleet,
+      res,
+      s.qasmSource,
+      s.jepaState,
+      s.envelope,
+    );
+    this.patch({ shots: clampedShots, solverResult: res, superQpuState: syncedSuper });
   };
 
   executeSingleTick = async (customTiles?: TileFrame4D[], customEnv?: GateEnvelope): Promise<void> => {
@@ -804,9 +817,18 @@ class SimulationStore {
   };
 
   resetFreeWillHabit = (): void => {
+    const freshWeights = [...DEFAULT_WEIGHTS_Q15];
+    const freshBase = createInitialFreeWillState(freshWeights.length);
+    const { nextState } = evaluateFreeWillCompaction(
+      freshBase,
+      this.state.tiles,
+      freshWeights,
+      this.state.envelope,
+      this.tickCounter,
+    );
     this.patch({
-      weightsQ15: [...DEFAULT_WEIGHTS_Q15],
-      freeWillState: createInitialFreeWillState(DEFAULT_WEIGHTS_Q15.length),
+      weightsQ15: freshWeights,
+      freeWillState: nextState,
     });
     this.onToast?.('Reset online Free-Will meta-learner baseline');
   };
@@ -987,7 +1009,7 @@ class SimulationStore {
   };
 
   executeBatchTicks = async (spec: CliRunSpec): Promise<void> => {
-    const steps = Math.min(32, spec.ticksPerPrompt);
+    const steps = Math.min(64, Math.max(1, spec.ticksPerPrompt));
     for (let i = 0; i < steps; i++) {
       await this.executeSingleTick();
     }
@@ -1140,8 +1162,12 @@ class SimulationStore {
         },
       );
       this.patch({ meshStressResult: result });
+      const ratioLabel =
+        result.mwpmFailCount === 0 && result.jepaFailCount === 0
+          ? '0 failures on both'
+          : `${result.suppressionRatio}× suppression`;
       this.onToast?.(
-        `MWPM vs JEPA (${result.trials} trials, d=${result.distance}): MWPM ${result.mwpmLogicalErrorPct}% vs JEPA ${result.jepaLogicalErrorPct}% (${result.suppressionRatio}× gain)`,
+        `MWPM vs JEPA (${result.trials} trials, d=${result.distance}): MWPM ${result.mwpmLogicalErrorPct}% vs JEPA ${result.jepaLogicalErrorPct}% (${ratioLabel})`,
       );
     } catch {
       this.onToast?.('MWPM vs JEPA stress diagnostic encountered an error.');
@@ -1178,6 +1204,8 @@ class SimulationStore {
       endpointUrl: string;
       hasToken: boolean;
       qubitCapacity: number;
+      t1Us?: number;
+      gateErr2Q?: number;
     },
     ctx: {
       uid?: string;
@@ -1205,6 +1233,44 @@ class SimulationStore {
       s.latestReport?.traceHash ??
       diag.gpuDigestHex;
 
+    const providerCalibration: Record<QpuProviderId, { t1Us: number; gateErr2Q: number }> = {
+      google_quantum: { t1Us: 68, gateErr2Q: 0.0033 },
+      ibm: { t1Us: 185, gateErr2Q: 0.0038 },
+      quantinuum: { t1Us: 2000, gateErr2Q: 0.0014 },
+      ionq: { t1Us: 1200, gateErr2Q: 0.0021 },
+      quera: { t1Us: 420, gateErr2Q: 0.0052 },
+      rigetti: { t1Us: 32, gateErr2Q: 0.0055 },
+      iqm: { t1Us: 75, gateErr2Q: 0.0041 },
+      pasqal: { t1Us: 480, gateErr2Q: 0.005 },
+      xanadu: { t1Us: 310, gateErr2Q: 0.0048 },
+      dwave: { t1Us: 25, gateErr2Q: 0.006 },
+      aws_braket: { t1Us: 95, gateErr2Q: 0.0042 },
+      local_wgpu: { t1Us: 185, gateErr2Q: 0.0044 },
+    };
+    const backendCalibration: Record<string, { t1Us: number; gateErr2Q: number }> = {
+      ibm_torino: { t1Us: 185, gateErr2Q: 0.0038 },
+      ibm_fez: { t1Us: 175, gateErr2Q: 0.0028 },
+      ibm_marrakesh: { t1Us: 195, gateErr2Q: 0.0025 },
+      ibm_brisbane: { t1Us: 228, gateErr2Q: 0.0074 },
+      'ankaa-3': { t1Us: 32, gateErr2Q: 0.0055 },
+      'cepheus-1-36q': { t1Us: 45, gateErr2Q: 0.005 },
+      'ankaa-9q-3': { t1Us: 38, gateErr2Q: 0.006 },
+      rigetti_qcs_qvm_20q: { t1Us: 32, gateErr2Q: 0.0055 },
+    };
+    const fallbackCal =
+      backendCalibration[next.backendId.trim().toLowerCase()] ??
+      providerCalibration[next.providerId] ?? { t1Us: 185, gateErr2Q: 0.0044 };
+    const cal = {
+      t1Us:
+        typeof next.t1Us === 'number' && Number.isFinite(next.t1Us)
+          ? Math.min(1_000_000, Math.max(1, Math.round(next.t1Us)))
+          : fallbackCal.t1Us,
+      gateErr2Q:
+        typeof next.gateErr2Q === 'number' && Number.isFinite(next.gateErr2Q)
+          ? Math.min(1, Math.max(0.0001, Number(next.gateErr2Q.toFixed(5))))
+          : fallbackCal.gateErr2Q,
+    };
+
     const nodeId = makeId('qpu');
     const newNode: ConnectedQpuNode = {
       id: nodeId,
@@ -1220,13 +1286,8 @@ class SimulationStore {
       status: 'synced',
       wgpuVerified: diag.supported,
       measuredGpuUs: diag.probeDispatchUs,
-      t1Us:
-        next.modality === 'trapped_ion_32q'
-          ? 1200
-          : next.modality === 'neutral_atom_64q'
-          ? 420
-          : 185,
-      gateErr2Q: next.modality === 'trapped_ion_32q' ? 0.0021 : 0.0044,
+      t1Us: cal.t1Us,
+      gateErr2Q: cal.gateErr2Q,
       shotsAllocated: Math.round(shots * 0.14),
       shotsSavedByWgpu: Math.round(shots * 0.86),
       lastWindowHash: sealedHash,
@@ -1549,10 +1610,12 @@ class SimulationStore {
       });
       opType = burst > 1 ? 'fault_burst' : 'fault_injection';
       const patch = nextSuper.patches.find((p) => p.nodeId === nodeId);
+      const targetQubitLabel =
+        typeof opts?.qubitIndex === 'number' ? `q_data[${opts.qubitIndex}]` : 'auto-selected data qubit';
       detail =
         burst > 1
           ? `Injected ${burst}× [Pauli-${pauli}] burst (${patch?.violatedCount ?? 0} syndromes · ${patch?.thresholdBreached ? 'BREACH' : 'JEPA decoding'})`
-          : `Injected physical [Pauli-${pauli}] fault on q_data[${opts?.qubitIndex ?? 0}] (${patch?.violatedCount ?? 0} syndromes)`;
+          : `Injected physical [Pauli-${pauli}] fault on ${targetQubitLabel} (${patch?.violatedCount ?? 0} syndromes)`;
       updatedNode = {
         ...targetNode,
         faultInjectedCount: (targetNode.faultInjectedCount ?? 0) + burst,

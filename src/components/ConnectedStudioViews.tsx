@@ -237,6 +237,10 @@ export const ConnectedViewportTab: React.FC<{
       latestReport: s.latestReport,
       history: s.history,
       tileCount: s.tileCount,
+      crosstalkActive: s.crosstalkActive,
+      driftIntensity: s.driftIntensity,
+      circuitDepth: s.solverResult.depth,
+      gateCount: s.solverResult.gateCount,
     }),
     shallowEqualObject,
   );
@@ -256,6 +260,10 @@ export const ConnectedViewportTab: React.FC<{
         history={slice.history}
         tileCount={slice.tileCount}
         onChangeTileCount={(count) => simulationStore.changeTileCount(count, userProfile)}
+        crosstalkActive={slice.crosstalkActive}
+        driftIntensity={slice.driftIntensity}
+        circuitDepth={slice.circuitDepth}
+        gateCount={slice.gateCount}
       />
     </Suspense>
   );
@@ -602,6 +610,7 @@ export const ConnectedAccountTab: React.FC<{
   onToggleNodeDrift: (nodeId: string) => Promise<void>;
   onRemoveNode: (nodeId: string) => Promise<void>;
   onSaveWorkspace: (name: string) => Promise<void>;
+  onDeleteWorkspace?: (workspaceId: string) => Promise<void>;
   onLoadWorkspace: (ws: QuantumWorkspaceDoc) => void;
   onBuyPaygTokens?: (pack: PaygTokenPack) => Promise<void>;
   onCancelMembership?: () => Promise<void>;
@@ -659,6 +668,7 @@ export const ConnectedAccountTab: React.FC<{
         onToggleNodeDrift={props.onToggleNodeDrift}
         onRemoveNode={props.onRemoveNode}
         onSaveWorkspace={props.onSaveWorkspace}
+        onDeleteWorkspace={props.onDeleteWorkspace}
         onLoadWorkspace={props.onLoadWorkspace}
         onBuyPaygTokens={props.onBuyPaygTokens}
         onCancelMembership={props.onCancelMembership}
@@ -704,6 +714,8 @@ export const ConnectedQpuWizardModal: React.FC<{
     endpointUrl: string;
     hasToken: boolean;
     qubitCapacity: number;
+    t1Us?: number;
+    gateErr2Q?: number;
   }) => Promise<QpuConnectionProfile>;
   onDisconnect: () => void;
 }> = ({ open, onClose, activeMesh, meshNodes, onCompleteHandshake, onDisconnect }) => {

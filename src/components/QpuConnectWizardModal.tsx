@@ -48,8 +48,24 @@ interface QpuConnectWizardModalProps {
     endpointUrl: string;
     hasToken: boolean;
     qubitCapacity: number;
+    t1Us?: number;
+    gateErr2Q?: number;
   }) => Promise<QpuConnectionProfile>;
   onDisconnect: () => void;
+}
+
+type ProviderCategory = 'all' | 'superconducting' | 'trapped_ion' | 'atom_photonic' | 'gateway_local';
+
+interface QpuNodePreset {
+  backendId: string;
+  label: string;
+  architecture: string;
+  qubitCapacity: number;
+  calibrationNote: string;
+  nativeGates: string;
+  t1Us: number;
+  gateErr2Q: number;
+  endpointUrl?: string;
 }
 
 interface ProviderOption {
@@ -58,46 +74,218 @@ interface ProviderOption {
   hardwareLabel: string;
   defaultBackendId: string;
   modality: ModalityKind;
+  category: Exclude<ProviderCategory, 'all'>;
   qubitCapacity: number;
   endpointUrl: string;
+  calibrationNote: string;
+  nodeProfiles?: QpuNodePreset[];
 }
 
 const PROVIDER_OPTIONS: ProviderOption[] = [
   {
+    id: 'google_quantum',
+    name: 'Google Quantum AI',
+    hardwareLabel: 'Willow (105Q Surface-Code Superconducting · Below-Threshold QEC)',
+    defaultBackendId: 'google_willow_105q',
+    modality: 'superconducting_50q',
+    category: 'superconducting',
+    qubitCapacity: 105,
+    endpointUrl: 'https://quantumai.google/',
+    calibrationNote: 'T1 ~68µs · 2Q CZ err 0.33%',
+  },
+  {
     id: 'ibm',
     name: 'IBM Quantum',
-    hardwareLabel: 'Heron r2 / Eagle r3 (Superconducting)',
+    hardwareLabel: 'Heron r2 · Heron r1 · Eagle r3 (Heavy-Hex Superconducting)',
     defaultBackendId: 'ibm_torino',
     modality: 'superconducting_50q',
+    category: 'superconducting',
     qubitCapacity: 133,
     endpointUrl: 'https://quantum.ibm.com/',
+    calibrationNote: 'T1 ~175–228µs · 2Q CZ/ECR err 0.25–0.74%',
+    nodeProfiles: [
+      {
+        backendId: 'ibm_torino',
+        label: 'Heron r1 · Torino',
+        architecture: '133Q Heavy-Hex Tunable Coupler',
+        qubitCapacity: 133,
+        calibrationNote: 'T1 ~185µs · 2Q CZ err 0.38%',
+        nativeGates: 'CZ, ID, RX, RZ, SX, X',
+        t1Us: 185,
+        gateErr2Q: 0.0038,
+      },
+      {
+        backendId: 'ibm_fez',
+        label: 'Heron r2 · Fez',
+        architecture: '156Q Heavy-Hex Tunable Coupler',
+        qubitCapacity: 156,
+        calibrationNote: 'T1 ~175µs · 2Q CZ err 0.28%',
+        nativeGates: 'CZ, ID, RX, RZ, RZZ, SX, X',
+        t1Us: 175,
+        gateErr2Q: 0.0028,
+      },
+      {
+        backendId: 'ibm_marrakesh',
+        label: 'Heron r2 · Marrakesh',
+        architecture: '156Q Heavy-Hex Low-Error',
+        qubitCapacity: 156,
+        calibrationNote: 'T1 ~195µs · 2Q CZ err 0.25%',
+        nativeGates: 'CZ, ID, RX, RZ, RZZ, SX, X',
+        t1Us: 195,
+        gateErr2Q: 0.0025,
+      },
+      {
+        backendId: 'ibm_brisbane',
+        label: 'Eagle r3 · Brisbane',
+        architecture: '127Q Heavy-Hex Fixed Coupler',
+        qubitCapacity: 127,
+        calibrationNote: 'T1 ~228µs · 2Q ECR err 0.74%',
+        nativeGates: 'ECR, ID, RZ, SX, X',
+        t1Us: 228,
+        gateErr2Q: 0.0074,
+      },
+    ],
+  },
+  {
+    id: 'quantinuum',
+    name: 'Quantinuum',
+    hardwareLabel: 'System Model H2-1 (QCCD Trapped Ion · All-to-All)',
+    defaultBackendId: 'quantinuum_h2_1',
+    modality: 'trapped_ion_32q',
+    category: 'trapped_ion',
+    qubitCapacity: 56,
+    endpointUrl: 'https://www.quantinuum.com/',
+    calibrationNote: 'T1 ~2000µs · 2Q err 0.14%',
   },
   {
     id: 'ionq',
     name: 'IonQ Cloud',
-    hardwareLabel: 'Forte / Aria (Trapped Ion)',
+    hardwareLabel: 'Forte / Aria (Trapped Ion · Full Connectivity)',
     defaultBackendId: 'ionq.qpu.forte-1',
     modality: 'trapped_ion_32q',
+    category: 'trapped_ion',
     qubitCapacity: 36,
     endpointUrl: 'https://api.ionq.co/v0.3/jobs',
+    calibrationNote: 'T1 ~1200µs · 2Q err 0.21%',
   },
   {
     id: 'quera',
     name: 'QuEra Computing',
-    hardwareLabel: 'Aquila (Neutral Atom Rydberg)',
+    hardwareLabel: 'Aquila (Neutral Atom Rydberg Lattice)',
     defaultBackendId: 'quera.aquila',
     modality: 'neutral_atom_64q',
+    category: 'atom_photonic',
     qubitCapacity: 256,
     endpointUrl: 'https://api.quera.com/v1/tasks',
+    calibrationNote: 'T1 ~420µs · Analog/Digital Rydberg',
   },
   {
     id: 'rigetti',
     name: 'Rigetti QCS',
-    hardwareLabel: 'Ankaa-3 (Tunable Coupler)',
+    hardwareLabel: 'Ankaa-3 · Cepheus-1 · Novera (Superconducting QCS Nodes)',
     defaultBackendId: 'ankaa-3',
     modality: 'superconducting_50q',
+    category: 'superconducting',
     qubitCapacity: 84,
     endpointUrl: 'https://qcs.rigetti.com/',
+    calibrationNote: 'T1 ~32–45µs · 2Q iSWAP err 0.50–0.60% · Quil 2.0',
+    nodeProfiles: [
+      {
+        backendId: 'ankaa-3',
+        label: 'Ankaa-3',
+        architecture: 'Square-Lattice Tunable Couplers',
+        qubitCapacity: 84,
+        calibrationNote: 'T1 ~32µs · 2Q iSWAP err 0.55%',
+        nativeGates: 'RX, RZ, ISWAP, CZ',
+        t1Us: 32,
+        gateErr2Q: 0.0055,
+      },
+      {
+        backendId: 'cepheus-1-36q',
+        label: 'Cepheus-1-36Q',
+        architecture: '4×9Q Multi-Chip Modular QPU',
+        qubitCapacity: 36,
+        calibrationNote: 'T1 ~45µs · 2Q iSWAP err 0.50%',
+        nativeGates: 'RX, RZ, ISWAP, XY',
+        t1Us: 45,
+        gateErr2Q: 0.005,
+      },
+      {
+        backendId: 'ankaa-9q-3',
+        label: 'Ankaa-9Q-3 / Novera',
+        architecture: '3×3 QCS & On-Prem Cryostat Node',
+        qubitCapacity: 9,
+        calibrationNote: 'T1 ~38µs · 2Q iSWAP err 0.60%',
+        nativeGates: 'RX, RZ, ISWAP, Quil-T',
+        t1Us: 38,
+        gateErr2Q: 0.006,
+      },
+      {
+        backendId: 'rigetti_qcs_qvm_20q',
+        label: 'QCS Quil-QVM',
+        architecture: 'Calibrated Quil Virtual Machine',
+        qubitCapacity: 20,
+        calibrationNote: 'Ankaa-3 Calibrated Noise Profile',
+        nativeGates: 'Quil 2.0 / pyQuil',
+        t1Us: 32,
+        gateErr2Q: 0.0055,
+      },
+    ],
+  },
+  {
+    id: 'iqm',
+    name: 'IQM Resonance',
+    hardwareLabel: 'Emerald 54Q / Garnet 20Q (Square-Lattice Superconducting)',
+    defaultBackendId: 'iqm_emerald_54q',
+    modality: 'superconducting_50q',
+    category: 'superconducting',
+    qubitCapacity: 54,
+    endpointUrl: 'https://resonance.meetiqm.com/',
+    calibrationNote: 'T1 ~75µs · 2Q CZ err 0.41%',
+  },
+  {
+    id: 'pasqal',
+    name: 'Pasqal Cloud',
+    hardwareLabel: 'Fresnel (100Q Programmable Neutral Atom)',
+    defaultBackendId: 'pasqal_fresnel_100q',
+    modality: 'neutral_atom_64q',
+    category: 'atom_photonic',
+    qubitCapacity: 100,
+    endpointUrl: 'https://www.pasqal.com/',
+    calibrationNote: 'T1 ~480µs · 2D Optical Tweezers',
+  },
+  {
+    id: 'xanadu',
+    name: 'Xanadu Cloud',
+    hardwareLabel: 'Borealis / Aurora (Photonic Squeezed-Mode QPU)',
+    defaultBackendId: 'xanadu_borealis_216q',
+    modality: 'neutral_atom_64q',
+    category: 'atom_photonic',
+    qubitCapacity: 216,
+    endpointUrl: 'https://www.xanadu.ai/',
+    calibrationNote: 'Room-Temp Photonic · Time-Domain Mux',
+  },
+  {
+    id: 'dwave',
+    name: 'D-Wave Leap',
+    hardwareLabel: 'Advantage2 (Zephyr Quantum Annealing / QUBO)',
+    defaultBackendId: 'dwave_advantage2_4400q',
+    modality: 'superconducting_50q',
+    category: 'gateway_local',
+    qubitCapacity: 4400,
+    endpointUrl: 'https://cloud.dwavesys.com/',
+    calibrationNote: 'Zephyr 20-Way · QUBO / Ising Solver',
+  },
+  {
+    id: 'aws_braket',
+    name: 'Amazon Braket',
+    hardwareLabel: 'Unified Cloud Gateway (IQM · IonQ · QuEra · Rigetti)',
+    defaultBackendId: 'braket_iqm_garnet',
+    modality: 'superconducting_50q',
+    category: 'gateway_local',
+    qubitCapacity: 20,
+    endpointUrl: 'https://aws.amazon.com/braket/',
+    calibrationNote: 'AWS Managed QPU Router',
   },
   {
     id: 'local_wgpu',
@@ -105,9 +293,19 @@ const PROVIDER_OPTIONS: ProviderOption[] = [
     hardwareLabel: 'On-Prem Cryostat or Local wgpu Daemon',
     defaultBackendId: 'local_qpu_0',
     modality: 'superconducting_50q',
+    category: 'gateway_local',
     qubitCapacity: 50,
     endpointUrl: 'http://127.0.0.1:8765/qasm',
+    calibrationNote: 'Zero-Socket Loopback / wgpu-rs',
   },
+];
+
+const PROVIDER_CATEGORIES: Array<{ id: ProviderCategory; label: string }> = [
+  { id: 'all', label: 'All (12)' },
+  { id: 'superconducting', label: 'Superconducting' },
+  { id: 'trapped_ion', label: 'Trapped Ion' },
+  { id: 'atom_photonic', label: 'Atom & Photonic' },
+  { id: 'gateway_local', label: 'Annealing / Cloud / Local' },
 ];
 
 const STEPS = [
@@ -135,11 +333,16 @@ export const QpuConnectWizardModal: React.FC<QpuConnectWizardModalProps> = ({
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
   const [probingWgpu, setProbingWgpu] = useState(false);
 
+  const [providerCategory, setProviderCategory] = useState<ProviderCategory>('all');
   const [providerId, setProviderId] = useState<QpuProviderId>(connection.providerId);
   const [backendId, setBackendId] = useState(connection.backendId);
   const [transportMode, setTransportMode] = useState<WgpuTransportMode>(connection.transportMode);
   const [endpointUrl, setEndpointUrl] = useState(connection.endpointUrl);
   const [apiToken, setApiToken] = useState('');
+  const [customT1Us, setCustomT1Us] = useState<number | null>(null);
+  const [customGateErrPct, setCustomGateErrPct] = useState<number | null>(null);
+  const [ibmResilienceLevel, setIbmResilienceLevel] = useState<0 | 1 | 2>(1);
+  const [ibmDynamicalDecoupling, setIbmDynamicalDecoupling] = useState(true);
 
   const [endpointProbe, setEndpointProbe] = useState<{
     checked: boolean;
@@ -225,12 +428,49 @@ export const QpuConnectWizardModal: React.FC<QpuConnectWizardModalProps> = ({
     [providerId],
   );
 
+  const activeNodeProfile = useMemo(() => {
+    if (!activeProvider.nodeProfiles?.length) return null;
+    const normalized = backendId.trim().toLowerCase();
+    return (
+      activeProvider.nodeProfiles.find((n) => n.backendId.toLowerCase() === normalized) ??
+      activeProvider.nodeProfiles[0]
+    );
+  }, [activeProvider, backendId]);
+
+  const activeQubitCapacity = activeNodeProfile?.qubitCapacity ?? activeProvider.qubitCapacity;
+  const effectiveT1Us = customT1Us ?? activeNodeProfile?.t1Us ?? 185;
+  const effectiveGateErrPct =
+    customGateErrPct ?? Number(((activeNodeProfile?.gateErr2Q ?? 0.0038) * 100).toFixed(2));
+  const hasCustomCalibration = customT1Us !== null || customGateErrPct !== null;
+
+  const visibleProviders = useMemo(
+    () =>
+      providerCategory === 'all'
+        ? PROVIDER_OPTIONS
+        : PROVIDER_OPTIONS.filter((p) => p.category === providerCategory),
+    [providerCategory],
+  );
+
   const handleSelectProvider = (opt: ProviderOption) => {
+    const firstNode = opt.nodeProfiles?.[0];
     setProviderId(opt.id);
-    setBackendId(opt.defaultBackendId);
-    setEndpointUrl(opt.endpointUrl);
+    setBackendId(firstNode?.backendId ?? opt.defaultBackendId);
+    setEndpointUrl(firstNode?.endpointUrl ?? opt.endpointUrl);
     setTransportMode(opt.id === 'local_wgpu' ? 'native_wgpu_daemon' : 'browser_webgpu');
+    setCustomT1Us(null);
+    setCustomGateErrPct(null);
     onChangeModality(opt.modality);
+    setEndpointProbe(null);
+    setEndpointProbeSettled(false);
+  };
+
+  const handleSelectNodeProfile = (node: QpuNodePreset) => {
+    setBackendId(node.backendId);
+    setCustomT1Us(null);
+    setCustomGateErrPct(null);
+    if (node.endpointUrl) {
+      setEndpointUrl(node.endpointUrl);
+    }
     setEndpointProbe(null);
     setEndpointProbeSettled(false);
   };
@@ -344,13 +584,20 @@ export const QpuConnectWizardModal: React.FC<QpuConnectWizardModalProps> = ({
     try {
       const updated = await onCompleteHandshake({
         providerId: activeProvider.id,
-        providerName: activeProvider.name,
+        providerName: activeNodeProfile
+          ? `${activeProvider.name} (${activeNodeProfile.label})`
+          : activeProvider.name,
         backendId: backendId.trim() || activeProvider.defaultBackendId,
         modality: activeProvider.modality,
         transportMode,
         endpointUrl: endpointUrl.trim() || activeProvider.endpointUrl,
         hasToken: apiToken.trim().length > 0,
-        qubitCapacity: activeProvider.qubitCapacity,
+        qubitCapacity: activeQubitCapacity,
+        t1Us: activeNodeProfile || hasCustomCalibration ? effectiveT1Us : undefined,
+        gateErr2Q:
+          activeNodeProfile || hasCustomCalibration
+            ? Number((effectiveGateErrPct / 100).toFixed(5))
+            : undefined,
       });
       setHandshakeDone(updated);
       triggerHandshakeSettle();
@@ -360,6 +607,56 @@ export const QpuConnectWizardModal: React.FC<QpuConnectWizardModalProps> = ({
   };
 
   const rustBridgeSnippet = useMemo(() => {
+    if (activeProvider.id === 'ibm') {
+      return `// WorkBench wgpu-rs -> IBM Quantum Runtime (${backendId || 'ibm_torino'}) Sampler V2 Bridge
+// Cargo dependencies: wgpu = "24", pollster = "0.4", bytemuck = "1.18", reqwest = "0.12"
+use wgpu::util::DeviceExt;
+
+#[repr(C)]
+#[derive(Copy, Clone, bytemuck::Pod, bytemuck::Zeroable)]
+struct LeapUniforms {
+    eps_q15: i32,          // ${envelope.epsQ15}
+    max_delta_q15: i32,    // ${envelope.maxDeltaQ15}
+    max_resync_ticks: u32, // ${envelope.maxResyncTicks}
+    tile_count: u32,       // ${tileCount}
+}
+
+pub async fn run_ibm_runtime_bridge(api_token: &str, qasm3: &str) {
+    let instance = wgpu::Instance::default();
+    let adapter = instance.request_adapter(&wgpu::RequestAdapterOptions::default()).await.unwrap();
+    let (device, queue) = adapter.request_device(&wgpu::DeviceDescriptor::default(), None).await.unwrap();
+    // 1. Dispatch WGSL_LEAP_GATER on GPU (@workgroup_size(64))
+    // 2. Calibrated IBM target: ${backendId || 'ibm_torino'} (${activeQubitCapacity}Q · T1 ${effectiveT1Us}us · 2Q ${effectiveGateErrPct.toFixed(2)}%)
+    // 3. Submit divergent OpenQASM 3.0 PUBs with resilience_level=${ibmResilienceLevel}, dd=${ibmDynamicalDecoupling}
+    println!("WorkBench wgpu->IBM Runtime ready for ${backendId || 'ibm_torino'} ({} bytes)", qasm3.len());
+    let _ = (device, queue, api_token);
+}`;
+    }
+    if (activeProvider.id === 'rigetti') {
+      return `// WorkBench wgpu-rs -> Rigetti QCS (${backendId || 'ankaa-3'}) Quil 2.0 Bridge
+// Cargo dependencies: wgpu = "24", pollster = "0.4", bytemuck = "1.18", qcs = "0.21"
+use wgpu::util::DeviceExt;
+
+#[repr(C)]
+#[derive(Copy, Clone, bytemuck::Pod, bytemuck::Zeroable)]
+struct LeapUniforms {
+    eps_q15: i32,          // ${envelope.epsQ15}
+    max_delta_q15: i32,    // ${envelope.maxDeltaQ15}
+    max_resync_ticks: u32, // ${envelope.maxResyncTicks}
+    tile_count: u32,       // ${tileCount}
+}
+
+pub async fn run_rigetti_qcs_bridge(qpu_node: &str, quil_program: &str) {
+    let instance = wgpu::Instance::default();
+    let adapter = instance.request_adapter(&wgpu::RequestAdapterOptions::default()).await.unwrap();
+    let (device, queue) = adapter.request_device(&wgpu::DeviceDescriptor::default(), None).await.unwrap();
+    // 1. Dispatch WGSL_LEAP_GATER on GPU (@workgroup_size(64))
+    // 2. Skip QCS reservation calls for silent Q15 tiles
+    // 3. Submit divergent Quil 2.0 anchors to Rigetti QCS node ${backendId || 'ankaa-3'} (${activeQubitCapacity}Q)
+    println!("WorkBench wgpu->QCS bridge ready for {} ({} bytes Quil)", qpu_node, quil_program.len());
+    let _ = (device, queue);
+}`;
+    }
     return `// WorkBench wgpu-rs -> ${activeProvider.name} (${backendId}) Bridge
 // Cargo dependencies: wgpu = "24", pollster = "0.4", bytemuck = "1.18", reqwest = "0.12"
 use wgpu::util::DeviceExt;
@@ -383,9 +680,71 @@ pub async fn run_wgpu_qpu_bridge(endpoint: &str, token: &str) {
     println!("WorkBench wgpu bridge ready for ${backendId} on {}", endpoint);
     let _ = (device, queue, token);
 }`;
-  }, [activeProvider.name, backendId, endpointUrl, envelope, tileCount]);
+  }, [
+    activeProvider.id,
+    activeProvider.name,
+    activeQubitCapacity,
+    backendId,
+    effectiveGateErrPct,
+    effectiveT1Us,
+    endpointUrl,
+    envelope,
+    ibmDynamicalDecoupling,
+    ibmResilienceLevel,
+    tileCount,
+  ]);
 
   const pythonBridgeSnippet = useMemo(() => {
+    if (activeProvider.id === 'ibm') {
+      return `# WorkBench WebGPU Bitmask -> IBM Quantum Runtime (${backendId || 'ibm_torino'}) Sampler V2
+# pip install wgpu-py qiskit qiskit-ibm-runtime
+from qiskit import qasm3
+from qiskit_ibm_runtime import QiskitRuntimeService, SamplerV2
+
+WORKBENCH_IBM_CALIBRATION = {
+    "backend": "${backendId || 'ibm_torino'}",
+    "qubits": ${activeQubitCapacity},
+    "t1_us": ${effectiveT1Us},
+    "two_qubit_err_pct": ${effectiveGateErrPct.toFixed(2)},
+    "resilience_level": ${ibmResilienceLevel},
+    "dynamical_decoupling": ${ibmDynamicalDecoupling ? 'True' : 'False'},
+    "eps_q15": ${envelope.epsQ15},
+}
+
+def dispatch_divergent_anchors(qasm3_source: str, divergent_tile_ids: list[int], shots: int = 1024):
+    if not divergent_tile_ids:
+        return {"dispatched": 0, "qpu_calls_saved": ${tileCount}}
+    service = QiskitRuntimeService(channel="ibm_quantum")
+    backend = service.backend("${backendId || 'ibm_torino'}")
+    sampler = SamplerV2(mode=backend)
+    sampler.options.dynamical_decoupling.enable = ${ibmDynamicalDecoupling ? 'True' : 'False'}
+    circuit = qasm3.loads(qasm3_source)
+    job = sampler.run([circuit], shots=shots)
+    return {"job_id": job.job_id(), "backend": backend.name, "anchors": len(divergent_tile_ids)}`;
+    }
+    if (activeProvider.id === 'rigetti') {
+      return `# WorkBench WebGPU Bitmask -> Rigetti QCS (${backendId || 'ankaa-3'}) Quil 2.0 Relay
+# pip install wgpu-py pyquil
+from pyquil import get_qc, Program
+
+WORKBENCH_QCS_PROFILE = {
+    "provider": "rigetti",
+    "quantum_processor_id": "${backendId || 'ankaa-3'}",
+    "qubits": ${activeQubitCapacity},
+    "eps_q15": ${envelope.epsQ15},
+    "max_delta_q15": ${envelope.maxDeltaQ15},
+    "max_resync_ticks": ${envelope.maxResyncTicks},
+    "batch_window_W": ${envelope.batchWindowTicks},
+}
+
+def dispatch_divergent_anchors(quil_source: str, divergent_tile_ids: list[int], shots: int = 1024):
+    if not divergent_tile_ids:
+        return {"dispatched": 0, "qpu_calls_saved": ${tileCount}}
+    qc = get_qc("${backendId || 'ankaa-3'}")
+    exe = qc.compile(Program(quil_source).wrap_in_numshots_loop(shots))
+    result = qc.run(exe)
+    return {"node": "${backendId || 'ankaa-3'}", "anchors": len(divergent_tile_ids), "ro_shape": result.readout_data["ro"].shape}`;
+    }
     return `# WorkBench WebGPU Bitmask -> ${activeProvider.name} OpenQASM 3.0 Relay
 # pip install wgpu-py httpx
 import httpx
@@ -409,7 +768,19 @@ def dispatch_divergent_anchors(qasm3_source: str, divergent_tile_ids: list[int],
         headers=headers,
         timeout=5.0,
     ).json()`;
-  }, [activeProvider.id, activeProvider.name, backendId, endpointUrl, envelope, tileCount]);
+  }, [
+    activeProvider.id,
+    activeProvider.name,
+    activeQubitCapacity,
+    backendId,
+    effectiveGateErrPct,
+    effectiveT1Us,
+    endpointUrl,
+    envelope,
+    ibmDynamicalDecoupling,
+    ibmResilienceLevel,
+    tileCount,
+  ]);
 
   if (!open) return null;
 
@@ -611,17 +982,36 @@ def dispatch_divergent_anchors(qasm3_source: str, divergent_tile_ids: list[int],
 
           {step === 2 && (
             <div className="space-y-5">
-              <div>
-                <h3 className="font-display text-base font-medium text-white">
-                  Select Quantum Computer Provider &amp; Bridge Mode
-                </h3>
-                <p className="mt-1 text-xs text-[#8E8E98]">
-                  Pick a hardware target to add to your live workspace or sync into an online Multi-QPU Mesh.
-                </p>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="font-display text-base font-medium text-white">
+                    Select Quantum Computer Provider &amp; Bridge Mode
+                  </h3>
+                  <p className="mt-1 text-xs text-[#8E8E98]">
+                    Pick Google Willow, IBM Heron, Rigetti QCS, Quantinuum H2, IonQ, QuEra, or any supported hardware target to link into your mesh.
+                  </p>
+                </div>
               </div>
 
-              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-                {PROVIDER_OPTIONS.map((opt) => {
+              <div className="flex flex-wrap items-center gap-1 rounded-lg bg-white/[0.04] p-1">
+                {PROVIDER_CATEGORIES.map((cat) => (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() => setProviderCategory(cat.id)}
+                    className={`rounded-md px-2.5 py-1.5 text-[11px] font-medium whitespace-nowrap transition-colors ${
+                      providerCategory === cat.id
+                        ? 'bg-[#FF5516] text-white'
+                        : 'text-[#9CA3AF] hover:text-white'
+                    }`}
+                  >
+                    {cat.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="grid max-h-[290px] grid-cols-1 gap-2.5 overflow-y-auto pr-1 sm:grid-cols-2 lg:grid-cols-3">
+                {visibleProviders.map((opt) => {
                   const selected = providerId === opt.id;
                   return (
                     <button
@@ -635,21 +1025,163 @@ def dispatch_divergent_anchors(qasm3_source: str, divergent_tile_ids: list[int],
                       }`}
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-semibold text-white">{opt.name}</span>
-                        <span className="font-mono text-[10.5px] text-[#8E8E98] tabular-nums">
-                          {opt.qubitCapacity}Q
+                        <span className="truncate text-xs font-semibold text-white">{opt.name}</span>
+                        <span className="shrink-0 font-mono text-[10.5px] text-[#8E8E98] tabular-nums">
+                          {selected ? activeQubitCapacity : opt.qubitCapacity}Q
                         </span>
                       </div>
-                      <div className="mt-1 font-mono text-[10.5px] text-[#FF5516]">
-                        {opt.defaultBackendId}
+                      <div className="mt-1 truncate font-mono text-[10.5px] text-[#FF5516]">
+                        {selected && activeNodeProfile ? activeNodeProfile.backendId : opt.defaultBackendId}
                       </div>
                       <div className="mt-1.5 text-[11px] leading-snug text-[#8E8E98]">
                         {opt.hardwareLabel}
+                      </div>
+                      <div className="mt-1.5 font-mono text-[10px] text-[#6B7280] tabular-nums">
+                        {opt.calibrationNote}
                       </div>
                     </button>
                   );
                 })}
               </div>
+
+              {activeProvider.nodeProfiles && activeProvider.nodeProfiles.length > 0 && (
+                <div className="space-y-3 rounded-lg border border-white/[0.08] bg-[#0C0C10] p-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold text-white">
+                      {activeProvider.name} Hardware Node Profile
+                    </span>
+                    <span className="font-mono text-[10.5px] text-[#8E8E98]">
+                      Native ISA: {activeNodeProfile?.nativeGates ?? 'OpenQASM 3.0'}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                    {activeProvider.nodeProfiles.map((node) => {
+                      const isNodeSelected =
+                        (backendId.trim().toLowerCase() || activeProvider.defaultBackendId) ===
+                        node.backendId.toLowerCase();
+                      return (
+                        <button
+                          key={node.backendId}
+                          type="button"
+                          onClick={() => handleSelectNodeProfile(node)}
+                          className={`rounded-md border px-3 py-2.5 text-left transition-colors ${
+                            isNodeSelected
+                              ? 'border-[#FF5516] bg-[#190F0B]'
+                              : 'border-white/[0.08] bg-[#111116] hover:border-white/25'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-1.5">
+                            <span className="truncate text-[11.5px] font-semibold text-white">
+                              {node.label}
+                            </span>
+                            <span className="shrink-0 font-mono text-[10px] text-[#FF5516] tabular-nums">
+                              {node.qubitCapacity}Q
+                            </span>
+                          </div>
+                          <div className="mt-1 truncate text-[10.5px] text-[#9CA3AF]">
+                            {node.architecture}
+                          </div>
+                          <div className="mt-1 truncate font-mono text-[9.5px] text-[#6B7280] tabular-nums">
+                            {node.calibrationNote}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Backend Calibration Controls */}
+                  <div className="border-t border-white/[0.07] pt-3">
+                    <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[11px] font-medium text-[#D4D4DC]">
+                        Backend Calibration Envelope
+                      </span>
+                      {hasCustomCalibration && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCustomT1Us(null);
+                            setCustomGateErrPct(null);
+                          }}
+                          className="font-mono text-[10px] text-[#FF5516] hover:text-[#FF7A45]"
+                        >
+                          Reset to backend defaults
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <div className="rounded-md border border-white/[0.07] bg-[#111116] px-3 py-2">
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span className="text-[#9CA3AF]">Median T1 Coherence</span>
+                          <span className="font-mono font-medium text-white tabular-nums">
+                            {effectiveT1Us} µs
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min={20}
+                          max={400}
+                          step={5}
+                          value={Math.min(400, Math.max(20, effectiveT1Us))}
+                          onChange={(e) => setCustomT1Us(Number(e.target.value))}
+                          className="mt-1.5 w-full accent-[#FF5516]"
+                        />
+                      </div>
+
+                      <div className="rounded-md border border-white/[0.07] bg-[#111116] px-3 py-2">
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span className="text-[#9CA3AF]">2Q Entangling Gate Error</span>
+                          <span className="font-mono font-medium text-white tabular-nums">
+                            {effectiveGateErrPct.toFixed(2)}%
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min={0.1}
+                          max={1.5}
+                          step={0.02}
+                          value={Math.min(1.5, Math.max(0.1, effectiveGateErrPct))}
+                          onChange={(e) => setCustomGateErrPct(Number(e.target.value))}
+                          className="mt-1.5 w-full accent-[#FF5516]"
+                        />
+                      </div>
+                    </div>
+
+                    {activeProvider.id === 'ibm' && (
+                      <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2.5 rounded-md border border-white/[0.07] bg-[#111116] px-3 py-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="mr-1 text-[11px] text-[#9CA3AF]">Qiskit Resilience:</span>
+                          {([0, 1, 2] as const).map((lvl) => (
+                            <button
+                              key={lvl}
+                              type="button"
+                              onClick={() => setIbmResilienceLevel(lvl)}
+                              className={`rounded px-2 py-1 font-mono text-[10.5px] transition-colors ${
+                                ibmResilienceLevel === lvl
+                                  ? 'bg-[#FF5516] text-white'
+                                  : 'border border-white/[0.08] bg-[#0B0B0F] text-[#9CA3AF] hover:text-white'
+                              }`}
+                            >
+                              {lvl === 0 ? 'L0 Raw' : lvl === 1 ? 'L1 TREX' : 'L2 ZNE'}
+                            </button>
+                          ))}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setIbmDynamicalDecoupling((v) => !v)}
+                          className={`rounded border px-2.5 py-1 font-mono text-[10.5px] transition-colors ${
+                            ibmDynamicalDecoupling
+                              ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
+                              : 'border-white/[0.08] bg-[#0B0B0F] text-[#8E8E98] hover:text-white'
+                          }`}
+                        >
+                          Dynamical Decoupling: {ibmDynamicalDecoupling ? 'XY4 ON' : 'OFF'}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
 
               <div className="grid grid-cols-1 gap-4 rounded-lg border border-white/[0.08] bg-[#111116] p-4 sm:grid-cols-2">
                 <div>
@@ -1087,7 +1619,7 @@ def dispatch_divergent_anchors(qasm3_source: str, divergent_tile_ids: list[int],
           <div className="flex items-center gap-2 font-mono text-[11px] text-[#8E8E98]">
             <ShieldCheck className="h-3.5 w-3.5 text-[#FF5516]" />
             <span>
-              {activeProvider.name} · {backendId || activeProvider.defaultBackendId} · {activeProvider.qubitCapacity}Q
+              {activeProvider.name} · {backendId || activeProvider.defaultBackendId} · {activeQubitCapacity}Q
             </span>
           </div>
 

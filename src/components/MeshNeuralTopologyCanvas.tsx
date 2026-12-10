@@ -268,8 +268,6 @@ export const MeshNeuralTopologyCanvas: React.FC<MeshNeuralTopologyCanvasProps> =
     selectRing.visible = false;
     scene.add(selectRing);
 
-    // Cached container rect for zero-reflow pointer raycasting
-    let cachedRect = canvas.getBoundingClientRect();
     let resizeRafId: number | null = null;
     let pendingW = width;
     let pendingH = height;
@@ -285,7 +283,6 @@ export const MeshNeuralTopologyCanvas: React.FC<MeshNeuralTopologyCanvasProps> =
           camera.aspect = pendingW / Math.max(1, pendingH);
           camera.updateProjectionMatrix();
           renderer.setSize(pendingW, pendingH, false);
-          cachedRect = canvas.getBoundingClientRect();
         });
       }
     });
@@ -294,8 +291,9 @@ export const MeshNeuralTopologyCanvas: React.FC<MeshNeuralTopologyCanvasProps> =
     const pickNodeAtEvent = (clientX: number, clientY: number): string | null => {
       const patches = liveRef.current.superState.patches;
       if (patches.length === 0) return null;
-      _pointer.x = ((clientX - cachedRect.left) / Math.max(1, cachedRect.width)) * 2 - 1;
-      _pointer.y = -((clientY - cachedRect.top) / Math.max(1, cachedRect.height)) * 2 + 1;
+      const rect = canvas.getBoundingClientRect();
+      _pointer.x = ((clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
+      _pointer.y = -((clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1;
       _raycaster.setFromCamera(_pointer, camera);
       const hits = _raycaster.intersectObject(qpuMesh, false);
       if (hits.length > 0 && hits[0].instanceId !== undefined) {

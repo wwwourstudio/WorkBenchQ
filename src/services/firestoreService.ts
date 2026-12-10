@@ -21,6 +21,8 @@ import {
   ChatMessageDoc,
   ChatThreadDoc,
   ConnectedQpuNode,
+  ModalityKind,
+  QpuProviderId,
   QuantumMeshDoc,
   QuantumMeshOpDoc,
   QuantumWorkspaceDoc,
@@ -28,6 +30,7 @@ import {
   SavedResearchReport,
   SubscriptionTier,
   UserProfileDoc,
+  VerifiedQuantumRunDoc,
 } from '../types/workbench';
 import { hasActiveMembership, STARTER_TRIAL_DAYS, TIER_DEFINITIONS } from '../config/tiers';
 
@@ -557,6 +560,23 @@ export async function deleteChatThread(uid: string, threadId: string): Promise<v
   }
 }
 
+export async function renameChatThread(threadId: string, title: string): Promise<string> {
+  const cleanTitle = title.trim().slice(0, 160);
+  if (!cleanTitle) {
+    throw new Error('Conversation name cannot be empty.');
+  }
+  const path = `threads/${threadId}`;
+  try {
+    await updateDoc(doc(db, 'threads', threadId), {
+      title: cleanTitle,
+      updatedAt: serverTimestamp(),
+    });
+    return cleanTitle;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
 const DEFAULT_SAVED_WEIGHTS = [16384, 15728, 16384, 8192];
 
 export async function saveQuantumWorkspace(
@@ -649,6 +669,35 @@ export async function loadQuantumWorkspaces(uid: string): Promise<QuantumWorkspa
     return items;
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function renameQuantumWorkspace(
+  workspaceId: string,
+  name: string,
+): Promise<string> {
+  const cleanName = name.trim().slice(0, 120);
+  if (!cleanName) {
+    throw new Error('Workspace name cannot be empty.');
+  }
+  const path = `workspaces/${workspaceId}`;
+  try {
+    await updateDoc(doc(db, 'workspaces', workspaceId), {
+      name: cleanName,
+      updatedAt: serverTimestamp(),
+    });
+    return cleanName;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteQuantumWorkspace(workspaceId: string): Promise<void> {
+  const path = `workspaces/${workspaceId}`;
+  try {
+    await deleteDoc(doc(db, 'workspaces', workspaceId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
 
@@ -1341,5 +1390,190 @@ export async function deleteResearchReport(reportId: string): Promise<void> {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
+
+const VALID_QPU_PROVIDERS = new Set<QpuProviderId>([
+  'google_quantum',
+  'ibm',
+  'quantinuum',
+  'ionq',
+  'quera',
+  'rigetti',
+  'iqm',
+  'pasqal',
+  'xanadu',
+  'dwave',
+  'aws_braket',
+  'local_wgpu',
+]);
+const VALID_MODALITIES = new Set<ModalityKind>([
+  'superconducting_50q',
+  'trapped_ion_32q',
+  'neutral_atom_64q',
+]);
+const VALID_EXEC_MODES = new Set<VerifiedQuantumRunDoc['executionMode']>([
+  'simulated_qir',
+  'dry_run_calibrated',
+  'live_proxy_forwarded',
+]);
+
+export async function recordVerifiedQuantumRun(
+  uid: string,
+  run: Omit<VerifiedQuantumRunDoc, 'ownerId' | 'createdAtMs'>,
+): Promise<VerifiedQuantumRunDoc> {
+  const cleanId = run.id.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128) || `vrun_${Date.now().toString(36)}`;
+  const path = `verifiedRuns/${cleanId}`;
+  const providerId: QpuProviderId = VALID_QPU_PROVIDERS.has(run.providerId) ? run.providerId : 'local_wgpu';
+  const modality: ModalityKind = VALID_MODALITIES.has(run.modality) ? run.modality : 'superconducting_50q';
+  const executionMode: VerifiedQuantumRunDoc['executionMode'] = VALID_EXEC_MODES.has(run.executionMode)
+    ? run.executionMode
+    : 'simulated_qir';
+
+  const cleanLabel = run.label.trim().slice(0, 140) || 'Verified Quantum Run';
+  const cleanSummary = run.summary.trim().slice(0, 480) || 'Compiled & verified in WorkBench.';
+  const cleanQasm = run.qasmSource.trim().slice(0, 8000) || 'OPENQASM 3.0;\nqubit[2] q;\nh q[0];';
+  const cleanBackend = run.backendId.trim().slice(0, 80) || 'wb_wgpu_50q';
+  const numQubits = clampInt(run.numQubits, 1, 64, 4);
+  const gateCount = clampInt(run.gateCount, 0, 5000, 0);
+  const optimizedGateCount = clampInt(run.optimizedGateCount, 0, 5000, 0);
+  const latencyReductionPct = Math.min(100, Math.max(0, Number(Number(run.latencyReductionPct || 0).toFixed(2))));
+  const mitigatedFidelityPct = Math.min(100, Math.max(0, Number(Number(run.mitigatedFidelityPct || 0).toFixed(2))));
+  const expectationZ = Math.min(1, Math.max(-1, Number(Number(run.expectationZ || 0).toFixed(4))));
+  const topBitstring = run.topBitstring.replace(/[^01]/g, '').slice(0, 32) || '0'.repeat(Math.min(8, numQubits));
+  const shots = clampInt(run.shots, 1, 100000, 1024);
+  const guardrailPassed = Boolean(run.guardrailPassed);
+
+  try {
+    await setDoc(doc(db, 'verifiedRuns', cleanId), {
+      id: cleanId,
+      ownerId: uid,
+      label: cleanLabel,
+      summary: cleanSummary,
+      qasmSource: cleanQasm,
+      providerId,
+      backendId: cleanBackend,
+      modality,
+      executionMode,
+      numQubits,
+      gateCount,
+      optimizedGateCount,
+      latencyReductionPct,
+      mitigatedFidelityPct,
+      expectationZ,
+      topBitstring,
+      shots,
+      guardrailPassed,
+      createdAt: serverTimestamp(),
+    });
+    return {
+      id: cleanId,
+      ownerId: uid,
+      label: cleanLabel,
+      summary: cleanSummary,
+      qasmSource: cleanQasm,
+      providerId,
+      backendId: cleanBackend,
+      modality,
+      executionMode,
+      numQubits,
+      gateCount,
+      optimizedGateCount,
+      latencyReductionPct,
+      mitigatedFidelityPct,
+      expectationZ,
+      topBitstring,
+      shots,
+      guardrailPassed,
+      createdAtMs: Date.now(),
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function loadVerifiedQuantumRuns(uid: string): Promise<VerifiedQuantumRunDoc[]> {
+  const path = 'verifiedRuns';
+  try {
+    const q = query(collection(db, path), where('ownerId', '==', uid), limit(30));
+    const snap = await getDocs(q);
+    const list: VerifiedQuantumRunDoc[] = snap.docs.map((d) => {
+      const data = d.data();
+      return {
+        id: d.id,
+        ownerId: String(data.ownerId ?? uid),
+        label: String(data.label ?? 'Verified Quantum Run'),
+        summary: String(data.summary ?? ''),
+        qasmSource: String(data.qasmSource ?? ''),
+        providerId: VALID_QPU_PROVIDERS.has(data.providerId as QpuProviderId)
+          ? (data.providerId as QpuProviderId)
+          : 'local_wgpu',
+        backendId: String(data.backendId ?? 'wb_wgpu_50q'),
+        modality: VALID_MODALITIES.has(data.modality as ModalityKind)
+          ? (data.modality as ModalityKind)
+          : 'superconducting_50q',
+        executionMode: VALID_EXEC_MODES.has(data.executionMode as VerifiedQuantumRunDoc['executionMode'])
+          ? (data.executionMode as VerifiedQuantumRunDoc['executionMode'])
+          : 'simulated_qir',
+        numQubits: Number(data.numQubits ?? 4),
+        gateCount: Number(data.gateCount ?? 0),
+        optimizedGateCount: Number(data.optimizedGateCount ?? 0),
+        latencyReductionPct: Number(data.latencyReductionPct ?? 0),
+        mitigatedFidelityPct: Number(data.mitigatedFidelityPct ?? 0),
+        expectationZ: Number(data.expectationZ ?? 0),
+        topBitstring: String(data.topBitstring ?? '0000'),
+        shots: Number(data.shots ?? 1024),
+        guardrailPassed: Boolean(data.guardrailPassed),
+        createdAtMs: toMillis(data.createdAt),
+      };
+    });
+    list.sort((a, b) => b.createdAtMs - a.createdAtMs);
+    return list;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function deleteVerifiedQuantumRun(runId: string): Promise<void> {
+  const path = `verifiedRuns/${runId}`;
+  try {
+    await deleteDoc(doc(db, 'verifiedRuns', runId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+/**
+ * Hardware-aware relevance ranker selecting the strongest verified prior runs
+ * to inject as learning context into WorkBench Chat.
+ */
+export function rankRelevantVerifiedRuns(
+  runs: VerifiedQuantumRunDoc[],
+  promptText: string,
+  activeModality: ModalityKind,
+  maxItems = 6,
+): VerifiedQuantumRunDoc[] {
+  if (runs.length === 0) return [];
+  const tokens = promptText
+    .toLowerCase()
+    .split(/[^a-z0-9_]+/)
+    .filter((t) => t.length >= 3);
+
+  const scored = runs.map((r) => {
+    let score = 0;
+    const hay = `${r.label} ${r.summary} ${r.backendId} ${r.providerId} ${r.modality}`.toLowerCase();
+    for (const tok of tokens) {
+      if (hay.includes(tok)) score += 3;
+    }
+    if (r.modality === activeModality) score += 2;
+    if (r.guardrailPassed) score += 1.5;
+    score += Math.min(2, r.mitigatedFidelityPct / 50);
+    score += Math.min(1.5, r.latencyReductionPct / 40);
+    if (r.executionMode === 'live_proxy_forwarded') score += 2;
+    return { run: r, score };
+  });
+
+  scored.sort((a, b) => b.score - a.score || b.run.createdAtMs - a.run.createdAtMs);
+  return scored.slice(0, maxItems).map((s) => s.run);
+}
+
 
 

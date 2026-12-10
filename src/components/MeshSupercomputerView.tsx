@@ -1,11 +1,10 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   Check,
   Code2,
   Copy,
   Flame,
-  Globe,
   Layers,
   Network,
   Plus,
@@ -48,7 +47,10 @@ interface MeshSupercomputerViewProps {
   onStepDecodeNow: (nodeId: string) => void;
   onSelectNode: (nodeId: string) => void;
   onSyncAllOnline: () => Promise<void>;
-  onTriggerBitFlip: (nodeId: string, opts?: { qubitIndex?: number; burstCount?: number }) => Promise<void>;
+  onTriggerBitFlip: (
+    nodeId: string,
+    opts?: { qubitIndex?: number; burstCount?: number; modeOverride?: MeshBitFlipMode },
+  ) => Promise<void>;
   onFlipAllLogicalX: () => Promise<void>;
   onOpenQpuWizard: () => void;
   onOpenMeshSync: () => void;
@@ -118,13 +120,28 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
     }
   };
 
+  const copyTimerRef = useRef<number | null>(null);
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
+
   const handleCopyJoin = () => {
-    if (!activeMesh) return;
+    if (!activeMesh || !navigator.clipboard?.writeText) return;
     const text = `Mesh ID: ${activeMesh.id} | Join Code: ${activeMesh.joinCode}`;
-    void navigator.clipboard?.writeText(text).then(() => {
-      setCopiedCode(true);
-      window.setTimeout(() => setCopiedCode(false), 1600);
-    });
+    void navigator.clipboard
+      .writeText(text)
+      .then(() => {
+        setCopiedCode(true);
+        if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = window.setTimeout(() => setCopiedCode(false), 1600);
+      })
+      .catch(() => {
+        setCopiedCode(false);
+      });
   };
 
   const chartPaths = useMemo(() => {
@@ -218,7 +235,7 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
               onClick={onOpenMeshSync}
               className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-[#16181F] px-3 py-1.5 text-xs font-medium text-white hover:bg-white/[0.08] whitespace-nowrap"
             >
-              <Globe className="h-3.5 w-3.5 text-[#FF5516]" />
+              <Network className="h-3.5 w-3.5 text-[#FF5516]" />
               {activeMesh ? 'Mesh Room' : 'Cloud Mesh'}
             </button>
             <button
@@ -505,7 +522,9 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
                               </button>
                             ))}
                           </div>
-                          {selectedPatch.violatedCount > 0 && (
+                          {(selectedPatch.violatedCount > 0 ||
+                            selectedPatch.dataErrorsX.some((v) => v === 1) ||
+                            selectedPatch.dataErrorsZ.some((v) => v === 1)) && (
                             <button
                               type="button"
                               onClick={() => onStepDecodeNow(selectedPatch.nodeId)}
@@ -719,13 +738,27 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
                                 return (
                                   <g
                                     key={qIdx}
+                                    role="button"
+                                    tabIndex={0}
+                                    aria-label={`Inject Pauli-${superState.pauliBasis} fault on data qubit ${qIdx}`}
                                     onClick={() =>
                                       void onTriggerBitFlip(selectedPatch.nodeId, {
                                         qubitIndex: qIdx,
                                         burstCount: 1,
+                                        modeOverride: 'fault_injection',
                                       })
                                     }
-                                    className="cursor-pointer"
+                                    onKeyDown={(e) => {
+                                      if (e.key === 'Enter' || e.key === ' ') {
+                                        e.preventDefault();
+                                        void onTriggerBitFlip(selectedPatch.nodeId, {
+                                          qubitIndex: qIdx,
+                                          burstCount: 1,
+                                          modeOverride: 'fault_injection',
+                                        });
+                                      }
+                                    }}
+                                    className="cursor-pointer outline-none focus-visible:opacity-90"
                                   >
                                     {ringColor && (
                                       <circle
@@ -911,7 +944,7 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
                       </div>
                     </div>
                     <div className="bg-[#101217] p-2.5">
-                      <div className="text-[10px] text-[#8C919F]">Gain</div>
+                      <div className="text-[10px] text-[#8C919F]">Suppression</div>
                       <div className="font-semibold text-cyan-300">
                         {superState.jepaSpeedupFactor}×
                       </div>
@@ -980,7 +1013,7 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
                   )}
 
                   <div className="grid grid-cols-4 gap-1.5 font-mono text-[9.5px]">
-                    {JEPA_AXIS_LABELS.slice(0, 4).map((lbl, idx) => (
+                    {JEPA_AXIS_LABELS.map((lbl, idx) => (
                       <div key={lbl} className="rounded bg-[#101217] px-1.5 py-1 text-center">
                         <div className="truncate text-[#8C919F]">{lbl}</div>
                         <div className="text-cyan-300">
@@ -1351,10 +1384,14 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
                   <div className="bg-[#101217] p-3">
                     <div className="text-[10px] uppercase text-[#8C919F]">Error Suppression</div>
                     <div className="mt-0.5 text-base font-semibold text-cyan-300">
-                      {stressResult.suppressionRatio}×
+                      {stressResult.mwpmFailCount === 0 && stressResult.jepaFailCount === 0
+                        ? 'Parity'
+                        : `${stressResult.suppressionRatio}×`}
                     </div>
                     <div className="text-[10px] text-[#8C919F]">
-                      {stressResult.mwpmOnlyFailures} MWPM-only fails
+                      {stressResult.mwpmFailCount === 0 && stressResult.jepaFailCount === 0
+                        ? '0 fails on both'
+                        : `${stressResult.mwpmOnlyFailures} MWPM-only fails`}
                     </div>
                   </div>
                   <div className="bg-[#101217] p-3">
@@ -1442,7 +1479,7 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
                       )}
                     </div>
                     {stressResult.sampleDisagreement ? (
-                      <div className="mt-2.5 flex items-center gap-4">
+                      <div className="mt-2.5 flex flex-wrap items-center gap-4 sm:flex-nowrap">
                         <div
                           className="grid gap-1 shrink-0"
                           style={{

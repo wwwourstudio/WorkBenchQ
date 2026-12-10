@@ -283,6 +283,17 @@ export function transpileCircuitDialect(
         twoQCount += 3;
         nativeGates += 9;
         outLines.push(`ecr q[${op.qubit}], q[${op.targetQubit}]; ecr q[${op.targetQubit}], q[${op.qubit}]; ecr q[${op.qubit}], q[${op.targetQubit}];`);
+      } else if (op.gate === 'CZ' && op.targetQubit !== undefined) {
+        twoQCount += 1;
+        nativeGates += modality === 'neutral_atom_64q' ? 1 : 3;
+        if (modality === 'neutral_atom_64q') {
+          outLines.push(`cz q[${op.qubit}], q[${op.targetQubit}];`);
+        } else {
+          outLines.push(`sx q[${op.targetQubit}]; ecr q[${op.qubit}], q[${op.targetQubit}]; rz(1.5708) q[${op.targetQubit}];`);
+        }
+      } else if (ROT_GATES.has(op.gate)) {
+        nativeGates += 1;
+        outLines.push(`${op.gate.toLowerCase()}(${(op.angleRad ?? Math.PI / 2).toFixed(4)}) q[${op.qubit}];`);
       } else {
         nativeGates += 1;
         outLines.push(`${op.gate.toLowerCase()} q[${op.qubit}];`);
@@ -393,6 +404,22 @@ export function computeTwoQubitDensitySummary(qasmSource: string): DensityMatrix
         if ((i & cBit) !== 0 && (i & tBit) !== 0) {
           re[i] = -re[i];
           im[i] = -im[i];
+        }
+      }
+    } else if (op.gate === 'SWAP' && q1 !== undefined && q1 !== q0) {
+      const bitA = 1 << (numQubits - 1 - q0);
+      const bitB = 1 << (numQubits - 1 - q1);
+      for (let i = 0; i < dim; i++) {
+        const aOn = (i & bitA) !== 0;
+        const bOn = (i & bitB) !== 0;
+        if (aOn && !bOn) {
+          const j = (i & ~bitA) | bitB;
+          const tr = re[i];
+          const ti = im[i];
+          re[i] = re[j];
+          im[i] = im[j];
+          re[j] = tr;
+          im[j] = ti;
         }
       }
     }

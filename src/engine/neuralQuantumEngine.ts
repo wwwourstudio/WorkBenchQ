@@ -693,7 +693,8 @@ export function runFullNeuroQuantumAnalysis(params: {
   const mpsBytes = nQ * chi * chi * 16;
   const wgslQ15Bytes = Math.max(128, params.tiles.length) * 16 + nQ * 256;
   const maxStorageBindingBytes = params.wgpuDiagnostics?.maxStorageBufferBindingSize || 134217728; // 128 MB default WebGPU floor
-  const fitsStatevectorVram = nQ <= 26 && statevectorBytes <= maxStorageBindingBytes;
+  const vramMaxQubits = Math.max(16, Math.min(30, Math.floor(Math.log2(Math.max(16, maxStorageBindingBytes / 16)))));
+  const fitsStatevectorVram = nQ <= vramMaxQubits && statevectorBytes <= maxStorageBindingBytes;
   const fitsWgslWorkgroup = wgslQ15Bytes <= 65536;
 
   const quantumMemory: QuantumMemoryReport = {
@@ -724,7 +725,7 @@ export function runFullNeuroQuantumAnalysis(params: {
     recommendedMethod = 'mps_tensor';
   }
 
-  const infeasibleExact = nQ >= 29 || !fitsStatevectorVram;
+  const infeasibleExact = !fitsStatevectorVram;
   const infeasibilityReason = infeasibleExact
     ? `${nQ}Q exact dense statevector requires ${quantumMemory.statevectorHuman}, exceeding GPU storage buffer (${formatByteSize(maxStorageBindingBytes)}). Switching to sparse/tensor approximation.`
     : `${nQ}Q circuit fits inside local WebGPU statevector storage (${quantumMemory.statevectorHuman}).`;
@@ -804,7 +805,7 @@ export function runFullNeuroQuantumAnalysis(params: {
     symmetryScorePct: Math.max(54, Math.min(98, 92 - twoQubitCount * 2 + (cliffordRatioPct > 70 ? 8 : 0))),
     approxSpeedupX: Number((12.4 + (q15GatedSkipPct / 100) * 38.0).toFixed(1)),
     q15GatedSkipPct,
-    infeasibilityBoundaryQubits: 28,
+    infeasibilityBoundaryQubits: vramMaxQubits + 1,
     certifiedDeltaQ15: Math.round(params.envelope.epsQ15 * 0.62),
     activeStrategy:
       recommendedMethod === 'clifford_stabilizer'
@@ -818,14 +819,15 @@ export function runFullNeuroQuantumAnalysis(params: {
 
   // TensorMind
   const treewidthEstimate = Math.max(2, Math.min(nQ, Math.round(2 + twoQubitCount * 0.65 + (params.crosstalkActive ? 3 : 0))));
-  const naiveFlops = Math.pow(2, Math.min(34, nQ)) * totalOps * 4;
+  const naiveFlops = Math.pow(2, Math.min(34, nQ)) * Math.max(1, totalOps) * 4;
   const neuralFlops = nQ * Math.pow(chi, 2.2) * Math.max(1, totalOps * 0.45);
+  const rawContractionRatio = naiveFlops / Math.max(1, neuralFlops);
   const tensorMind: TensorMindReport = {
     treewidthEstimate,
     peakBondDim: chi,
     naiveFlopsLabel: nQ > 34 ? '> 10^14 FLOPs' : formatFlops(naiveFlops),
     neuralFlopsLabel: formatFlops(neuralFlops),
-    contractionSpeedupX: Number(Math.max(1.8, Math.min(480, naiveFlops / Math.max(1, neuralFlops))).toFixed(1)),
+    contractionSpeedupX: Number(Math.max(0.1, Math.min(480, rawContractionRatio)).toFixed(1)),
     contractionOrderPreview: Array.from({ length: Math.min(6, nQ) }, (_, i) => `q[${i}]⊗e${i}`),
     withinSharedMemBudget: fitsWgslWorkgroup,
   };
@@ -885,7 +887,7 @@ export function runFullNeuroQuantumAnalysis(params: {
   );
 
   const zkReceipt: ZkGatingReceipt = {
-    receiptId: `zk_q15_${activeTick}_${skippedCalls}_${weightsDigestHex.slice(0, 6)}`,
+    receiptId: `zk_q15_${activeTick}_${skippedCalls}_${params.envelope.envelopeHash.slice(0, 6)}_${weightsDigestHex.slice(0, 6)}_${torchLean.soundnessCertified ? 'ok' : 'fail'}`,
     tick: activeTick,
     skippedCalls,
     proofBytes: 1840,

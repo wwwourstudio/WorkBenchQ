@@ -36,7 +36,7 @@ fn super_qpu_jepa_fuse(@builtin(global_invocation_id) gid: vec3<u32>) {
   let syn = syndrome_bitmap[idx];
   let syn_weight = i32(countOneBits(syn)) * 640;
 
-  let coupled = clamp(((feat * w) >> 15) + vec4<i32>(syn_weight, -syn_weight >> 1, 0, 0), vec4<i32>(-32767), vec4<i32>(32767));
+  let coupled = clamp(((feat * w) >> vec4<u32>(15u)) + vec4<i32>(syn_weight, -(syn_weight >> 1u), 0, 0), vec4<i32>(-32767), vec4<i32>(32767));
   latent_out_q15[idx] = coupled;
 
   let residual = abs(coupled.x - coupled.y) + syn_weight;
@@ -1432,7 +1432,7 @@ function recomputeAggregateMetrics(
   const jepaLogicalErrPct = Number(jepaSuppressed.toFixed(4));
   const mwpmLogicalErrPct = Number(mwpmSuppressed.toFixed(4));
   const jepaSpeedupFactor = Number(
-    Math.max(1.1, Math.min(18.0, mwpmLogicalErrPct / Math.max(0.0003, jepaLogicalErrPct))).toFixed(2),
+    Math.max(0.1, Math.min(18.0, mwpmLogicalErrPct / Math.max(0.0003, jepaLogicalErrPct))).toFixed(2),
   );
 
   const hubVec = new Array<number>(JEPA_LATENT_DIM).fill(0);
@@ -2376,7 +2376,8 @@ class PersistentSuperQpuWebGpuRuntime {
           featArr[i * 4 + 1] = p?.latentVectorQ15[1] ?? 0;
           featArr[i * 4 + 2] = p?.latentVectorQ15[2] ?? 0;
           featArr[i * 4 + 3] = p?.latentVectorQ15[3] ?? 0;
-          synArr[i] = p ? ((1 << Math.min(15, p.violatedCount)) - 1) >>> 0 : 0;
+          const bits = p ? Math.min(31, p.violatedCount) : 0;
+          synArr[i] = bits >= 31 ? 0x7fffffff : ((1 << bits) - 1) >>> 0;
         }
         const wArr = bufs.weightsStaging;
         for (let a = 0; a < 8; a++) wArr[a] = weightsQ15[a] ?? 16384;
@@ -2482,7 +2483,7 @@ export async function dispatchSuperQpuWebGpuKernel(
     const p = state.patches[i];
     const axis = i & 7;
     const w = weightsQ15[axis] ?? 16384;
-    const synBits = p ? p.violatedCount : 0;
+    const synBits = p ? Math.min(31, p.violatedCount) : 0;
     const synW = synBits * 640;
     const f0 = p?.latentVectorQ15[0] ?? 0;
     const f1 = p?.latentVectorQ15[1] ?? 0;
@@ -2714,9 +2715,10 @@ export async function runMwpmVsJepaStressDiagnosticAsync(
   const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
   const mwpmLogicalErrorPct = Number(((mwpmFailCount / trials) * 100).toFixed(2));
   const jepaLogicalErrorPct = Number(((jepaFailCount / trials) * 100).toFixed(2));
-  const suppressionRatio = Number(
-    (mwpmFailCount / Math.max(1, jepaFailCount)).toFixed(2),
-  );
+  const suppressionRatio =
+    mwpmFailCount === 0 && jepaFailCount === 0
+      ? 1
+      : Number((mwpmFailCount / Math.max(1, jepaFailCount)).toFixed(2));
 
   return {
     distance: d,

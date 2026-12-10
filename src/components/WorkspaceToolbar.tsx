@@ -75,7 +75,7 @@ export const WorkspaceToolbar: React.FC<WorkspaceToolbarProps> = ({
   const totalQubits = syncedNodes.reduce((acc, n) => acc + n.qubitCapacity, 0);
 
   return (
-    <div className="border-b border-white/[0.08] bg-[#15171D]/88 backdrop-blur-sm">
+    <div className="border-b border-white/[0.08] bg-[#15171D]">
       <div className="mx-auto flex h-11 max-w-[1440px] flex-nowrap items-center justify-between gap-3 overflow-x-auto px-5 text-xs">
         {/* Left: Playback, Compute Backend, Mesh */}
         <div className="flex shrink-0 items-center gap-2">

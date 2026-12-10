@@ -1,4 +1,5 @@
 import { QubitBlochState, QuantumCircuitPreset, QuantumSolverResult } from '../types/workbench';
+import { preprocessOpenQasmControlFlow } from './qirCompiler';
 
 export const QUANTUM_CIRCUIT_PRESETS: QuantumCircuitPreset[] = [
   {
@@ -195,7 +196,11 @@ export function runQuantumCircuitSolver(
   shots: number,
   totalTiles: number,
 ): QuantumSolverResult {
-  const { numQubits, ops, warnings } = parseQasm(qasmSource);
+  const expandedSource =
+    /\b(for|gate)\b/.test(qasmSource)
+      ? preprocessOpenQasmControlFlow(qasmSource).expandedQasm
+      : qasmSource;
+  const { numQubits, ops, warnings } = parseQasm(expandedSource);
   const dim = 1 << numQubits;
   const re = new Float64Array(dim);
   const im = new Float64Array(dim);

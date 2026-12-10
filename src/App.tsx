@@ -13,6 +13,7 @@ import {
 import {
   BillingCycle,
   ChatThreadDoc,
+  ChatToolTraceItem,
   ConnectedQpuNode,
   ModalityKind,
   NavTab,
@@ -27,6 +28,7 @@ import {
   TokenActionKey,
   UserProfileDoc,
   UserWorkspacePrefs,
+  VerifiedQuantumRunDoc,
   WgpuTransportMode,
 } from './types/workbench';
 import { auth, googleProvider } from './lib/firebase';
@@ -37,7 +39,9 @@ import {
   createChatThread,
   createQuantumMesh,
   deleteChatThread,
+  deleteQuantumWorkspace,
   deleteResearchReport,
+  deleteVerifiedQuantumRun,
   ensureUserProfile,
   getTodayUtcDate,
   joinQuantumMesh,
@@ -45,8 +49,13 @@ import {
   loadQuantumWorkspaces,
   loadResearchReports,
   loadThreadMessages,
+  loadVerifiedQuantumRuns,
   purchasePaygTokenPack,
+  rankRelevantVerifiedRuns,
+  recordVerifiedQuantumRun,
   removeMeshQpuNode,
+  renameChatThread,
+  renameQuantumWorkspace,
   saveQuantumWorkspace,
   saveResearchReport,
   subscribeMeshOperations,
@@ -71,7 +80,6 @@ import {
 import { AppSidebar } from './components/AppSidebar';
 import { ChatFirstView, LocalChatMessage, ParsedWorkBenchAction } from './components/ChatFirstView';
 import type { CommandPaletteAction } from './components/CommandPalette';
-import { WorkBenchWordmark } from './components/WorkBenchLogo';
 import {
   ConnectedAccountTab,
   ConnectedAuditTab,
@@ -205,13 +213,17 @@ export default function App() {
   const [guestTokensUsed, setGuestTokensUsed] = useState(0);
   const [savedWorkspaces, setSavedWorkspaces] = useState<QuantumWorkspaceDoc[]>([]);
   const [savedReports, setSavedReports] = useState<SavedResearchReport[]>([]);
+  const [verifiedRuns, setVerifiedRuns] = useState<VerifiedQuantumRunDoc[]>([]);
+  const verifiedRunsRef = useRef<VerifiedQuantumRunDoc[]>(verifiedRuns);
+  verifiedRunsRef.current = verifiedRuns;
   const chatAbortRef = useRef<AbortController | null>(null);
   const loadedCollectionsRef = useRef<{
     uid: string | null;
     workspaces: boolean;
     reports: boolean;
     meshes: boolean;
-  }>({ uid: null, workspaces: false, reports: false, meshes: false });
+    verifiedRuns: boolean;
+  }>({ uid: null, workspaces: false, reports: false, meshes: false, verifiedRuns: false });
 
   // QPU Modals & Online Multi-QPU Mesh state
   const [qpuWizardOpen, setQpuWizardOpen] = useState(false);
@@ -250,11 +262,18 @@ export default function App() {
       setAuthReady(true);
       setSyncErrorMsg(null);
       if (!user) {
-        loadedCollectionsRef.current = { uid: null, workspaces: false, reports: false, meshes: false };
+        loadedCollectionsRef.current = {
+          uid: null,
+          workspaces: false,
+          reports: false,
+          meshes: false,
+          verifiedRuns: false,
+        };
         setUserProfile(null);
         setThreads([]);
         setSavedWorkspaces([]);
         setSavedReports([]);
+        setVerifiedRuns([]);
         setOwnedMeshes([]);
         setActiveMesh(null);
         setMeshNodes([]);
@@ -263,7 +282,13 @@ export default function App() {
       }
 
       if (loadedCollectionsRef.current.uid !== user.uid) {
-        loadedCollectionsRef.current = { uid: user.uid, workspaces: false, reports: false, meshes: false };
+        loadedCollectionsRef.current = {
+          uid: user.uid,
+          workspaces: false,
+          reports: false,
+          meshes: false,
+          verifiedRuns: false,
+        };
       }
 
       if (!user.emailVerified) {
@@ -289,7 +314,13 @@ export default function App() {
     const uid = firebaseUser.uid;
     const flags = loadedCollectionsRef.current;
     if (flags.uid !== uid) {
-      loadedCollectionsRef.current = { uid, workspaces: false, reports: false, meshes: false };
+      loadedCollectionsRef.current = {
+        uid,
+        workspaces: false,
+        reports: false,
+        meshes: false,
+        verifiedRuns: false,
+      };
     }
 
     if ((activeTab === 'chat' || activeTab === 'account') && !loadedCollectionsRef.current.workspaces) {
@@ -299,6 +330,15 @@ export default function App() {
         .catch(() => {
           loadedCollectionsRef.current.workspaces = false;
           setSyncErrorMsg('Failed to load saved workspaces from Firestore.');
+        });
+    }
+
+    if ((activeTab === 'chat' || activeTab === 'compiler') && !loadedCollectionsRef.current.verifiedRuns) {
+      loadedCollectionsRef.current.verifiedRuns = true;
+      void loadVerifiedQuantumRuns(uid)
+        .then((runs) => setVerifiedRuns(runs))
+        .catch(() => {
+          loadedCollectionsRef.current.verifiedRuns = false;
         });
     }
 
@@ -762,6 +802,65 @@ export default function App() {
     [activeThreadId, firebaseUser, showToast],
   );
 
+  const handleRenameThread = useCallback(
+    async (threadId: string, newTitle: string) => {
+      if (!firebaseUser) return;
+      const clean = newTitle.trim().slice(0, 160);
+      if (!clean) return;
+      const existing = threads.find((t) => t.id === threadId);
+      if (existing && existing.title === clean) return;
+      try {
+        const savedTitle = await renameChatThread(threadId, clean);
+        setThreads((prev) =>
+          prev.map((t) =>
+            t.id === threadId ? { ...t, title: savedTitle, updatedAtMs: Date.now() } : t,
+          ),
+        );
+        showToast(`Renamed conversation to "${savedTitle}"`);
+      } catch {
+        showToast('Unable to rename conversation.');
+      }
+    },
+    [firebaseUser, threads, showToast],
+  );
+
+  const handleRenameWorkspace = useCallback(
+    async (workspaceId: string, newName: string) => {
+      if (!firebaseUser) return;
+      const clean = newName.trim().slice(0, 120);
+      if (!clean) return;
+      const existing = savedWorkspaces.find((w) => w.id === workspaceId);
+      if (existing && existing.name === clean) return;
+      try {
+        const savedName = await renameQuantumWorkspace(workspaceId, clean);
+        setSavedWorkspaces((prev) =>
+          prev.map((w) =>
+            w.id === workspaceId ? { ...w, name: savedName, updatedAtMs: Date.now() } : w,
+          ),
+        );
+        showToast(`Renamed workspace to "${savedName}"`);
+      } catch {
+        showToast('Unable to rename workspace.');
+      }
+    },
+    [firebaseUser, savedWorkspaces, showToast],
+  );
+
+  const handleDeleteWorkspace = useCallback(
+    async (workspaceId: string) => {
+      if (!firebaseUser) return;
+      const target = savedWorkspaces.find((w) => w.id === workspaceId);
+      try {
+        await deleteQuantumWorkspace(workspaceId);
+        setSavedWorkspaces((prev) => prev.filter((w) => w.id !== workspaceId));
+        showToast(target ? `Deleted workspace "${target.name}"` : 'Deleted saved workspace');
+      } catch {
+        showToast('Unable to delete workspace.');
+      }
+    },
+    [firebaseUser, savedWorkspaces, showToast],
+  );
+
   const applyChatAction = useCallback(
     (action: ParsedWorkBenchAction) => {
       if (action.type === 'set_envelope') {
@@ -795,6 +894,8 @@ export default function App() {
       endpointUrl: string;
       hasToken: boolean;
       qubitCapacity: number;
+      t1Us?: number;
+      gateErr2Q?: number;
     }): Promise<QpuConnectionProfile> => {
       return simulationStore.completeQpuHandshake(next, {
         uid: firebaseUser?.uid,
@@ -967,6 +1068,22 @@ export default function App() {
     [showToast],
   );
 
+  const handleDeleteVerifiedRun = useCallback(
+    async (runId: string) => {
+      setVerifiedRuns((prev) => prev.filter((r) => r.id !== runId));
+      if (firebaseUser && firebaseUser.emailVerified) {
+        try {
+          await deleteVerifiedQuantumRun(runId);
+        } catch {
+          showToast('Removed locally; Firestore memory deletion failed.');
+          return;
+        }
+      }
+      showToast('Removed run from Verified Experience Memory');
+    },
+    [firebaseUser, showToast],
+  );
+
   const handleSendChatMessage = useCallback(
     async (
       text: string,
@@ -1022,7 +1139,25 @@ export default function App() {
       const telemetryContext = includeTelemetry
         ? simulationStore.buildTelemetryContext(userProfile, currentFleet)
         : undefined;
+      const rankedMemory = rankRelevantVerifiedRuns(
+        verifiedRunsRef.current,
+        text,
+        simulationStore.getState().modality,
+        8,
+      );
+      const linkedQpusPayload = currentFleet.slice(0, 12).map((n) => ({
+        providerId: n.providerId,
+        providerName: n.providerName,
+        backendId: n.backendId,
+        modality: n.modality,
+        qubitCapacity: n.qubitCapacity,
+        status: n.status,
+        t1Us: n.t1Us,
+        gateErr2Q: n.gateErr2Q,
+      }));
       let accumulated = '';
+      let turnToolTraces: ChatToolTraceItem[] = [];
+      let turnVerifiedRuns: VerifiedQuantumRunDoc[] = [];
 
       try {
         const response = await fetch('/api/chat', {
@@ -1033,6 +1168,8 @@ export default function App() {
             messages: [...baseMessages, userMsg].map((m) => ({ role: m.role, content: m.content })),
             telemetryContext,
             thinkingMode: tierMode,
+            verifiedRuns: rankedMemory,
+            linkedQpus: linkedQpusPayload,
           }),
         });
 
@@ -1061,13 +1198,53 @@ export default function App() {
             const dataStr = line.slice(5).trim();
             if (dataStr === '[DONE]') continue;
 
-            let parsed: { text?: string; error?: string };
+            let parsed: {
+              text?: string;
+              error?: string;
+              toolEvent?: ChatToolTraceItem;
+              verifiedRun?: Omit<VerifiedQuantumRunDoc, 'ownerId' | 'createdAtMs'>;
+            };
             try {
-              parsed = JSON.parse(dataStr) as { text?: string; error?: string };
+              parsed = JSON.parse(dataStr) as typeof parsed;
             } catch {
               continue;
             }
             if (parsed.error) throw new Error(parsed.error);
+            if (parsed.toolEvent) {
+              const ev = parsed.toolEvent;
+              const existsIdx = turnToolTraces.findIndex((t) => t.id === ev.id);
+              turnToolTraces =
+                existsIdx >= 0
+                  ? turnToolTraces.map((t, idx) => (idx === existsIdx ? ev : t))
+                  : [...turnToolTraces, ev];
+              setChatMessages((prev) =>
+                prev.map((m) =>
+                  m.id === assistantMsgId ? { ...m, toolTraces: turnToolTraces } : m,
+                ),
+              );
+            }
+            if (parsed.verifiedRun) {
+              const localRun: VerifiedQuantumRunDoc = {
+                ...parsed.verifiedRun,
+                ownerId: firebaseUser?.uid ?? 'local_session',
+                createdAtMs: Date.now(),
+              };
+              turnVerifiedRuns = [
+                ...turnVerifiedRuns.filter((r) => r.id !== localRun.id),
+                localRun,
+              ];
+              setVerifiedRuns((prev) =>
+                [localRun, ...prev.filter((r) => r.id !== localRun.id)].slice(0, 30),
+              );
+              setChatMessages((prev) =>
+                prev.map((m) =>
+                  m.id === assistantMsgId ? { ...m, verifiedRuns: turnVerifiedRuns } : m,
+                ),
+              );
+              if (firebaseUser && firebaseUser.emailVerified) {
+                void recordVerifiedQuantumRun(firebaseUser.uid, parsed.verifiedRun).catch(() => {});
+              }
+            }
             if (parsed.text) {
               accumulated += parsed.text;
               setChatMessages((prev) =>
@@ -1188,7 +1365,11 @@ export default function App() {
   const isSignedIn = Boolean(userProfile || firebaseUser);
 
   return (
-    <div className="min-h-screen flex flex-col bg-transparent text-[#F4F5F7]">
+    <div
+      className={`${
+        activeTab === 'chat' ? 'h-dvh overflow-hidden' : 'min-h-screen'
+      } flex flex-col bg-transparent text-[#F4F5F7]`}
+    >
       <ConnectedTopBar
         onSelectTab={handleSelectTab}
         activeMesh={activeMesh}
@@ -1231,7 +1412,7 @@ export default function App() {
         </div>
       )}
 
-      <div className="flex flex-1 min-w-0">
+      <div className={`flex flex-1 min-w-0 ${activeTab === 'chat' ? 'min-h-0' : ''}`}>
         <AppSidebar
           activeTab={activeTab}
           onSelectTab={handleSelectTab}
@@ -1244,7 +1425,11 @@ export default function App() {
           }}
         />
 
-        <div className="flex-1 min-w-0 flex flex-col overflow-x-hidden">
+        <div
+          className={`flex-1 min-w-0 flex flex-col overflow-x-hidden ${
+            activeTab === 'chat' ? 'min-h-0' : ''
+          }`}
+        >
           {activeTab !== 'chat' &&
             activeTab !== 'research' &&
             activeTab !== 'account' &&
@@ -1263,7 +1448,7 @@ export default function App() {
 
           <main
             className={`flex-1 min-w-0 ${
-              activeTab === 'chat' ? 'pb-0' : 'pb-14 md:pb-0'
+              activeTab === 'chat' ? 'flex min-h-0 flex-col pb-[53px] md:pb-0' : 'pb-14 md:pb-0'
             }`}
           >
             {activeTab === 'chat' && (
@@ -1281,6 +1466,7 @@ export default function App() {
                   setChatMessages([]);
                 }}
                 onDeleteThread={handleDeleteThread}
+                onRenameThread={handleRenameThread}
                 onSendMessage={handleSendChatMessage}
                 onStopStreaming={() => {
                   chatAbortRef.current?.abort();
@@ -1294,7 +1480,11 @@ export default function App() {
                 }}
                 onOpenPricing={() => setPricingOpen(true)}
                 onSaveWorkspace={handleSaveWorkspace}
+                onRenameWorkspace={handleRenameWorkspace}
+                onDeleteWorkspace={handleDeleteWorkspace}
                 onLoadWorkspace={simulationStore.loadWorkspace}
+                verifiedRuns={verifiedRuns}
+                onDeleteVerifiedRun={handleDeleteVerifiedRun}
                 onNavigateTab={handleSelectTab}
                 onLoadQasmToComposer={simulationStore.loadQasmToComposer}
                 fleetNodes={fleetNodes}
@@ -1344,6 +1534,7 @@ export default function App() {
                 onToggleNodeDrift={handleToggleNodeDrift}
                 onRemoveNode={handleRemoveNode}
                 onSaveWorkspace={handleSaveWorkspace}
+                onDeleteWorkspace={handleDeleteWorkspace}
                 onLoadWorkspace={simulationStore.loadWorkspace}
                 onBuyPaygTokens={handleBuyPaygTokens}
                 onCancelMembership={handleCancelMembership}
@@ -1397,47 +1588,6 @@ export default function App() {
 
             {activeTab === 'audit' && <ConnectedAuditTab />}
           </main>
-
-          {activeTab !== 'chat' && (
-            <footer className="hidden lg:block border-t border-white/[0.08] bg-[#14161B]/88 backdrop-blur-sm">
-              <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-4 px-6 py-8 text-xs text-[#8C919F]">
-                <div className="flex items-center gap-2.5">
-                  <WorkBenchWordmark size={18} textSizeClass="text-xs" />
-                  <span aria-hidden="true">·</span>
-                  <span>Deterministic Q15 Neuro-Quantum Control &amp; Formal Audit</span>
-                </div>
-                <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-                  <button type="button" onClick={() => handleSelectTab('chat')} className="hover:text-white">
-                    Chat
-                  </button>
-                  <button type="button" onClick={() => handleSelectTab('research')} className="hover:text-white">
-                    Research
-                  </button>
-                  <button type="button" onClick={() => handleSelectTab('overview')} className="hover:text-white">
-                    Overview
-                  </button>
-                  <button type="button" onClick={() => handleSelectTab('viewport')} className="hover:text-white">
-                    Viewport
-                  </button>
-                  <button type="button" onClick={() => handleSelectTab('compiler')} className="hover:text-white">
-                    Compiler &amp; QPU
-                  </button>
-                  <button type="button" onClick={() => handleSelectTab('neural')} className="hover:text-white">
-                    Neural Engine
-                  </button>
-                  <button type="button" onClick={() => handleSelectTab('mesh')} className="hover:text-white">
-                    Mesh Supercomputer
-                  </button>
-                  <button type="button" onClick={() => setMeshModalOpen(true)} className="hover:text-white">
-                    Online Mesh
-                  </button>
-                  <button type="button" onClick={() => setPricingOpen(true)} className="hover:text-white">
-                    Monthly Plans
-                  </button>
-                </div>
-              </div>
-            </footer>
-          )}
         </div>
       </div>
 

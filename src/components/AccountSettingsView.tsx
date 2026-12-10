@@ -78,6 +78,7 @@ interface AccountSettingsViewProps {
   onToggleNodeDrift: (nodeId: string) => Promise<void>;
   onRemoveNode: (nodeId: string) => Promise<void>;
   onSaveWorkspace: (name: string) => Promise<void>;
+  onDeleteWorkspace?: (workspaceId: string) => Promise<void>;
   onLoadWorkspace: (ws: QuantumWorkspaceDoc) => void;
   onBuyPaygTokens?: (pack: PaygTokenPack) => Promise<void>;
   onCancelMembership?: () => Promise<void>;
@@ -119,6 +120,7 @@ export const AccountSettingsView: React.FC<AccountSettingsViewProps> = ({
   onToggleNodeDrift,
   onRemoveNode,
   onSaveWorkspace,
+  onDeleteWorkspace,
   onLoadWorkspace,
   onBuyPaygTokens,
   onCancelMembership,
@@ -532,14 +534,27 @@ export const AccountSettingsView: React.FC<AccountSettingsViewProps> = ({
                           {ws.presetId} · eps_q15={ws.epsQ15} · delta={ws.maxDeltaQ15} · resync={ws.maxResyncTicks}
                         </div>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => onLoadWorkspace(ws)}
-                        className="flex items-center gap-1.5 rounded-md border border-white/[0.12] px-3 py-1.5 text-xs font-medium text-white hover:border-[#FF5516]"
-                      >
-                        <FolderOpen className="h-3.5 w-3.5" />
-                        <span>Load</span>
-                      </button>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => onLoadWorkspace(ws)}
+                          className="flex items-center gap-1.5 rounded-md border border-white/[0.12] px-3 py-1.5 text-xs font-medium text-white hover:border-[#FF5516]"
+                        >
+                          <FolderOpen className="h-3.5 w-3.5" />
+                          <span>Load</span>
+                        </button>
+                        {onDeleteWorkspace && (
+                          <button
+                            type="button"
+                            onClick={() => void onDeleteWorkspace(ws.id)}
+                            className="flex h-8 w-8 items-center justify-center rounded-md border border-white/[0.1] text-[#8E8E98] transition-colors hover:border-rose-500/40 hover:text-rose-400"
+                            title={`Delete ${ws.name}`}
+                            aria-label={`Delete workspace ${ws.name}`}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
                     </div>
                   ))}
                 </div>

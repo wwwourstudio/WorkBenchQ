@@ -5,7 +5,7 @@ import {
   Check,
   CheckCircle2,
   Copy,
-  Globe,
+  Network,
   Play,
   Plus,
   RefreshCw,
@@ -363,7 +363,7 @@ export const MultiQpuMeshModal: React.FC<MultiQpuMeshModalProps> = ({
           <div className="rounded-lg border border-white/[0.08] bg-[#08080B] p-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2">
-                <Globe className="h-4 w-4 text-[#FF5516]" />
+                <Network className="h-4 w-4 text-[#FF5516]" />
                 <div>
                   <div className="text-xs font-semibold text-white">
                     Live Cloud Cluster Sync (Cross-Device &amp; Multi-Operator)

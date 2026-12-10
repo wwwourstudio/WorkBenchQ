@@ -329,7 +329,19 @@ export interface QuantumWorkspaceDoc {
   updatedAtMs: number;
 }
 
-export type QpuProviderId = 'ibm' | 'ionq' | 'quera' | 'rigetti' | 'local_wgpu';
+export type QpuProviderId =
+  | 'google_quantum'
+  | 'ibm'
+  | 'quantinuum'
+  | 'ionq'
+  | 'quera'
+  | 'rigetti'
+  | 'iqm'
+  | 'pasqal'
+  | 'xanadu'
+  | 'dwave'
+  | 'aws_braket'
+  | 'local_wgpu';
 export type WgpuTransportMode = 'browser_webgpu' | 'native_wgpu_daemon';
 
 export interface WgpuAdapterDiagnostics {
@@ -657,4 +669,43 @@ export interface SavedResearchReport {
   citations: ResearchCitationSource[];
   updatedAtMs: number;
 }
+
+export interface VerifiedQuantumRunDoc {
+  id: string;
+  ownerId: string;
+  label: string;
+  summary: string;
+  qasmSource: string;
+  providerId: QpuProviderId;
+  backendId: string;
+  modality: ModalityKind;
+  executionMode: 'simulated_qir' | 'dry_run_calibrated' | 'live_proxy_forwarded';
+  numQubits: number;
+  gateCount: number;
+  optimizedGateCount: number;
+  latencyReductionPct: number;
+  mitigatedFidelityPct: number;
+  expectationZ: number;
+  topBitstring: string;
+  shots: number;
+  guardrailPassed: boolean;
+  createdAtMs: number;
+}
+
+export interface ChatToolTraceItem {
+  id: string;
+  tool: 'compile_and_simulate_circuit' | 'dispatch_to_qpu' | 'inspect_linked_qpus' | 'recall_verified_memory';
+  status: 'running' | 'done' | 'error';
+  title: string;
+  detail: string;
+}
+
+export interface QpuProviderStatus {
+  providerId: QpuProviderId;
+  label: string;
+  configured: boolean;
+  defaultBackend: string;
+  modality: ModalityKind;
+}
+
 

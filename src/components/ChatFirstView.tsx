@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import {
   ChatThreadDoc,
+  ChatToolTraceItem,
   ComputeBackendKind,
   ConnectedQpuNode,
   NavTab,
@@ -31,6 +32,7 @@ import {
   StepBatchReport,
   SubscriptionTier,
   UserProfileDoc,
+  VerifiedQuantumRunDoc,
   WgpuAdapterDiagnostics,
 } from '../types/workbench';
 import {
@@ -58,6 +60,8 @@ export interface LocalChatMessage {
   role: 'user' | 'assistant';
   content: string;
   action?: ParsedWorkBenchAction | null;
+  toolTraces?: ChatToolTraceItem[];
+  verifiedRuns?: VerifiedQuantumRunDoc[];
   error?: boolean;
 }
 
@@ -73,6 +77,7 @@ interface ChatFirstViewProps {
   onSelectThread: (threadId: string) => Promise<void>;
   onNewThread: () => void;
   onDeleteThread: (threadId: string) => Promise<void>;
+  onRenameThread?: (threadId: string, newTitle: string) => Promise<void>;
   onSendMessage: (
     text: string,
     includeTelemetry: boolean,
@@ -83,7 +88,11 @@ interface ChatFirstViewProps {
   onOpenAuth: (reason?: string) => void;
   onOpenPricing: () => void;
   onSaveWorkspace: (name: string) => Promise<void>;
+  onRenameWorkspace?: (workspaceId: string, newName: string) => Promise<void>;
+  onDeleteWorkspace?: (workspaceId: string) => Promise<void>;
   onLoadWorkspace: (ws: QuantumWorkspaceDoc) => void;
+  verifiedRuns?: VerifiedQuantumRunDoc[];
+  onDeleteVerifiedRun?: (runId: string) => Promise<void>;
   onNavigateTab: (tab: NavTab) => void;
   onLoadQasmToComposer?: (qasm: string, openBloch?: boolean) => void;
   fleetNodes: ConnectedQpuNode[];
@@ -100,10 +109,10 @@ interface ChatFirstViewProps {
 const PRE_CONNECT_SUGGESTIONS = [
   {
     icon: Cpu,
-    title: '6-Qubit QAOA MaxCut',
-    label: 'Generate OpenQASM 3.0 & ZZ couplers',
+    title: 'Compile & Verify 6Q QAOA',
+    label: 'Run live QIR unrolling + exact statevector',
     prompt:
-      'Generate a 6-qubit QAOA MaxCut OpenQASM 3.0 circuit and explain how its ZZ phase couplers behave.',
+      'Design a 6-qubit QAOA MaxCut OpenQASM 3.0 circuit, compile and simulate it live through QIR loop unrolling, and inspect our linked quantum computers.',
   },
   {
     icon: ShieldCheck,
@@ -294,13 +303,74 @@ const ChatMessageRow: React.FC<ChatMessageRowProps> = memo(
                 : 'border-white/[0.09] bg-[#181A21]/95 text-[#E8EAF0]'
             }`}
           >
+            {msg.toolTraces && msg.toolTraces.length > 0 && (
+              <div className="mb-3 space-y-1.5 border-b border-white/[0.07] pb-3">
+                {msg.toolTraces.map((trace) => (
+                  <div
+                    key={trace.id}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/[0.06] bg-[#111319] px-2.5 py-1.5 font-mono text-[11px]"
+                  >
+                    <div className="flex min-w-0 items-center gap-2">
+                      {trace.status === 'running' ? (
+                        <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-[#FF5516]" />
+                      ) : trace.status === 'error' ? (
+                        <X className="h-3.5 w-3.5 shrink-0 text-rose-400" />
+                      ) : (
+                        <Check className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                      )}
+                      <span className="truncate font-medium text-white">{trace.title}</span>
+                    </div>
+                    <span className="truncate text-[10.5px] text-[#8C919F]">{trace.detail}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+
             {cleanMarkdown ? (
               <MarkdownRenderer
                 markdown={cleanMarkdown}
                 onLoadQasmToComposer={onLoadQasmToComposer}
               />
             ) : (
-              <span className="font-mono text-xs text-[#8C919F]">Synthesizing...</span>
+              <span className="font-mono text-xs text-[#8C919F]">
+                {msg.toolTraces && msg.toolTraces.length > 0
+                  ? 'Synthesizing verified telemetry...'
+                  : 'Synthesizing...'}
+              </span>
+            )}
+
+            {msg.verifiedRuns && msg.verifiedRuns.length > 0 && (
+              <div className="mt-3 space-y-2 border-t border-white/[0.07] pt-3">
+                {msg.verifiedRuns.map((run) => (
+                  <div
+                    key={run.id}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-500/25 bg-emerald-500/[0.06] px-3 py-2 font-mono text-[11px]"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2 text-emerald-300">
+                        <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+                        <span className="font-semibold text-white">{run.label}</span>
+                        <span className="text-[10px] text-emerald-300/90">Saved to Memory</span>
+                      </div>
+                      <div className="mt-0.5 text-[10.5px] text-[#9A9AA6] tabular-nums">
+                        {run.backendId} · {run.numQubits}Q · {run.mitigatedFidelityPct}% fid · -{run.latencyReductionPct}% lat · ⟨Z⟩={run.expectationZ} · |{run.topBitstring}⟩
+                      </div>
+                    </div>
+                    {onLoadQasmToComposer && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onLoadQasmToComposer(run.qasmSource, true);
+                          onNavigateTab('compiler');
+                        }}
+                        className="shrink-0 rounded-md border border-white/15 bg-[#111319] px-2.5 py-1 text-[11px] font-medium text-white transition-colors hover:border-[#FF5516]/60 hover:text-[#FF8C5A]"
+                      >
+                        Load in Compiler
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
             )}
 
             {msg.error && precedingUserPrompt && !streaming && (
@@ -365,13 +435,18 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
   onSelectThread,
   onNewThread,
   onDeleteThread,
+  onRenameThread,
   onSendMessage,
   onStopStreaming,
   streaming,
   onOpenAuth,
   onOpenPricing,
   onSaveWorkspace,
+  onRenameWorkspace,
+  onDeleteWorkspace,
   onLoadWorkspace,
+  verifiedRuns = [],
+  onDeleteVerifiedRun,
   onNavigateTab,
   onLoadQasmToComposer,
   fleetNodes,
@@ -390,7 +465,18 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
   const [savingWs, setSavingWs] = useState(false);
   const [threadQuery, setThreadQuery] = useState('');
   const [showAllWorkspaces, setShowAllWorkspaces] = useState(false);
+  const [showAllMemory, setShowAllMemory] = useState(false);
   const [showScrollToBottom, setShowScrollToBottom] = useState(false);
+
+  // Inline rename states (header conversation title, sidebar conversation row, saved workspace row)
+  const [editingHeaderTitle, setEditingHeaderTitle] = useState(false);
+  const [headerTitleDraft, setHeaderTitleDraft] = useState('');
+  const [editingThreadId, setEditingThreadId] = useState<string | null>(null);
+  const [threadTitleDraft, setThreadTitleDraft] = useState('');
+  const [editingWorkspaceId, setEditingWorkspaceId] = useState<string | null>(null);
+  const [workspaceNameDraft, setWorkspaceNameDraft] = useState('');
+  const [renamingBusy, setRenamingBusy] = useState(false);
+  const skipBlurCommitRef = useRef(false);
 
   const copyTimerRef = useRef<number | null>(null);
   const scrollRafRef = useRef<number | null>(null);
@@ -467,6 +553,7 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
 
   // Only auto-focus on desktop fine-pointer devices so mobile doesn't pop up the keyboard
   useEffect(() => {
+    setEditingHeaderTitle(false);
     if (typeof window !== 'undefined' && window.matchMedia?.('(pointer: fine)').matches) {
       inputRef.current?.focus();
     }
@@ -552,6 +639,79 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
     }
   };
 
+  const startHeaderTitleEdit = () => {
+    if (!activeThreadId || !onRenameThread || !userProfile) return;
+    setEditingThreadId(null);
+    setEditingWorkspaceId(null);
+    setHeaderTitleDraft(activeThreadTitle);
+    setEditingHeaderTitle(true);
+  };
+
+  const commitHeaderTitleEdit = async () => {
+    if (skipBlurCommitRef.current) {
+      skipBlurCommitRef.current = false;
+      return;
+    }
+    const targetId = activeThreadId;
+    const clean = headerTitleDraft.trim().slice(0, 160);
+    setEditingHeaderTitle(false);
+    if (!targetId || !onRenameThread || !clean || clean === activeThreadTitle) return;
+    setRenamingBusy(true);
+    try {
+      await onRenameThread(targetId, clean);
+    } finally {
+      setRenamingBusy(false);
+    }
+  };
+
+  const startSidebarThreadEdit = (t: ChatThreadDoc) => {
+    if (!onRenameThread || !userProfile) return;
+    setEditingHeaderTitle(false);
+    setEditingWorkspaceId(null);
+    setEditingThreadId(t.id);
+    setThreadTitleDraft(t.title);
+  };
+
+  const commitSidebarThreadEdit = async (t: ChatThreadDoc) => {
+    if (skipBlurCommitRef.current) {
+      skipBlurCommitRef.current = false;
+      return;
+    }
+    const clean = threadTitleDraft.trim().slice(0, 160);
+    setEditingThreadId(null);
+    if (!onRenameThread || !clean || clean === t.title) return;
+    setRenamingBusy(true);
+    try {
+      await onRenameThread(t.id, clean);
+    } finally {
+      setRenamingBusy(false);
+    }
+  };
+
+  const startWorkspaceNameEdit = (ws: QuantumWorkspaceDoc) => {
+    if (!onRenameWorkspace || !userProfile) return;
+    setEditingHeaderTitle(false);
+    setEditingThreadId(null);
+    setEditingWorkspaceId(ws.id);
+    setWorkspaceNameDraft(ws.name);
+  };
+
+  const commitWorkspaceNameEdit = async (ws: QuantumWorkspaceDoc) => {
+    if (skipBlurCommitRef.current) {
+      skipBlurCommitRef.current = false;
+      return;
+    }
+    const clean = workspaceNameDraft.trim().slice(0, 120);
+    setEditingWorkspaceId(null);
+    if (!onRenameWorkspace || !clean || clean === ws.name) return;
+    setRenamingBusy(true);
+    try {
+      await onRenameWorkspace(ws.id, clean);
+    } finally {
+      setRenamingBusy(false);
+    }
+  };
+
   const hasMessages = messages.length > 0;
   const starterList = hasConnectedQpu && userProfile ? CONNECTED_SUGGESTIONS : PRE_CONNECT_SUGGESTIONS;
   const lastMsg = messages.length > 0 ? messages[messages.length - 1] : null;
@@ -619,6 +779,7 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
             {filteredThreads.map((t) => {
               const active = activeThreadId === t.id;
               const relTime = formatRelativeTime(t.updatedAtMs);
+              const isEditingThis = editingThreadId === t.id;
               return (
                 <div
                   key={t.id}
@@ -628,33 +789,106 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
                       : 'text-[#8E8E98] hover:bg-white/[0.04] hover:text-white'
                   }`}
                 >
-                  <button
-                    type="button"
-                    onClick={() => {
-                      void onSelectThread(t.id);
-                      if (isMobileDrawer) setMobileDrawerOpen(false);
-                    }}
-                    className="flex min-w-0 flex-1 items-center gap-2 text-left"
-                  >
-                    <MessageSquare className="h-3.5 w-3.5 shrink-0 text-[#6B6B76]" />
-                    <div className="min-w-0 flex-1">
-                      <div className="truncate">{t.title}</div>
-                      {relTime && (
-                        <div className="mt-0.5 font-mono text-[10px] text-[#6B6F7D] tabular-nums">
-                          {relTime}
-                        </div>
-                      )}
+                  {isEditingThis ? (
+                    <div className="flex min-w-0 flex-1 items-center gap-1">
+                      <input
+                        type="text"
+                        autoFocus
+                        maxLength={160}
+                        disabled={renamingBusy}
+                        value={threadTitleDraft}
+                        onFocus={(e) => e.currentTarget.select()}
+                        onChange={(e) => setThreadTitleDraft(e.target.value)}
+                        onBlur={() => void commitSidebarThreadEdit(t)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            void commitSidebarThreadEdit(t);
+                          } else if (e.key === 'Escape') {
+                            e.preventDefault();
+                            skipBlurCommitRef.current = true;
+                            setEditingThreadId(null);
+                          }
+                        }}
+                        aria-label={`Rename conversation ${t.title}`}
+                        className="min-w-0 flex-1 rounded-md border border-[#FF5516]/70 bg-[#0B0C10] px-2 py-1 text-xs text-white focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => void commitSidebarThreadEdit(t)}
+                        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-emerald-400 hover:bg-white/[0.06]"
+                        title="Save name"
+                        aria-label="Save conversation name"
+                      >
+                        <Check className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => {
+                          skipBlurCommitRef.current = true;
+                          setEditingThreadId(null);
+                        }}
+                        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[#8E8E98] hover:bg-white/[0.06] hover:text-white"
+                        title="Cancel rename"
+                        aria-label="Cancel rename"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
                     </div>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void onDeleteThread(t.id)}
-                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-[#6B6B76] opacity-70 transition-opacity hover:bg-white/[0.06] hover:text-rose-400 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100 focus-visible:opacity-100"
-                    title="Delete thread"
-                    aria-label={`Delete ${t.title}`}
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void onSelectThread(t.id);
+                          if (isMobileDrawer) setMobileDrawerOpen(false);
+                        }}
+                        onDoubleClick={(e) => {
+                          e.stopPropagation();
+                          startSidebarThreadEdit(t);
+                        }}
+                        className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                        title={`${t.title} (double-click or use pencil to rename)`}
+                      >
+                        <MessageSquare className="h-3.5 w-3.5 shrink-0 text-[#6B6B76]" />
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate">{t.title}</div>
+                          {relTime && (
+                            <div className="mt-0.5 font-mono text-[10px] text-[#6B6F7D] tabular-nums">
+                              {relTime}
+                            </div>
+                          )}
+                        </div>
+                      </button>
+                      <div className="flex shrink-0 items-center gap-0.5">
+                        {onRenameThread && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              startSidebarThreadEdit(t);
+                            }}
+                            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[#6B6B76] opacity-75 transition-opacity hover:bg-white/[0.06] hover:text-white md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100 focus-visible:opacity-100"
+                            title="Rename conversation"
+                            aria-label={`Rename ${t.title}`}
+                          >
+                            <Pencil className="h-3 w-3" />
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => void onDeleteThread(t.id)}
+                          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[#6B6B76] opacity-75 transition-opacity hover:bg-white/[0.06] hover:text-rose-400 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100 focus-visible:opacity-100"
+                          title="Delete thread"
+                          aria-label={`Delete ${t.title}`}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </>
+                  )}
                 </div>
               );
             })}
@@ -696,20 +930,124 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
           </div>
           {visibleWorkspaces.length > 0 && (
             <div className="mt-2 space-y-0.5">
-              {visibleWorkspaces.map((ws) => (
-                <button
-                  key={ws.id}
-                  type="button"
-                  onClick={() => {
-                    onLoadWorkspace(ws);
-                    if (isMobileDrawer) setMobileDrawerOpen(false);
-                  }}
-                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[11.5px] text-[#8E8E98] hover:bg-white/[0.04] hover:text-white"
-                >
-                  <FolderOpen className="h-3.5 w-3.5 shrink-0 text-[#FF5516]" />
-                  <span className="truncate">{ws.name}</span>
-                </button>
-              ))}
+              {visibleWorkspaces.map((ws) => {
+                const isEditingWs = editingWorkspaceId === ws.id;
+                return (
+                  <div
+                    key={ws.id}
+                    className="group flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-[11.5px] text-[#8E8E98] transition-colors hover:bg-white/[0.04] hover:text-white"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onLoadWorkspace(ws);
+                        if (isMobileDrawer) setMobileDrawerOpen(false);
+                      }}
+                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[#FF5516] hover:bg-white/[0.06]"
+                      title={`Load ${ws.name}`}
+                      aria-label={`Load workspace ${ws.name}`}
+                    >
+                      <FolderOpen className="h-3.5 w-3.5" />
+                    </button>
+
+                    {isEditingWs ? (
+                      <div className="flex min-w-0 flex-1 items-center gap-1">
+                        <input
+                          type="text"
+                          autoFocus
+                          maxLength={120}
+                          disabled={renamingBusy}
+                          value={workspaceNameDraft}
+                          onFocus={(e) => e.currentTarget.select()}
+                          onChange={(e) => setWorkspaceNameDraft(e.target.value)}
+                          onBlur={() => void commitWorkspaceNameEdit(ws)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              void commitWorkspaceNameEdit(ws);
+                            } else if (e.key === 'Escape') {
+                              e.preventDefault();
+                              skipBlurCommitRef.current = true;
+                              setEditingWorkspaceId(null);
+                            }
+                          }}
+                          aria-label={`Rename workspace ${ws.name}`}
+                          className="min-w-0 flex-1 rounded-md border border-[#FF5516]/70 bg-[#0B0C10] px-2 py-1 text-[11.5px] text-white focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => void commitWorkspaceNameEdit(ws)}
+                          className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-emerald-400 hover:bg-white/[0.06]"
+                          title="Save workspace name"
+                          aria-label="Save workspace name"
+                        >
+                          <Check className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => {
+                            skipBlurCommitRef.current = true;
+                            setEditingWorkspaceId(null);
+                          }}
+                          className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-[#8E8E98] hover:bg-white/[0.06] hover:text-white"
+                          title="Cancel rename"
+                          aria-label="Cancel rename"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (onRenameWorkspace) {
+                              startWorkspaceNameEdit(ws);
+                            } else {
+                              onLoadWorkspace(ws);
+                              if (isMobileDrawer) setMobileDrawerOpen(false);
+                            }
+                          }}
+                          className="flex min-w-0 flex-1 items-center gap-1.5 rounded px-1 py-0.5 text-left transition-colors hover:bg-white/[0.04] hover:text-white"
+                          title={onRenameWorkspace ? 'Click to rename workspace' : `Load ${ws.name}`}
+                        >
+                          <span className="truncate">{ws.name}</span>
+                          {onRenameWorkspace && (
+                            <Pencil className="h-2.5 w-2.5 shrink-0 text-[#6B6B76] opacity-60 transition-opacity group-hover:opacity-100" />
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onLoadWorkspace(ws);
+                            if (isMobileDrawer) setMobileDrawerOpen(false);
+                          }}
+                          className="shrink-0 rounded-md px-1.5 py-1 font-mono text-[10px] text-[#8E8E98] transition-colors hover:bg-white/[0.08] hover:text-white"
+                          title={`Load ${ws.name}`}
+                        >
+                          Load
+                        </button>
+                        {onDeleteWorkspace && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void onDeleteWorkspace(ws.id);
+                            }}
+                            className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[#6B6B76] opacity-75 transition-opacity hover:bg-white/[0.06] hover:text-rose-400 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100 focus-visible:opacity-100"
+                            title={`Delete ${ws.name}`}
+                            aria-label={`Delete workspace ${ws.name}`}
+                          >
+                            <Trash2 className="h-3 w-3" />
+                          </button>
+                        )}
+                      </>
+                    )}
+                  </div>
+                );
+              })}
               {workspaces.length > 5 && (
                 <button
                   type="button"
@@ -719,6 +1057,67 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
                   {showAllWorkspaces
                     ? 'Show fewer'
                     : `Show all ${workspaces.length} workspaces`}
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Verified Experience Memory (AI Learning Priors) */}
+        <div className="mt-5 border-t border-white/[0.06] pt-4">
+          <div className="mb-2 flex items-center justify-between px-1.5">
+            <span className="text-[11px] font-medium text-[#8C919F]">Verified Memory</span>
+            <span className="font-mono text-[10px] text-emerald-400 tabular-nums">
+              {verifiedRuns.length}
+            </span>
+          </div>
+          {verifiedRuns.length > 0 && (
+            <div className="space-y-1">
+              {(showAllMemory ? verifiedRuns : verifiedRuns.slice(0, 4)).map((run) => (
+                <div
+                  key={run.id}
+                  className="group flex items-start justify-between gap-1.5 rounded-lg px-2 py-1.5 text-[11.5px] text-[#C8CBD4] transition-colors hover:bg-white/[0.05]"
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (onLoadQasmToComposer) {
+                        onLoadQasmToComposer(run.qasmSource, true);
+                        onNavigateTab('compiler');
+                        if (isMobileDrawer) setMobileDrawerOpen(false);
+                      }
+                    }}
+                    className="min-w-0 flex-1 text-left"
+                    title="Load verified circuit into Compiler"
+                  >
+                    <div className="flex items-center gap-1.5">
+                      <ShieldCheck className="h-3 w-3 shrink-0 text-emerald-400" />
+                      <span className="truncate font-medium text-white">{run.label}</span>
+                    </div>
+                    <div className="mt-0.5 truncate font-mono text-[10px] text-[#8C919F] tabular-nums">
+                      {run.numQubits}Q · {run.mitigatedFidelityPct}% fid · -{run.latencyReductionPct}% lat
+                    </div>
+                  </button>
+                  {onDeleteVerifiedRun && (
+                    <button
+                      type="button"
+                      onClick={() => void onDeleteVerifiedRun(run.id)}
+                      className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded text-[#6F7484] opacity-70 transition-opacity hover:bg-white/[0.06] hover:text-rose-400 md:opacity-0 md:group-hover:opacity-100"
+                      title="Remove from memory"
+                      aria-label={`Remove ${run.label} from verified memory`}
+                    >
+                      <Trash2 className="h-3 w-3" />
+                    </button>
+                  )}
+                </div>
+              ))}
+              {verifiedRuns.length > 4 && (
+                <button
+                  type="button"
+                  onClick={() => setShowAllMemory((v) => !v)}
+                  className="mt-1 w-full rounded-md px-2 py-1 text-left font-mono text-[10.5px] text-[#9A9AA6] hover:bg-white/[0.04] hover:text-white"
+                >
+                  {showAllMemory ? 'Show fewer' : `Show all ${verifiedRuns.length} verified runs`}
                 </button>
               )}
             </div>
@@ -794,8 +1193,11 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
 
         {/* Live Context Preview Strip when Context is ON */}
         {includeTelemetry && (
-          <div className="mt-1.5 flex items-center gap-2 px-2 font-mono text-[10.5px] text-[#8C919F] tabular-nums">
-            <span className="truncate">Attached: {contextSummary}</span>
+          <div className="mt-1.5 flex items-center justify-between gap-2 px-2 font-mono text-[10.5px] text-[#8C919F] tabular-nums">
+            <span className="truncate">
+              Attached: {contextSummary}
+              {verifiedRuns.length > 0 ? ` · Memory: ${verifiedRuns.length} verified` : ''}
+            </span>
           </div>
         )}
 
@@ -895,10 +1297,10 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
   );
 
   return (
-    <div className="flex h-[calc(100dvh-110px)] md:h-[calc(100dvh-57px)] bg-transparent text-[#F4F5F7]">
+    <div className="flex h-full min-h-0 flex-1 bg-transparent text-[#F4F5F7]">
       {/* Desktop Signed-in Left Thread & Saved Workspaces Rail */}
       {userProfile && sidebarOpen && (
-        <aside className="hidden md:flex w-64 shrink-0 flex-col border-r border-white/[0.08] bg-[#13151B]/85 backdrop-blur-sm">
+        <aside className="hidden md:flex w-64 shrink-0 flex-col border-r border-white/[0.08] bg-[#13151B]">
           {renderRailContent(false)}
         </aside>
       )}
@@ -924,7 +1326,7 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
       {/* Main Studio Chat Canvas */}
       <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
         {/* Purposeful Responsive Chat Sub-Header (never empty on mobile!) */}
-        <div className="flex items-center justify-between gap-2 border-b border-white/[0.06] px-4 py-2 md:px-5">
+        <div className="flex items-center justify-between gap-2 border-b border-white/[0.08] bg-[#15171D] px-4 py-2 md:px-5">
           <div className="flex min-w-0 items-center gap-2">
             {userProfile ? (
               <>
@@ -956,10 +1358,70 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
 
             {hasMessages && (
               <>
-                <span aria-hidden="true" className="hidden sm:inline text-white/20">·</span>
-                <span className="hidden sm:inline truncate text-xs text-[#9A9AA6] max-w-[240px]">
-                  {activeThreadTitle}
-                </span>
+                <span aria-hidden="true" className="text-white/20">·</span>
+                {editingHeaderTitle && activeThreadId && userProfile && onRenameThread ? (
+                  <div className="flex min-w-0 items-center gap-1">
+                    <input
+                      type="text"
+                      autoFocus
+                      maxLength={160}
+                      disabled={renamingBusy}
+                      value={headerTitleDraft}
+                      onFocus={(e) => e.currentTarget.select()}
+                      onChange={(e) => setHeaderTitleDraft(e.target.value)}
+                      onBlur={() => void commitHeaderTitleEdit()}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          void commitHeaderTitleEdit();
+                        } else if (e.key === 'Escape') {
+                          e.preventDefault();
+                          skipBlurCommitRef.current = true;
+                          setEditingHeaderTitle(false);
+                        }
+                      }}
+                      aria-label="Rename active conversation"
+                      className="w-[150px] sm:w-[260px] md:w-[340px] rounded-md border border-[#FF5516]/70 bg-[#0B0C10] px-2 py-1 text-xs text-white focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => void commitHeaderTitleEdit()}
+                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-emerald-400 hover:bg-white/[0.06]"
+                      title="Save conversation name"
+                      aria-label="Save conversation name"
+                    >
+                      <Check className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => {
+                        skipBlurCommitRef.current = true;
+                        setEditingHeaderTitle(false);
+                      }}
+                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[#8E8E98] hover:bg-white/[0.06] hover:text-white"
+                      title="Cancel rename"
+                      aria-label="Cancel rename"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                ) : activeThreadId && userProfile && onRenameThread ? (
+                  <button
+                    type="button"
+                    onClick={startHeaderTitleEdit}
+                    className="group flex min-w-0 max-w-[150px] sm:max-w-[280px] md:max-w-[360px] items-center gap-1.5 rounded-md px-1.5 py-1 text-left text-xs text-[#9A9AA6] transition-colors hover:bg-white/[0.05] hover:text-white"
+                    title="Click to rename conversation"
+                  >
+                    <span className="truncate">{activeThreadTitle}</span>
+                    <Pencil className="h-3 w-3 shrink-0 text-[#6B6B76] opacity-70 transition-opacity group-hover:text-[#FF5516] group-hover:opacity-100" />
+                  </button>
+                ) : (
+                  <span className="truncate text-xs text-[#9A9AA6] max-w-[140px] sm:max-w-[240px]">
+                    {activeThreadTitle}
+                  </span>
+                )}
               </>
             )}
           </div>

@@ -186,9 +186,9 @@ export const JepaWorldModelSection: React.FC<JepaWorldModelSectionProps> = ({
         </div>
       </div>
 
-      {/* 4 Precision KPI Metrics */}
-      <div className="mt-4 grid grid-cols-2 gap-3 font-mono text-xs tabular-nums sm:grid-cols-4">
-        <div className="rounded-lg border border-white/[0.08] bg-[#111319] p-3">
+      {/* 4 Precision KPI Metrics (Unboxed Hairline Dividers) */}
+      <div className="mt-4 grid grid-cols-2 divide-y divide-white/[0.06] border-b border-white/[0.08] pb-3.5 font-mono text-xs tabular-nums sm:grid-cols-4 sm:divide-x sm:divide-y-0">
+        <div className="py-1.5 sm:py-0 sm:pr-4">
           <div className="text-[11px] text-[#8C919F]">Latent Energy D(s_y, ŝ_y)</div>
           <div className="mt-1 text-base font-semibold text-white">
             {jepaState.latentEnergyQ15} <span className="text-xs font-normal text-[#8E8E98]">Q15</span>
@@ -198,7 +198,7 @@ export const JepaWorldModelSection: React.FC<JepaWorldModelSectionProps> = ({
           </div>
         </div>
 
-        <div className="rounded-lg border border-white/[0.08] bg-[#111319] p-3">
+        <div className="py-1.5 sm:py-0 sm:px-4">
           <div className="text-[11px] text-[#8C919F]">VICReg Collapse Guard</div>
           <div
             className={`mt-1 text-base font-semibold ${
@@ -208,11 +208,11 @@ export const JepaWorldModelSection: React.FC<JepaWorldModelSectionProps> = ({
             σ={jepaState.vicregStdQ15}
           </div>
           <div className="mt-0.5 text-[10.5px] text-[#8C919F]">
-            {jepaState.vicregHealthy ? '● Nominal' : '▲ Low-Var'} · cov {jepaState.vicregCovariancePenalty}
+            {jepaState.vicregHealthy ? 'Nominal' : 'Low-Var'} · cov {jepaState.vicregCovariancePenalty}
           </div>
         </div>
 
-        <div className="rounded-lg border border-white/[0.08] bg-[#111319] p-3">
+        <div className="py-1.5 sm:py-0 sm:px-4">
           <div className="text-[11px] text-[#8C919F]">Shot-Noise Invariance</div>
           <div className="mt-1 text-base font-semibold text-[#FF5516]">
             {jepaState.shotNoiseInvariancePct}%
@@ -222,7 +222,7 @@ export const JepaWorldModelSection: React.FC<JepaWorldModelSectionProps> = ({
           </div>
         </div>
 
-        <div className="rounded-lg border border-white/[0.08] bg-[#111319] p-3">
+        <div className="py-1.5 sm:py-0 sm:pl-4">
           <div className="text-[11px] text-[#8C919F]">TorchLean Latent Tube</div>
           <div
             className={`mt-1 text-base font-semibold ${
@@ -282,7 +282,17 @@ export const JepaWorldModelSection: React.FC<JepaWorldModelSectionProps> = ({
                 <g
                   key={label}
                   onMouseEnter={() => setHoveredAxis(idx)}
-                  className="cursor-crosshair"
+                  onClick={() => setHoveredAxis(idx)}
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`Inspect ${label} latent axis`}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setHoveredAxis(idx);
+                    }
+                  }}
+                  className="cursor-pointer focus:outline-none"
                 >
                   <rect
                     x={colX - 8}

@@ -794,7 +794,7 @@ export async function runFreeWillKernelBenchmark(
   const elapsedUs = computeElapsedUs || 16;
   const abiStride = getKernelAbiLayout(mode).strideBytes;
   const baselineBytes = n * 64;
-  const wireBytesEmitted = compacted * Math.min(16, abiStride);
+  const wireBytesEmitted = compacted * abiStride;
   const compactionBoost = Number(
     Math.min(12, Math.max(1.2, (baselineBytes / Math.max(64, wireBytesEmitted + n * 4)) * (mode === 'subgroup_matrix_f16' ? 1.45 : mode === 'dp4a_i8x4' ? 1.25 : mode === 'jepa_latent_q15' ? 1.3 : 1.1))).toFixed(1),
   );

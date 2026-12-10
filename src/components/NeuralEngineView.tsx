@@ -101,8 +101,6 @@ const KERNEL_MODES: Array<{ id: KernelPrecisionMode; label: string }> = [
   { id: 'lut2_q15', label: '2-Bit LUT (Q15)' },
 ];
 
-let cachedInitialBenchmark: KernelBenchmarkResult | null = null;
-
 export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
   qasmSource,
   solverResult,
@@ -143,9 +141,7 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
 
   const [kernelMode, setKernelMode] = useState<KernelPrecisionMode>('dp4a_i8x4');
   const [dawnCaps, setDawnCaps] = useState<DawnCapabilityReport | null>(null);
-  const [kernelBenchmark, setKernelBenchmark] = useState<KernelBenchmarkResult | null>(
-    () => cachedInitialBenchmark,
-  );
+  const [kernelBenchmark, setKernelBenchmark] = useState<KernelBenchmarkResult | null>(null);
   const [kernelBusy, setKernelBusy] = useState(false);
   const [copiedWgsl, setCopiedWgsl] = useState(false);
   const [loadedMoleculeTag, setLoadedMoleculeTag] = useState<string | null>(null);
@@ -156,23 +152,45 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
   } | null>(null);
 
   const kernelLabRef = useRef<HTMLElement | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
+  const loadTimerRef = useRef<number | null>(null);
+  const latestTilesRef = useRef(tiles);
+  const latestWeightsRef = useRef(weightsQ15);
+  const latestEnvelopeRef = useRef(envelope);
+  latestTilesRef.current = tiles;
+  latestWeightsRef.current = weightsQ15;
+  latestEnvelopeRef.current = envelope;
 
   useEffect(() => {
     let active = true;
     void probeDawnAndWebGpuCapabilities().then((caps) => {
       if (active) setDawnCaps(caps);
     });
-    if (!cachedInitialBenchmark) {
-      void runFreeWillKernelBenchmark(tiles, weightsQ15, envelope, 'dp4a_i8x4').then((res) => {
-        cachedInitialBenchmark = res;
-        if (active) setKernelBenchmark(res);
-      });
-    }
     return () => {
       active = false;
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+      if (loadTimerRef.current !== null) window.clearTimeout(loadTimerRef.current);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Keep kernel benchmark synchronized with live kernel mode, envelope, tile count, and Free-Will ticks
+  useEffect(() => {
+    let active = true;
+    const timer = window.setTimeout(() => {
+      void runFreeWillKernelBenchmark(
+        latestTilesRef.current,
+        latestWeightsRef.current,
+        latestEnvelopeRef.current,
+        kernelMode,
+      ).then((res) => {
+        if (active) setKernelBenchmark(res);
+      });
+    }, 60);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [kernelMode, envelope.envelopeHash, tiles.length, freeWillState.tick, freeWillState.lastTickEmitted]);
 
   const effectiveQubitWidth = targetQubitsOverride ?? solverResult.numQubits;
   const kernelWgslCode = useMemo(() => generateKernelSource(kernelMode), [kernelMode]);
@@ -267,7 +285,8 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
     onLoadQasmToComposer(analysis.openFermion.trotterQasm, false);
     const tag = `${analysis.openFermion.molecule} (${analysis.openFermion.qubitsRequired}Q)`;
     setLoadedMoleculeTag(tag);
-    window.setTimeout(() => setLoadedMoleculeTag(null), 2200);
+    if (loadTimerRef.current !== null) window.clearTimeout(loadTimerRef.current);
+    loadTimerRef.current = window.setTimeout(() => setLoadedMoleculeTag(null), 2200);
   };
 
   return (
@@ -310,48 +329,48 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
 
         {/* Live 4-Metric Telemetry Strip (Unboxed Hairline Dividers) */}
         <div className="mt-5 grid grid-cols-2 gap-4 border-t border-white/[0.08] pt-4 font-mono tabular-nums lg:grid-cols-4">
-          <div>
+          <div className="min-w-0">
             <div className="text-[11px] text-[#8E8E98]">Active WGSL Kernel</div>
-            <div className="mt-0.5 text-sm font-semibold text-white">
+            <div className="mt-0.5 truncate text-sm font-semibold text-white" title={kernelBenchmark?.entryPoint}>
               {kernelBenchmark ? `${kernelBenchmark.entryPoint}` : 'Initializing...'}
             </div>
-            <div className="mt-0.5 text-[11px] text-[#9499A8]">
+            <div className="mt-0.5 truncate text-[11px] text-[#9499A8]">
               {kernelBenchmark
                 ? `${kernelBenchmark.dispatchLatencyUs} µs · ${kernelBenchmark.throughputMultiplier}× · ${kernelBenchmark.executionPath === 'webgpu_hardware' ? 'WebGPU' : 'SIMD128'}`
                 : 'Probing adapter'}
             </div>
           </div>
 
-          <div>
+          <div className="min-w-0">
             <div className="text-[11px] text-[#8E8E98]">Free-Will Compaction</div>
-            <div className="mt-0.5 text-sm font-semibold text-emerald-400">
+            <div className="mt-0.5 truncate text-sm font-semibold text-emerald-400">
               {freeWillState.bandwidthSavedPct}% bus saved
             </div>
-            <div className="mt-0.5 text-[11px] text-[#9499A8]">
+            <div className="mt-0.5 truncate text-[11px] text-[#9499A8]">
               {freeWillState.lastTickSuppressed} dropped · {freeWillState.lastTickEmitted} spikes
             </div>
           </div>
 
-          <div>
+          <div className="min-w-0">
             <div className="text-[11px] text-[#8E8E98]">JEPA Latent Alignment</div>
-            <div className="mt-0.5 text-sm font-semibold text-white">
+            <div className="mt-0.5 truncate text-sm font-semibold text-white">
               {jepaState.latentCosinePct}% cosine
             </div>
-            <div className="mt-0.5 text-[11px] text-[#9499A8]">
+            <div className="mt-0.5 truncate text-[11px] text-[#9499A8]">
               Energy {jepaState.latentEnergyQ15} Q15 · {jepaState.torchLeanLatentBoundPct}% bounded
             </div>
           </div>
 
-          <div>
+          <div className="min-w-0">
             <div className="text-[11px] text-[#8E8E98]">Lean 4 Runtime Proofs</div>
             <div
-              className={`mt-0.5 text-sm font-semibold ${
+              className={`mt-0.5 truncate text-sm font-semibold ${
                 leanSuite.allPassed ? 'text-emerald-400' : 'text-amber-400'
               }`}
             >
               {leanSuite.passedCount}/{leanSuite.totalCount} verified · {leanSuite.sorryAxCount} sorryAx
             </div>
-            <div className="mt-0.5 text-[11px] text-[#9499A8]">
+            <div className="mt-0.5 truncate text-[11px] text-[#9499A8]">
               {analysis.eval4d.divergentTileCount}/{analysis.eval4d.scannedTileCount} tiles divergent · {analysis.eval4d.decoderLatencyNs} ns
             </div>
           </div>
@@ -496,15 +515,15 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
                 ) : (
                   <div className="mt-2 max-h-[190px] divide-y divide-white/[0.06] overflow-y-auto rounded-lg border border-white/[0.07] bg-[#111319] px-3 font-mono text-[11px] tabular-nums">
                     {freeWillState.recentSpikes.slice(0, 8).map((sp) => (
-                      <div key={sp.id} className="flex items-center justify-between gap-3 py-2">
-                        <div className="flex items-center gap-2 text-white">
+                      <div key={sp.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2">
+                        <div className="flex flex-wrap items-center gap-2 text-white">
                           <span className="text-[#FF5516]">T{sp.tick}</span>
                           <span>tile#{sp.tileId}</span>
                           <span className="text-[#8C919F]">
                             {sp.predQ15}→{sp.actualQ15}
                           </span>
                         </div>
-                        <div className="flex items-center gap-3">
+                        <div className="flex items-center gap-2.5">
                           <span className="text-amber-300">
                             Δ={sp.surpriseDeltaQ15 > 0 ? `+${sp.surpriseDeltaQ15}` : sp.surpriseDeltaQ15}
                           </span>
@@ -552,7 +571,8 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
                       onClick={() => {
                         navigator.clipboard?.writeText(kernelWgslCode).catch(() => {});
                         setCopiedWgsl(true);
-                        window.setTimeout(() => setCopiedWgsl(false), 1400);
+                        if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+                        copyTimerRef.current = window.setTimeout(() => setCopiedWgsl(false), 1400);
                       }}
                       className="flex items-center gap-1 rounded-lg border border-white/[0.1] bg-[#111319] px-2.5 py-1.5 font-mono text-[11px] text-[#D4D6DF] hover:text-white whitespace-nowrap"
                     >
@@ -732,10 +752,10 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
                   </div>
                   <input
                     type="range"
-                    min={4}
+                    min={2}
                     max={72}
-                    step={2}
-                    value={effectiveQubitWidth}
+                    step={1}
+                    value={Math.max(2, Math.min(72, effectiveQubitWidth))}
                     onChange={(e) => setTargetQubitsOverride(Number(e.target.value))}
                     aria-label="Virtual circuit width in qubits"
                     className="mt-1.5 w-full accent-[#FF5516]"
@@ -751,7 +771,7 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
                       Sync to Circuit ({solverResult.numQubits}Q)
                     </button>
                   )}
-                  {simMethodOverride !== null && (
+                  {simMethodOverride !== null && analysis.simSelect.recommendedMethod === simMethodOverride && (
                     <button
                       type="button"
                       onClick={() => setSimMethodOverride(null)}
@@ -767,21 +787,22 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
                 <table className="w-full text-left font-mono text-xs tabular-nums">
                   <thead>
                     <tr className="border-b border-white/[0.08] text-[#8E8E98]">
-                      <th className="py-2 font-medium">Simulation Strategy</th>
-                      <th className="py-2 text-right font-medium">Latency</th>
-                      <th className="py-2 text-right font-medium">Memory</th>
-                      <th className="py-2 text-right font-medium">Fidelity</th>
+                      <th className="py-2 pr-3 font-medium">Simulation Strategy</th>
+                      <th className="py-2 pr-3 text-right font-medium">Latency</th>
+                      <th className="py-2 pr-3 text-right font-medium">Memory</th>
+                      <th className="py-2 pr-3 text-right font-medium">Fidelity</th>
                       <th className="py-2 text-right font-medium">Selection</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-white/[0.06]">
                     {analysis.simSelect.methodScores.map((m) => {
                       const chosen = m.id === analysis.simSelect.recommendedMethod;
+                      const isPinned = chosen && simMethodOverride === m.id;
                       return (
                         <tr
                           key={m.id}
                           onClick={() => {
-                            if (m.feasible) setSimMethodOverride(m.id);
+                            if (m.feasible) setSimMethodOverride(isPinned ? null : m.id);
                           }}
                           className={`transition-colors ${
                             chosen
@@ -791,22 +812,31 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
                               : 'opacity-60'
                           }`}
                         >
-                          <td className="py-2.5 text-white">{m.label}</td>
-                          <td className="py-2.5 text-right text-[#D4D4DC]">
+                          <td className="py-2.5 pr-3 text-white whitespace-nowrap">{m.label}</td>
+                          <td className="py-2.5 pr-3 text-right text-[#D4D4DC] whitespace-nowrap">
                             {m.feasible ? `${m.estLatencyMs} ms` : 'Infeasible'}
                           </td>
-                          <td className="py-2.5 text-right text-[#8E8E98]">{m.estMemoryLabel}</td>
-                          <td className="py-2.5 text-right text-emerald-400">{m.fidelityPct}%</td>
-                          <td className="py-2.5 text-right">
-                            <span className={chosen ? 'font-semibold text-[#FF5516]' : 'text-[#8E8E98]'}>
-                              {chosen
-                                ? simMethodOverride === m.id
-                                  ? 'Pinned'
-                                  : 'Auto Active'
-                                : m.feasible
-                                ? 'Select'
-                                : 'Blocked'}
-                            </span>
+                          <td className="py-2.5 pr-3 text-right text-[#8E8E98] whitespace-nowrap">{m.estMemoryLabel}</td>
+                          <td className="py-2.5 pr-3 text-right text-emerald-400 whitespace-nowrap">{m.fidelityPct}%</td>
+                          <td className="py-2.5 text-right whitespace-nowrap">
+                            {m.feasible ? (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setSimMethodOverride(isPinned ? null : m.id);
+                                }}
+                                className={`rounded px-1.5 py-0.5 text-xs transition-colors ${
+                                  chosen
+                                    ? 'font-semibold text-[#FF5516]'
+                                    : 'text-[#8E8E98] hover:text-white'
+                                }`}
+                              >
+                                {chosen ? (isPinned ? 'Pinned' : 'Auto Active') : 'Select'}
+                              </button>
+                            ) : (
+                              <span className="text-[#787D8C]">Blocked</span>
+                            )}
                           </td>
                         </tr>
                       );
@@ -1139,7 +1169,7 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
                       onClick={() => setExpandedTheoremId(isOpen ? null : ev.theorem.id)}
                       className="flex w-full flex-wrap items-center justify-between gap-2 text-left"
                     >
-                      <div className="flex items-center gap-2.5">
+                      <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-0.5">
                         <span
                           className={`font-mono text-xs font-semibold ${
                             ev.passed ? 'text-emerald-400' : 'text-rose-400'
@@ -1148,13 +1178,13 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
                           {ev.passed ? 'PASS' : 'FAIL'}
                         </span>
                         <span className="text-xs font-medium text-white">{ev.theorem.title}</span>
-                        <span className="font-mono text-[11px] text-[#8E8E98]">
+                        <span className="truncate font-mono text-[11px] text-[#8E8E98]">
                           {ev.theorem.module}.{ev.theorem.name}
                         </span>
                       </div>
-                      <div className="flex items-center gap-3 font-mono text-[11px] tabular-nums">
+                      <div className="flex shrink-0 items-center gap-2.5 font-mono text-[11px] tabular-nums">
                         <span className="text-[#D4D6DF]">{ev.observedValue}</span>
-                        <span className="text-[#787D8C]">{ev.marginText}</span>
+                        <span className="hidden sm:inline text-[#787D8C]">{ev.marginText}</span>
                         {isOpen ? (
                           <ChevronUp className="h-3.5 w-3.5 text-[#8E8E98]" />
                         ) : (

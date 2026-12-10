@@ -190,7 +190,10 @@ service cloud.firestore {
       && data.meshId is string && data.meshId == meshId && isValidId(data.meshId)
       && data.ownerId is string && isValidId(data.ownerId)
       && data.operatorName is string && data.operatorName.size() >= 1 && data.operatorName.size() <= 120
-      && data.providerId in ['ibm', 'ionq', 'quera', 'rigetti', 'local_wgpu']
+      && data.providerId in [
+        'google_quantum', 'ibm', 'quantinuum', 'ionq', 'quera', 'rigetti',
+        'iqm', 'pasqal', 'xanadu', 'dwave', 'aws_braket', 'local_wgpu'
+      ]
       && data.providerName is string && data.providerName.size() >= 1 && data.providerName.size() <= 80
       && data.backendId is string && data.backendId.size() >= 1 && data.backendId.size() <= 80
       && data.modality in ['superconducting_50q', 'trapped_ion_32q', 'neutral_atom_64q']
@@ -261,6 +264,43 @@ service cloud.firestore {
       )
       && data.createdAt is timestamp
       && data.updatedAt is timestamp;
+    }
+
+    function isValidVerifiedQuantumRun(data, runId) {
+      return data.keys().hasAll([
+        'id', 'ownerId', 'label', 'summary', 'qasmSource', 'providerId', 'backendId',
+        'modality', 'executionMode', 'numQubits', 'gateCount', 'optimizedGateCount',
+        'latencyReductionPct', 'mitigatedFidelityPct', 'expectationZ', 'topBitstring',
+        'shots', 'guardrailPassed', 'createdAt'
+      ])
+      && data.keys().hasOnly([
+        'id', 'ownerId', 'label', 'summary', 'qasmSource', 'providerId', 'backendId',
+        'modality', 'executionMode', 'numQubits', 'gateCount', 'optimizedGateCount',
+        'latencyReductionPct', 'mitigatedFidelityPct', 'expectationZ', 'topBitstring',
+        'shots', 'guardrailPassed', 'createdAt'
+      ])
+      && data.id is string && data.id == runId && isValidId(data.id)
+      && data.ownerId is string && isValidId(data.ownerId)
+      && data.label is string && data.label.size() >= 1 && data.label.size() <= 140
+      && data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 480
+      && data.qasmSource is string && data.qasmSource.size() >= 1 && data.qasmSource.size() <= 8000
+      && data.providerId in [
+        'google_quantum', 'ibm', 'quantinuum', 'ionq', 'quera', 'rigetti',
+        'iqm', 'pasqal', 'xanadu', 'dwave', 'aws_braket', 'local_wgpu'
+      ]
+      && data.backendId is string && data.backendId.size() >= 1 && data.backendId.size() <= 80
+      && data.modality in ['superconducting_50q', 'trapped_ion_32q', 'neutral_atom_64q']
+      && data.executionMode in ['simulated_qir', 'dry_run_calibrated', 'live_proxy_forwarded']
+      && data.numQubits is int && data.numQubits >= 1 && data.numQubits <= 64
+      && data.gateCount is int && data.gateCount >= 0 && data.gateCount <= 5000
+      && data.optimizedGateCount is int && data.optimizedGateCount >= 0 && data.optimizedGateCount <= 5000
+      && data.latencyReductionPct is number && data.latencyReductionPct >= 0 && data.latencyReductionPct <= 100
+      && data.mitigatedFidelityPct is number && data.mitigatedFidelityPct >= 0 && data.mitigatedFidelityPct <= 100
+      && data.expectationZ is number && data.expectationZ >= -1 && data.expectationZ <= 1
+      && data.topBitstring is string && data.topBitstring.size() >= 1 && data.topBitstring.size() <= 32
+      && data.shots is int && data.shots >= 1 && data.shots <= 100000
+      && data.guardrailPassed is bool
+      && data.createdAt is timestamp;
     }
 
     // --- Collection Rules ---
@@ -607,6 +647,22 @@ service cloud.firestore {
         ]);
 
       allow delete: if isValidId(reportId) && isVerified() && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    // 7. Immutable Verified Quantum Run Experience Memory (AI Chat Learning Priors)
+    match /verifiedRuns/{runId} {
+      allow get: if isValidId(runId) && isVerified() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isVerified() && (existing().ownerId == request.auth.uid || isAdmin());
+
+      allow create: if isValidId(runId)
+        && isVerified()
+        && isValidVerifiedQuantumRun(incoming(), runId)
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time;
+
+      allow update: if false;
+
+      allow delete: if isValidId(runId) && isVerified() && (existing().ownerId == request.auth.uid || isAdmin());
     }
   }
 }

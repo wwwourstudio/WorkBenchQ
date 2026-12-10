@@ -31,12 +31,12 @@ const RAIL_ITEMS: Array<{
   { id: 'chat', label: 'Chat', icon: MessageSquare },
   { id: 'research', label: 'Research', icon: Compass },
   { id: 'mesh', label: 'Mesh Supercomputer', icon: Network },
-  { id: 'overview', label: 'Overview', icon: Activity },
   { id: 'viewport', label: 'Viewport', icon: Box },
   { id: 'compiler', label: 'Compiler & QPU', icon: Cpu },
   { id: 'neural', label: 'Neural Engine', icon: BrainCircuit },
   { id: 'sweeps', label: 'Sweeps & CLI', icon: SlidersHorizontal },
   { id: 'audit', label: 'Audit & Stress', icon: ShieldCheck },
+  { id: 'overview', label: 'Overview', icon: Activity },
 ];
 
 export const AppSidebar: React.FC<AppSidebarProps> = ({
@@ -70,7 +70,6 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                   onClick={() => onSelectTab(item.id)}
                   aria-label={item.label}
                   aria-current={active ? 'page' : undefined}
-                  title={item.label}
                   className={`flex h-10 w-10 items-center justify-center rounded-lg transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-[#FF5516] ${
                     active
                       ? 'bg-white/[0.09] text-white'
@@ -105,7 +104,6 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                   onClick={() => onSelectTab('account')}
                   aria-label="Account, Systems & Settings"
                   aria-current={activeTab === 'account' ? 'page' : undefined}
-                  title="Account, Systems & Settings"
                   className={`flex h-10 w-10 items-center justify-center rounded-lg transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-[#FF5516] ${
                     activeTab === 'account'
                       ? 'bg-white/[0.09] text-white'
@@ -129,7 +127,6 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                   type="button"
                   onClick={onSignOut}
                   aria-label="Sign out"
-                  title="Sign out"
                   className="flex h-10 w-10 items-center justify-center rounded-lg text-[#8C919F] transition-colors duration-150 hover:bg-white/[0.06] hover:text-rose-300 focus-visible:outline-2 focus-visible:outline-[#FF5516]"
                 >
                   <LogOut className="h-[17px] w-[17px]" />
@@ -148,7 +145,6 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                 type="button"
                 onClick={onOpenAuth}
                 aria-label="Sign in for cloud mesh sync"
-                title="Sign in for cloud mesh sync"
                 className="flex h-10 w-10 items-center justify-center rounded-lg text-cyan-300 transition-colors duration-150 hover:bg-white/[0.06] hover:text-white focus-visible:outline-2 focus-visible:outline-[#FF5516]"
               >
                 <LogIn className="h-[17px] w-[17px]" />

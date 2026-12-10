@@ -15,10 +15,13 @@ interface ConstellationCanvasProps {
   maxResyncTicks?: number;
   slabSliceT?: number | null;
   heroMode?: boolean;
+  hideInternalHud?: boolean;
+  externalCameraCommand?: { preset: CameraPreset; seq: number } | null;
+  externalRicciOverlay?: boolean;
   heightClass?: string;
 }
 
-type CameraPreset = 'perspective' | 'top' | 'front' | 'reset';
+export type CameraPreset = 'perspective' | 'top' | 'front' | 'reset';
 
 const STATUS_LIST: readonly TileStatus[] = [
   'nominal',
@@ -84,6 +87,9 @@ export const ConstellationCanvas: React.FC<ConstellationCanvasProps> = ({
   maxResyncTicks = 32,
   slabSliceT = null,
   heroMode = false,
+  hideInternalHud = false,
+  externalCameraCommand = null,
+  externalRicciOverlay,
   heightClass = 'h-[420px]',
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
@@ -102,6 +108,7 @@ export const ConstellationCanvas: React.FC<ConstellationCanvasProps> = ({
     thresholdProximity: number;
   } | null>(null);
   const lastHoverSigRef = useRef<string>('');
+  const effectiveRicciOverlay = externalRicciOverlay ?? showRicciOverlay;
 
   const filteredTiles = useMemo(() => {
     const hasSlabMatch = slabSliceT !== null && tiles.some((x) => x.coord[3] === slabSliceT);
@@ -120,7 +127,7 @@ export const ConstellationCanvas: React.FC<ConstellationCanvasProps> = ({
     epsQ15,
     maxResyncTicks,
     heroMode,
-    showRicciOverlay,
+    showRicciOverlay: effectiveRicciOverlay,
     onSelectTile,
   });
   dataRef.current = {
@@ -129,7 +136,7 @@ export const ConstellationCanvas: React.FC<ConstellationCanvasProps> = ({
     epsQ15,
     maxResyncTicks,
     heroMode,
-    showRicciOverlay,
+    showRicciOverlay: effectiveRicciOverlay,
     onSelectTile,
   };
 
@@ -1176,7 +1183,15 @@ export const ConstellationCanvas: React.FC<ConstellationCanvasProps> = ({
     if (viewMode3D) {
       sceneHandlersRef.current.syncInstances();
     }
-  }, [filteredTiles, selectedTileId, epsQ15, maxResyncTicks, showRicciOverlay, viewMode3D]);
+  }, [filteredTiles, selectedTileId, epsQ15, maxResyncTicks, effectiveRicciOverlay, viewMode3D]);
+
+  // Apply external camera preset commands without tearing down WebGL context
+  useEffect(() => {
+    if (!externalCameraCommand || !viewMode3D) return;
+    const preset = externalCameraCommand.preset;
+    setCameraPreset(preset === 'reset' ? 'perspective' : preset);
+    sceneHandlersRef.current.applyPreset(preset);
+  }, [externalCameraCommand, viewMode3D]);
 
   // 2D Matrix Heatmap fallback when viewMode3D === false (with rAF-throttled ResizeObserver)
   useEffect(() => {
@@ -1273,7 +1288,7 @@ export const ConstellationCanvas: React.FC<ConstellationCanvasProps> = ({
   };
 
   const selectPreset = (preset: CameraPreset) => {
-    setCameraPreset(preset);
+    setCameraPreset(preset === 'reset' ? 'perspective' : preset);
     sceneHandlersRef.current.applyPreset(preset);
   };
 
@@ -1291,7 +1306,7 @@ export const ConstellationCanvas: React.FC<ConstellationCanvasProps> = ({
       )}
 
       {/* Minimal top-left static legend (no backdrop-filter over WebGL) */}
-      {!heroMode && (
+      {!heroMode && !hideInternalHud && (
         <div className="pointer-events-none absolute left-3 top-3 flex flex-wrap items-center gap-3 rounded border border-white/[0.08] bg-[#09090D]/90 px-2.5 py-1.5 font-mono text-[11px] text-[#8E8E98]">
           <span className="inline-flex items-center gap-1.5 text-white">
             <span className="h-1.5 w-1.5 rounded-full bg-white" aria-hidden="true" />
@@ -1317,7 +1332,7 @@ export const ConstellationCanvas: React.FC<ConstellationCanvasProps> = ({
       )}
 
       {/* Collapsible Bottom Instrument Dock (Zero Center Occlusion) */}
-      {viewMode3D && !heroMode && (
+      {viewMode3D && !heroMode && !hideInternalHud && (
         <div className="absolute bottom-3 left-1/2 z-10 flex -translate-x-1/2 flex-col items-center">
           <button
             type="button"

@@ -286,7 +286,14 @@
         "meshId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "operatorName": { "type": "string", "minLength": 1, "maxLength": 120 },
-        "providerId": { "type": "string", "enum": ["ibm", "ionq", "quera", "rigetti", "local_wgpu"], "maxLength": 32 },
+        "providerId": {
+          "type": "string",
+          "enum": [
+            "google_quantum", "ibm", "quantinuum", "ionq", "quera", "rigetti",
+            "iqm", "pasqal", "xanadu", "dwave", "aws_braket", "local_wgpu"
+          ],
+          "maxLength": 32
+        },
         "providerName": { "type": "string", "minLength": 1, "maxLength": 80 },
         "backendId": { "type": "string", "minLength": 1, "maxLength": 80 },
         "modality": { "type": "string", "enum": ["superconducting_50q", "trapped_ion_32q", "neutral_atom_64q"], "maxLength": 32 },
@@ -355,6 +362,45 @@
         "id", "ownerId", "title", "prompt", "agent", "interactionId",
         "reportMarkdown", "citations", "createdAt", "updatedAt"
       ]
+    },
+    "VerifiedQuantumRun": {
+      "title": "VerifiedQuantumRun",
+      "description": "Immutable verified quantum circuit execution and QIR compilation receipt used as persistent experience memory for AI Chat.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "label": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 480 },
+        "qasmSource": { "type": "string", "minLength": 1, "maxLength": 8000 },
+        "providerId": {
+          "type": "string",
+          "enum": [
+            "google_quantum", "ibm", "quantinuum", "ionq", "quera", "rigetti",
+            "iqm", "pasqal", "xanadu", "dwave", "aws_braket", "local_wgpu"
+          ],
+          "maxLength": 32
+        },
+        "backendId": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "modality": { "type": "string", "enum": ["superconducting_50q", "trapped_ion_32q", "neutral_atom_64q"], "maxLength": 32 },
+        "executionMode": { "type": "string", "enum": ["simulated_qir", "dry_run_calibrated", "live_proxy_forwarded"], "maxLength": 32 },
+        "numQubits": { "type": "integer" },
+        "gateCount": { "type": "integer" },
+        "optimizedGateCount": { "type": "integer" },
+        "latencyReductionPct": { "type": "number" },
+        "mitigatedFidelityPct": { "type": "number" },
+        "expectationZ": { "type": "number" },
+        "topBitstring": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "shots": { "type": "integer" },
+        "guardrailPassed": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "ownerId", "label", "summary", "qasmSource", "providerId", "backendId",
+        "modality", "executionMode", "numQubits", "gateCount", "optimizedGateCount",
+        "latencyReductionPct", "mitigatedFidelityPct", "expectationZ", "topBitstring",
+        "shots", "guardrailPassed", "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -393,6 +439,10 @@
     "/researchReports/{reportId}": {
       "schema": { "$ref": "#/entities/ResearchReport" },
       "description": "Cloud-saved Deep Research compiled markdown reports and cited URLs owned by verified operators."
+    },
+    "/verifiedRuns/{runId}": {
+      "schema": { "$ref": "#/entities/VerifiedQuantumRun" },
+      "description": "Immutable verified quantum circuit runs and QIR compilation receipts powering AI Chat experience memory."
     }
   }
 }

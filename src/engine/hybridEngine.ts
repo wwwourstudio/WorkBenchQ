@@ -1018,8 +1018,15 @@ export function parsePromptToSpec(line: string, current: CliRunSpec): { spec?: C
     assumeYes: lower.includes('yes') || lower.includes('confirm'),
   };
 
-  if (lower.includes('tight')) next.epsQ15 = 64;
-  else if (lower.includes('loose') || lower.includes('wide')) next.epsQ15 = 512;
+  if (lower.includes('tight')) {
+    next.epsQ15 = 64;
+  } else if (lower.includes('balanced')) {
+    next.epsQ15 = 128;
+    next.maxDeltaQ15 = 4096;
+    next.maxResyncTicks = 32;
+  } else if (lower.includes('loose') || lower.includes('wide')) {
+    next.epsQ15 = 512;
+  }
 
   if (lower.includes('strict clamp') || lower.includes('small delta')) next.maxDeltaQ15 = 1024;
   else if (lower.includes('big delta') || lower.includes('high delta')) next.maxDeltaQ15 = 8192;

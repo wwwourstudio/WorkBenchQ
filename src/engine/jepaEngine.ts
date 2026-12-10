@@ -87,7 +87,7 @@ struct JepaUniforms {
 @group(0) @binding(6) var<storage, read_write> latent_energy_out: array<i32>;
 
 @compute @workgroup_size(64, 1, 1)
-fn jepa_predict_ema_q15(@builtin(global_invocation_id) gid: vec3<u32>) {
+fn jepa_latent_ema_predict(@builtin(global_invocation_id) gid: vec3<u32>) {
   let idx = gid.x;
   if (idx >= u_jepa.patch_count) { return; }
 
