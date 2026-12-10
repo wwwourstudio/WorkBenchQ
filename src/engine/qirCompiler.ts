@@ -1,5 +1,5 @@
-import { parseQasmToGrid } from './transpiler';
-import { CircuitGateKind, CircuitGateOp, ModalityKind } from '../types/workbench';
+import { parseQasmToGrid } from './transpiler.ts';
+import type { CircuitGateKind, CircuitGateOp, ModalityKind } from '../types/workbench.ts';
 
 const ROT_GATES = new Set<CircuitGateKind>(['Rx', 'Ry', 'Rz']);
 const SELF_INVERSE_1Q = new Set<CircuitGateKind>(['H', 'X', 'Y', 'Z']);

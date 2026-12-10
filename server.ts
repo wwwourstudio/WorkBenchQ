@@ -4,22 +4,22 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import {
-  Content,
-  FunctionDeclaration,
   GoogleGenAI,
-  Part,
   ThinkingLevel,
   Type,
+  type Content,
+  type FunctionDeclaration,
+  type Part,
 } from '@google/genai';
 import {
   compileOpenQasmToLlvmIr,
   DEFAULT_QIR_NOISE_MITIGATION,
   DEFAULT_QIR_PASS_PIPELINE,
-  QirInlineMode,
-  QirLoopUnrollMode,
-} from './src/engine/qirCompiler';
-import { runQuantumCircuitSolver } from './src/engine/quantumSolver';
-import type { ModalityKind, QpuProviderId } from './src/types/workbench';
+  type QirInlineMode,
+  type QirLoopUnrollMode,
+} from './src/engine/qirCompiler.ts';
+import { runQuantumCircuitSolver } from './src/engine/quantumSolver.ts';
+import type { ModalityKind, QpuProviderId } from './src/types/workbench.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);

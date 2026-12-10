@@ -1,4 +1,4 @@
-import {
+import type {
   CircuitGateKind,
   CircuitGateOp,
   DensityMatrixSummary,
@@ -6,7 +6,7 @@ import {
   ModalityKind,
   PulseWaveformSample,
   TranspiledProgram,
-} from '../types/workbench';
+} from '../types/workbench.ts';
 
 const TWO_QUBIT_GATES = new Set<CircuitGateKind>(['CX', 'CZ', 'SWAP']);
 const ROT_GATES = new Set<CircuitGateKind>(['Rx', 'Ry', 'Rz']);

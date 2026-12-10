@@ -1,5 +1,5 @@
-import { QubitBlochState, QuantumCircuitPreset, QuantumSolverResult } from '../types/workbench';
-import { preprocessOpenQasmControlFlow } from './qirCompiler';
+import type { QubitBlochState, QuantumCircuitPreset, QuantumSolverResult } from '../types/workbench.ts';
+import { preprocessOpenQasmControlFlow } from './qirCompiler.ts';
 
 export const QUANTUM_CIRCUIT_PRESETS: QuantumCircuitPreset[] = [
   {
