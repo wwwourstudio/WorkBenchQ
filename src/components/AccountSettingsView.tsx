@@ -1,5 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { User } from 'firebase/auth';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import type { User } from 'firebase/auth';
 import {
   Activity,
   AlertCircle,
@@ -84,6 +84,168 @@ interface AccountSettingsViewProps {
   onCancelMembership?: () => Promise<void>;
 }
 
+interface NodePingResult {
+  nodeId: string;
+  backendId: string;
+  providerName: string;
+  reachable: boolean;
+  status: number;
+  latencyMs: number;
+  endpoint: string;
+  detail: string;
+}
+
+type AccountSettingsSection = 'account' | 'systems' | 'settings';
+type WebAuthnSupportState = 'checking' | 'platform_ready' | 'browser_only' | 'unsupported';
+
+interface AccountSettingsContextValue {
+  userProfile: UserProfileDoc;
+  firebaseUser: User;
+  tierName: string;
+  activeSection: AccountSettingsSection;
+  setActiveSection: (next: AccountSettingsSection) => void;
+  onOpenPricing: () => void;
+  onSignOut: () => Promise<void>;
+}
+
+const AccountSettingsContext = createContext<AccountSettingsContextValue | null>(null);
+
+export function useAccountSettingsContext(): AccountSettingsContextValue {
+  const ctx = useContext(AccountSettingsContext);
+  if (!ctx) {
+    throw new Error('useAccountSettingsContext must be used inside AccountSettingsView.');
+  }
+  return ctx;
+}
+
+function formatAuthProviderLabel(providerId: string): string {
+  if (providerId === 'google.com') return 'Google';
+  if (providerId === 'password') return 'Email & Password';
+  return providerId;
+}
+
+async function detectWebAuthnSupport(): Promise<Exclude<WebAuthnSupportState, 'checking'>> {
+  if (typeof window === 'undefined' || typeof window.PublicKeyCredential === 'undefined') {
+    return 'unsupported';
+  }
+  if (typeof window.PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable === 'function') {
+    try {
+      const ok = await window.PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable();
+      return ok ? 'platform_ready' : 'browser_only';
+    } catch {
+      return 'browser_only';
+    }
+  }
+  return 'browser_only';
+}
+
+async function probeExternalQpuGateway(node: ConnectedQpuNode): Promise<NodePingResult> {
+  const t0 = performance.now();
+  try {
+    const resp = await fetch('/api/qpu/probe', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ providerId: node.providerId }),
+    });
+    const data = (await resp.json()) as {
+      reachable?: boolean;
+      status?: number;
+      latencyMs?: number;
+      label?: string;
+      endpoint?: string;
+    };
+    const fallbackMs = Math.max(1, Math.round(performance.now() - t0));
+    const latencyMs = typeof data.latencyMs === 'number' ? data.latencyMs : fallbackMs;
+    const status = typeof data.status === 'number' ? data.status : 0;
+    const reachable = Boolean(data.reachable);
+    return {
+      nodeId: node.id,
+      backendId: node.backendId,
+      providerName: data.label ?? node.providerName,
+      reachable,
+      status,
+      latencyMs,
+      endpoint: data.endpoint ?? node.endpointUrl,
+      detail: reachable
+        ? `${node.backendId} gateway responded HTTP ${status} in ${latencyMs} ms · WGPU pre-gate synchronized`
+        : `${node.backendId} gateway probe timed out after ${latencyMs} ms — Q15 cached emulation remains active`,
+    };
+  } catch {
+    const fallbackMs = Math.max(1, Math.round(performance.now() - t0));
+    return {
+      nodeId: node.id,
+      backendId: node.backendId,
+      providerName: node.providerName,
+      reachable: false,
+      status: 0,
+      latencyMs: fallbackMs,
+      endpoint: node.endpointUrl,
+      detail: `Network error pinging ${node.backendId} via /api/qpu/probe.`,
+    };
+  }
+}
+
+const AccountProfileHeader: React.FC = () => {
+  const { userProfile, firebaseUser, tierName, onOpenPricing, onSignOut } =
+    useAccountSettingsContext();
+  const availableTokens = getTotalAvailableTokens(userProfile);
+
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/[0.08] pb-6">
+      <div className="flex items-center gap-4">
+        {userProfile.photoUrl && /^https?:\/\//i.test(userProfile.photoUrl) ? (
+          <img
+            src={userProfile.photoUrl}
+            alt={userProfile.displayName}
+            className="h-14 w-14 rounded-full object-cover ring-1 ring-white/20"
+            referrerPolicy="no-referrer"
+          />
+        ) : (
+          <div className="flex h-14 w-14 items-center justify-center rounded-full bg-[#FF5516] font-display text-xl font-semibold text-white">
+            {userProfile.displayName.charAt(0).toUpperCase()}
+          </div>
+        )}
+        <div>
+          <h1 className="font-display text-2xl font-semibold tracking-tight text-white">
+            {userProfile.displayName}
+          </h1>
+          <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-[#8E8E98]">
+            <span>{userProfile.email}</span>
+            <span aria-hidden="true">·</span>
+            <span>{tierName} Plan</span>
+            <span aria-hidden="true">·</span>
+            <span className="font-mono text-cyan-300 tabular-nums">
+              {formatTokenCount(availableTokens)} tok
+            </span>
+            <span aria-hidden="true">·</span>
+            <span className={firebaseUser.emailVerified ? 'text-emerald-400' : 'text-amber-400'}>
+              {firebaseUser.emailVerified ? 'Verified Account' : 'Email Verification Pending'}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2.5">
+        <button
+          type="button"
+          onClick={onOpenPricing}
+          className="rounded-lg border border-white/[0.14] bg-[#111116] px-4 py-2 text-xs font-medium text-white transition-colors hover:border-white/30"
+        >
+          Manage Plan
+        </button>
+        <button
+          type="button"
+          onClick={() => void onSignOut()}
+          className="flex items-center gap-1.5 rounded-lg border border-rose-500/30 bg-[#160B0D] px-3.5 py-2 text-xs font-medium text-rose-200 transition-colors hover:border-rose-500/60"
+        >
+          <LogOut className="h-3.5 w-3.5" />
+          <span>Sign out</span>
+        </button>
+      </div>
+    </div>
+  );
+};
+
 export const AccountSettingsView: React.FC<AccountSettingsViewProps> = ({
   firebaseUser,
   userProfile,
@@ -125,7 +287,7 @@ export const AccountSettingsView: React.FC<AccountSettingsViewProps> = ({
   onBuyPaygTokens,
   onCancelMembership,
 }) => {
-  const [section, setSection] = useState<'account' | 'systems' | 'settings'>('account');
+  const [section, setSection] = useState<AccountSettingsSection>('account');
   const [displayNameDraft, setDisplayNameDraft] = useState(userProfile?.displayName ?? '');
   const [savingName, setSavingName] = useState(false);
   const [buyingPackId, setBuyingPackId] = useState<string | null>(null);
@@ -134,81 +296,20 @@ export const AccountSettingsView: React.FC<AccountSettingsViewProps> = ({
   const [gpuProbeSettled, setGpuProbeSettled] = useState(false);
   const [pingingNodeId, setPingingNodeId] = useState<string | null>(null);
   const [nodePingSettled, setNodePingSettled] = useState(false);
-  const [nodePingResult, setNodePingResult] = useState<{
-    nodeId: string;
-    backendId: string;
-    providerName: string;
-    reachable: boolean;
-    status: number;
-    latencyMs: number;
-    endpoint: string;
-    detail: string;
-  } | null>(null);
+  const [nodePingResult, setNodePingResult] = useState<NodePingResult | null>(null);
   const [newWorkspaceName, setNewWorkspaceName] = useState('');
   const [savingWorkspace, setSavingWorkspace] = useState(false);
   const [verifyingBusy, setVerifyingBusy] = useState(false);
-  const [webAuthnSupport, setWebAuthnSupport] = useState<'checking' | 'platform_ready' | 'browser_only' | 'unsupported'>('checking');
+  const [webAuthnSupport, setWebAuthnSupport] = useState<WebAuthnSupportState>('checking');
   const settleTimersRef = useRef<{ gpu?: number; node?: number }>({});
 
   useEffect(() => {
+    const timers = settleTimersRef.current;
     return () => {
-      window.clearTimeout(settleTimersRef.current.gpu);
-      window.clearTimeout(settleTimersRef.current.node);
+      window.clearTimeout(timers.gpu);
+      window.clearTimeout(timers.node);
     };
   }, []);
-
-  const handlePingExternalQpu = async (node: ConnectedQpuNode) => {
-    setNodePingSettled(false);
-    setPingingNodeId(node.id);
-    const t0 = performance.now();
-    try {
-      const resp = await fetch('/api/qpu/probe', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ providerId: node.providerId }),
-      });
-      const data = (await resp.json()) as {
-        reachable?: boolean;
-        status?: number;
-        latencyMs?: number;
-        label?: string;
-        endpoint?: string;
-      };
-      const fallbackMs = Math.max(1, Math.round(performance.now() - t0));
-      const latencyMs = typeof data.latencyMs === 'number' ? data.latencyMs : fallbackMs;
-      const status = typeof data.status === 'number' ? data.status : 0;
-      const reachable = Boolean(data.reachable);
-      setNodePingResult({
-        nodeId: node.id,
-        backendId: node.backendId,
-        providerName: data.label ?? node.providerName,
-        reachable,
-        status,
-        latencyMs,
-        endpoint: data.endpoint ?? node.endpointUrl,
-        detail: reachable
-          ? `${node.backendId} gateway responded HTTP ${status} in ${latencyMs} ms · WGPU pre-gate synchronized`
-          : `${node.backendId} gateway probe timed out after ${latencyMs} ms — Q15 cached emulation remains active`,
-      });
-    } catch {
-      const fallbackMs = Math.max(1, Math.round(performance.now() - t0));
-      setNodePingResult({
-        nodeId: node.id,
-        backendId: node.backendId,
-        providerName: node.providerName,
-        reachable: false,
-        status: 0,
-        latencyMs: fallbackMs,
-        endpoint: node.endpointUrl,
-        detail: `Network error pinging ${node.backendId} via /api/qpu/probe.`,
-      });
-    } finally {
-      setPingingNodeId(null);
-      window.clearTimeout(settleTimersRef.current.node);
-      setNodePingSettled(true);
-      settleTimersRef.current.node = window.setTimeout(() => setNodePingSettled(false), 850);
-    }
-  };
 
   useEffect(() => {
     setDisplayNameDraft(userProfile?.displayName ?? '');
@@ -216,31 +317,47 @@ export const AccountSettingsView: React.FC<AccountSettingsViewProps> = ({
 
   useEffect(() => {
     let active = true;
-    if (typeof window === 'undefined' || typeof window.PublicKeyCredential === 'undefined') {
-      setWebAuthnSupport('unsupported');
-      return;
-    }
-    if (typeof window.PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable === 'function') {
-      void window.PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable()
-        .then((ok) => {
-          if (active) setWebAuthnSupport(ok ? 'platform_ready' : 'browser_only');
-        })
-        .catch(() => {
-          if (active) setWebAuthnSupport('browser_only');
-        });
-    } else {
-      setWebAuthnSupport('browser_only');
-    }
+    void detectWebAuthnSupport().then((support) => {
+      if (active) setWebAuthnSupport(support);
+    });
     return () => {
       active = false;
     };
   }, []);
 
-  if (!userProfile || !firebaseUser) {
+  const handlePingExternalQpu = useCallback(async (node: ConnectedQpuNode) => {
+    setNodePingSettled(false);
+    setPingingNodeId(node.id);
+    try {
+      const result = await probeExternalQpuGateway(node);
+      setNodePingResult(result);
+    } finally {
+      setPingingNodeId(null);
+      window.clearTimeout(settleTimersRef.current.node);
+      setNodePingSettled(true);
+      settleTimersRef.current.node = window.setTimeout(() => setNodePingSettled(false), 850);
+    }
+  }, []);
+
+  const tierDef = userProfile ? TIER_DEFINITIONS[userProfile.tier] : null;
+
+  const accountContextValue = useMemo<AccountSettingsContextValue | null>(() => {
+    if (!userProfile || !firebaseUser || !tierDef) return null;
+    return {
+      userProfile,
+      firebaseUser,
+      tierName: tierDef.name,
+      activeSection: section,
+      setActiveSection: setSection,
+      onOpenPricing,
+      onSignOut,
+    };
+  }, [userProfile, firebaseUser, tierDef, section, onOpenPricing, onSignOut]);
+
+  if (!userProfile || !firebaseUser || !tierDef || !accountContextValue) {
     return null;
   }
 
-  const tierDef = TIER_DEFINITIONS[userProfile.tier];
   const memberActive = hasActiveMembership(userProfile);
   const trialDaysLeft = getTrialDaysRemaining(userProfile);
   const availableTokens = getTotalAvailableTokens(userProfile);
@@ -248,9 +365,7 @@ export const AccountSettingsView: React.FC<AccountSettingsViewProps> = ({
     100,
     Math.round((availableTokens / Math.max(1, tierDef.includedMonthlyTokens)) * 100),
   );
-  const providers = firebaseUser.providerData.map((p) =>
-    p.providerId === 'google.com' ? 'Google' : p.providerId === 'password' ? 'Email & Password' : p.providerId,
-  );
+  const providers = firebaseUser.providerData.map((p) => formatAuthProviderLabel(p.providerId));
   const isEmailPasswordUser = firebaseUser.providerData.some((p) => p.providerId === 'password');
   const syncedQpuCount = fleetNodes.filter((n) => n.status === 'synced').length;
   const pooledQubits = fleetNodes.reduce((acc, n) => acc + (n.status === 'synced' ? n.qubitCapacity : 0), 0);
@@ -281,56 +396,10 @@ export const AccountSettingsView: React.FC<AccountSettingsViewProps> = ({
   };
 
   return (
-    <div className="mx-auto max-w-[1320px] space-y-6 px-6 py-7">
-      {/* Header Profile Summary */}
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/[0.08] pb-6">
-        <div className="flex items-center gap-4">
-          {userProfile.photoUrl ? (
-            <img
-              src={userProfile.photoUrl}
-              alt={userProfile.displayName}
-              className="h-14 w-14 rounded-full object-cover ring-1 ring-white/20"
-              referrerPolicy="no-referrer"
-            />
-          ) : (
-            <div className="flex h-14 w-14 items-center justify-center rounded-full bg-[#FF5516] font-display text-xl font-semibold text-white">
-              {userProfile.displayName.charAt(0).toUpperCase()}
-            </div>
-          )}
-          <div>
-            <h1 className="font-display text-2xl font-semibold tracking-tight text-white">
-              {userProfile.displayName}
-            </h1>
-            <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-[#8E8E98]">
-              <span>{userProfile.email}</span>
-              <span aria-hidden="true">·</span>
-              <span>{tierDef.name} Plan</span>
-              <span aria-hidden="true">·</span>
-              <span className={firebaseUser.emailVerified ? 'text-emerald-400' : 'text-amber-400'}>
-                {firebaseUser.emailVerified ? 'Verified Account' : 'Email Verification Pending'}
-              </span>
-            </div>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2.5">
-          <button
-            type="button"
-            onClick={onOpenPricing}
-            className="rounded-lg border border-white/[0.14] bg-[#111116] px-4 py-2 text-xs font-medium text-white transition-colors hover:border-white/30"
-          >
-            Manage Plan
-          </button>
-          <button
-            type="button"
-            onClick={() => void onSignOut()}
-            className="flex items-center gap-1.5 rounded-lg border border-rose-500/30 bg-[#160B0D] px-3.5 py-2 text-xs font-medium text-rose-200 transition-colors hover:border-rose-500/60"
-          >
-            <LogOut className="h-3.5 w-3.5" />
-            <span>Sign out</span>
-          </button>
-        </div>
-      </div>
+    <AccountSettingsContext.Provider value={accountContextValue}>
+      <div className="mx-auto max-w-[1320px] space-y-5 sm:space-y-6 px-4 py-4 sm:px-6 sm:py-7">
+        {/* Header Profile Summary */}
+        <AccountProfileHeader />
 
       {/* Email verification prompt when signed up with unverified email/password */}
       {!firebaseUser.emailVerified && (
@@ -367,7 +436,7 @@ export const AccountSettingsView: React.FC<AccountSettingsViewProps> = ({
       )}
 
       {/* Section Switcher */}
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="no-scrollbar -mx-1 flex flex-nowrap sm:flex-wrap items-center gap-2 overflow-x-auto px-1 sm:mx-0 sm:px-0">
         {(
           [
             { id: 'account', label: 'Account & Plan', icon: UserCheck },
@@ -382,7 +451,7 @@ export const AccountSettingsView: React.FC<AccountSettingsViewProps> = ({
               key={tab.id}
               type="button"
               onClick={() => setSection(tab.id)}
-              className={`flex items-center gap-2 rounded-lg border px-4 py-2 text-xs font-medium transition-colors ${
+              className={`flex min-h-[42px] sm:min-h-0 shrink-0 whitespace-nowrap items-center gap-2 rounded-lg border px-4 py-2 text-xs font-medium transition-colors ${
                 active
                   ? 'border-[#FF5516] bg-[#FF5516] text-white'
                   : 'border-white/[0.1] bg-[#0B0B0F] text-[#A1A1AA] hover:border-white/25 hover:text-white'
@@ -1245,6 +1314,7 @@ export const AccountSettingsView: React.FC<AccountSettingsViewProps> = ({
           </div>
         </div>
       )}
-    </div>
+      </div>
+    </AccountSettingsContext.Provider>
   );
 };

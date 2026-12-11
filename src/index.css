@@ -59,11 +59,31 @@
   textarea,
   select {
     outline-offset: 2px;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
   }
 }
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Prevent iOS Safari auto-zoom when focusing inputs/selects under 16px on mobile */
+@media (max-width: 767px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  textarea,
+  select {
+    font-size: 16px !important;
+  }
 }
 
 /* Precision Graphite Studio Hairline Surfaces */
@@ -77,26 +97,50 @@
   border: 1px solid rgba(255, 255, 255, 0.075);
 }
 
-/* Smooth GPU-composited pulsing transitions for WGPU & External QPU telemetry cards */
+/* Smooth GPU-composited glowing pulse transitions for WGPU & External QPU telemetry cards */
 @keyframes wb-telemetry-pulse {
   0%,
   100% {
     opacity: 1;
     transform: scale(1);
+    box-shadow:
+      0 0 0 1px rgba(255, 85, 22, 0.28),
+      0 0 14px -2px rgba(255, 85, 22, 0.22),
+      inset 0 0 18px -6px rgba(255, 85, 22, 0.16);
   }
   50% {
-    opacity: 0.78;
-    transform: scale(0.996);
+    opacity: 0.94;
+    transform: scale(0.998);
+    box-shadow:
+      0 0 0 1px rgba(255, 118, 62, 0.62),
+      0 0 26px 0px rgba(255, 85, 22, 0.42),
+      inset 0 0 26px -4px rgba(255, 85, 22, 0.28);
+  }
+}
+
+@keyframes wb-telemetry-fidelity-glow {
+  0%,
+  100% {
+    box-shadow:
+      0 0 0 1px rgba(34, 211, 238, 0.18),
+      0 0 12px -4px rgba(16, 185, 129, 0.18),
+      inset 0 0 14px -6px rgba(34, 211, 238, 0.1);
+  }
+  50% {
+    box-shadow:
+      0 0 0 1px rgba(34, 211, 238, 0.45),
+      0 0 22px -2px rgba(16, 185, 129, 0.34),
+      inset 0 0 22px -4px rgba(34, 211, 238, 0.2);
   }
 }
 
 @keyframes wb-telemetry-ring {
   0% {
-    opacity: 0.55;
-    transform: scale(0.99);
+    opacity: 0.58;
+    transform: scale(0.992);
   }
   70% {
-    opacity: 0.16;
+    opacity: 0.18;
     transform: scale(1.012);
   }
   100% {
@@ -116,16 +160,19 @@
 
 @keyframes wb-telemetry-settle {
   0% {
-    opacity: 0.65;
-    transform: translateY(3px) scale(0.992);
+    opacity: 0.72;
+    transform: translateY(2px) scale(0.994);
+    box-shadow: 0 0 20px -2px rgba(16, 185, 129, 0.38);
   }
   45% {
     opacity: 1;
-    transform: translateY(0) scale(1.006);
+    transform: translateY(0) scale(1.005);
+    box-shadow: 0 0 14px -4px rgba(16, 185, 129, 0.24);
   }
   100% {
     opacity: 1;
     transform: translateY(0) scale(1);
+    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0);
   }
 }
 
@@ -133,30 +180,31 @@
   position: relative;
   overflow: hidden;
   transition:
-    border-color 280ms cubic-bezier(0.16, 1, 0.3, 1),
-    background-color 280ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 320ms cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 320ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 360ms cubic-bezier(0.16, 1, 0.3, 1),
     opacity 240ms cubic-bezier(0.16, 1, 0.3, 1),
     transform 280ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .wb-telemetry-card--pinging {
-  border-color: rgba(255, 85, 22, 0.52);
-  animation: wb-telemetry-pulse 1.35s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  border-color: rgba(255, 85, 22, 0.58);
+  animation: wb-telemetry-pulse 1.5s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 }
 
 .wb-telemetry-card--pinging::before {
   content: "";
   position: absolute;
   inset: 0;
-  width: 48%;
+  width: 52%;
   pointer-events: none;
   background: linear-gradient(
     90deg,
     transparent 0%,
-    rgba(255, 85, 22, 0.16) 50%,
+    rgba(255, 118, 62, 0.22) 50%,
     transparent 100%
   );
-  animation: wb-telemetry-sweep 1.35s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  animation: wb-telemetry-sweep 1.5s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 }
 
 .wb-telemetry-card--pinging::after {
@@ -164,13 +212,33 @@
   position: absolute;
   inset: -1px;
   border-radius: inherit;
-  border: 1px solid rgba(255, 85, 22, 0.45);
+  border: 1px solid rgba(255, 102, 46, 0.52);
   pointer-events: none;
-  animation: wb-telemetry-ring 1.35s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+  animation: wb-telemetry-ring 1.5s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.wb-telemetry-card--measuring {
+  border-color: rgba(34, 211, 238, 0.34);
+  animation: wb-telemetry-fidelity-glow 2.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.wb-telemetry-card--measuring::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 45%;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(34, 211, 238, 0.14) 50%,
+    transparent 100%
+  );
+  animation: wb-telemetry-sweep 2.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 }
 
 .wb-telemetry-card--settled {
-  animation: wb-telemetry-settle 480ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: wb-telemetry-settle 560ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 .wb-telemetry-card--settled::after {
@@ -178,13 +246,13 @@
   position: absolute;
   inset: -1px;
   border-radius: inherit;
-  border: 1px solid rgba(16, 185, 129, 0.5);
+  border: 1px solid rgba(16, 185, 129, 0.55);
   pointer-events: none;
-  animation: wb-telemetry-ring 650ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: wb-telemetry-ring 680ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 .wb-telemetry-card--settled-warn::after {
-  border-color: rgba(245, 158, 11, 0.5);
+  border-color: rgba(245, 158, 11, 0.55);
 }
 
 /* Crisp graphite scrollbars */

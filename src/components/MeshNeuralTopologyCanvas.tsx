@@ -615,7 +615,7 @@ export const MeshNeuralTopologyCanvas: React.FC<MeshNeuralTopologyCanvasProps> =
           : { glyph: '○', label: 'Awaiting Online QPUs', cls: 'text-[#8C919F]' };
 
   return (
-    <div className="grid grid-rows-[auto_minmax(340px,1fr)_auto] h-full min-h-[430px] w-full overflow-hidden rounded-xl border border-white/[0.08] bg-[#12141A]">
+    <div className="grid grid-rows-[auto_minmax(260px,1fr)_auto] sm:grid-rows-[auto_minmax(340px,1fr)_auto] h-full min-h-[340px] sm:min-h-[430px] w-full overflow-hidden rounded-xl border border-white/[0.08] bg-[#12141A]">
       {/* Row 1: Dedicated Controls & Active Node Bar (Zero Canvas Overlap) */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.07] bg-[#151820] px-3 py-2">
         <div className="flex flex-wrap items-center gap-2">
@@ -627,7 +627,7 @@ export const MeshNeuralTopologyCanvas: React.FC<MeshNeuralTopologyCanvasProps> =
             <button
               type="button"
               onClick={() => setShowCuts((v) => !v)}
-              className={`rounded px-2 py-0.5 text-[11px] font-medium whitespace-nowrap transition-colors ${
+              className={`min-h-[34px] sm:min-h-0 rounded px-2.5 sm:px-2 py-0.5 text-[11px] font-medium whitespace-nowrap transition-colors ${
                 showCuts ? 'bg-cyan-500/20 text-cyan-300' : 'text-[#8C919F] hover:text-white'
               }`}
             >
@@ -636,7 +636,7 @@ export const MeshNeuralTopologyCanvas: React.FC<MeshNeuralTopologyCanvasProps> =
             <button
               type="button"
               onClick={() => setShowStabilizerRings((v) => !v)}
-              className={`rounded px-2 py-0.5 text-[11px] font-medium whitespace-nowrap transition-colors ${
+              className={`min-h-[34px] sm:min-h-0 rounded px-2.5 sm:px-2 py-0.5 text-[11px] font-medium whitespace-nowrap transition-colors ${
                 showStabilizerRings ? 'bg-emerald-500/20 text-emerald-300' : 'text-[#8C919F] hover:text-white'
               }`}
             >
@@ -645,7 +645,7 @@ export const MeshNeuralTopologyCanvas: React.FC<MeshNeuralTopologyCanvasProps> =
             <button
               type="button"
               onClick={() => setAutoOrbit((v) => !v)}
-              className={`rounded px-2 py-0.5 text-[11px] font-medium whitespace-nowrap transition-colors ${
+              className={`min-h-[34px] sm:min-h-0 rounded px-2.5 sm:px-2 py-0.5 text-[11px] font-medium whitespace-nowrap transition-colors ${
                 autoOrbit ? 'bg-white/15 text-white' : 'text-[#8C919F] hover:text-white'
               }`}
             >
@@ -655,7 +655,7 @@ export const MeshNeuralTopologyCanvas: React.FC<MeshNeuralTopologyCanvasProps> =
               type="button"
               onClick={() => resetCamRef.current()}
               title="Reset camera view"
-              className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] text-[#8C919F] hover:bg-white/10 hover:text-white whitespace-nowrap"
+              className="inline-flex min-h-[34px] sm:min-h-0 items-center gap-1 rounded px-2.5 sm:px-2 py-0.5 text-[11px] text-[#8C919F] hover:bg-white/10 hover:text-white whitespace-nowrap"
             >
               <RotateCcw className="h-3 w-3" />
               Reset
@@ -677,7 +677,7 @@ export const MeshNeuralTopologyCanvas: React.FC<MeshNeuralTopologyCanvasProps> =
       </div>
 
       {/* Row 2: Unobstructed 3D WebGL Viewport */}
-      <div className="relative h-full min-h-[340px] w-full overflow-hidden">
+      <div className="relative h-full min-h-[260px] sm:min-h-[340px] w-full overflow-hidden">
         <div
           ref={mountRef}
           className="h-full w-full"
@@ -731,16 +731,16 @@ export const MeshNeuralTopologyCanvas: React.FC<MeshNeuralTopologyCanvasProps> =
       </div>
 
       {/* Row 3: Dedicated Topology Legend Footer (Zero Canvas Overlap) */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.07] bg-[#151820] px-3 py-1.5 text-[10.5px] font-mono text-[#C8CCD6]">
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+      <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3 border-t border-white/[0.07] bg-[#151820] px-3 py-2 sm:py-1.5 text-[10.5px] font-mono text-[#C8CCD6]">
+        <div className="flex flex-wrap items-center gap-x-3 sm:gap-x-4 gap-y-1">
           <span className="text-emerald-400">● |0⟩_L Synced</span>
           <span className="text-[#FF875A]">● |1⟩_L Flipped</span>
           <span className="text-cyan-300">● JEPA Hub &amp; Cuts</span>
           <span className="text-amber-300">▲ Syndrome</span>
           <span className="text-rose-400">✖ Breach</span>
         </div>
-        <span className="text-[#8C919F] whitespace-nowrap">
-          Drag to orbit · Scroll to zoom · Click QPU sphere to inspect
+        <span className="text-[#8C919F] sm:whitespace-nowrap">
+          Drag to orbit · Pinch/scroll to zoom · Tap QPU to inspect
         </span>
       </div>
     </div>

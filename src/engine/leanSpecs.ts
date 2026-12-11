@@ -274,6 +274,12 @@ export function createDefaultEnvelope(): GateEnvelope {
     maxResyncTicks: LEAN_VERIFIED_DEFAULTS.MAX_RESYNC_TICKS,
     maxActiveExactSlots: LEAN_VERIFIED_DEFAULTS.MAX_ACTIVE_EXACT_SLOTS,
     batchWindowTicks: LEAN_VERIFIED_DEFAULTS.MIN_BATCH_WINDOW,
+    maxSqErrQ15: 2048,
+    minMarginQ15: 512,
+    clampAlphaQ15: 16384,
+    subEpsDriftCapQ15: 512,
+    seedId: 20260401,
+    windowNonce: 0,
   };
   return {
     ...base,
@@ -719,12 +725,12 @@ fn gate_packed(@builtin(global_invocation_id) gid: vec3<u32>) {
 
     if (divergent) {
         out_deltas[idx] = clamped;
-        pred_q15[idx] = clamped + pred;
+        pred_q15[idx] = clamp(clamped + pred, -32768, 32767);
         let word_idx = idx >> 5u;
         let bit_mask = 1u << (idx & 31u);
         atomicOr(&out_bitmask[word_idx], bit_mask);
         let lane = idx & 7u;
-        atomicXor(&window_digest[lane], mix_u32(u32(clamped), idx ^ u_leap.tile_count));
+        atomicXor(&window_digest[lane], mix_u32(bitcast<u32>(clamped), idx ^ u_leap.tile_count));
     } else {
         out_deltas[idx] = 0;
     }

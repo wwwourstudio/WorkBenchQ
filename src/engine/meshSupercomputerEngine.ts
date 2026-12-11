@@ -36,7 +36,10 @@ fn super_qpu_jepa_fuse(@builtin(global_invocation_id) gid: vec3<u32>) {
   let syn = syndrome_bitmap[idx];
   let syn_weight = i32(countOneBits(syn)) * 640;
 
-  let coupled = clamp(((feat * w) >> vec4<u32>(15u)) + vec4<i32>(syn_weight, -(syn_weight >> 1u), 0, 0), vec4<i32>(-32767), vec4<i32>(32767));
+  let c_feat = clamp(feat, vec4<i32>(-32768), vec4<i32>(32767));
+  let c_w = clamp(w, -32768, 32767);
+  let prod = ((c_feat * vec4<i32>(c_w)) + vec4<i32>(16384)) >> vec4<u32>(15u);
+  let coupled = clamp(prod + vec4<i32>(syn_weight, -(syn_weight >> 1u), 0, 0), vec4<i32>(-32768), vec4<i32>(32767));
   latent_out_q15[idx] = coupled;
 
   let residual = abs(coupled.x - coupled.y) + syn_weight;

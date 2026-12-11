@@ -29,6 +29,8 @@ export interface FreeWillLearnerState {
   habitConvergenceScore: number;
   anomalyTicksRemaining: number;
   lastMeanSurpriseQ15: number;
+  subEpsAccumQ15?: number[];
+  subEpsStealthTrips?: number;
 }
 
 export interface DawnCapabilityReport {
@@ -140,6 +142,8 @@ export function createInitialFreeWillState(weightsLength = 6): FreeWillLearnerSt
     habitConvergenceScore: 100,
     anomalyTicksRemaining: 0,
     lastMeanSurpriseQ15: 0,
+    subEpsAccumQ15: [],
+    subEpsStealthTrips: 0,
   };
 }
 
@@ -162,6 +166,15 @@ export function evaluateFreeWillCompaction(
   const weights = [...currentWeightsQ15];
   const fisher = [...prevState.fisherImportance];
   while (fisher.length < weights.length) fisher.push(64);
+  const subEpsAccum = Array.from(
+    { length: tiles.length },
+    (_, idx) => prevState.subEpsAccumQ15?.[idx] ?? 0,
+  );
+  const subEpsCap = Math.max(
+    1,
+    envelope.subEpsDriftCapQ15 ?? Math.max(256, envelope.epsQ15 * 4),
+  );
+  let stealthTripsThisTick = 0;
 
   const newSpikes: FreeWillSpike[] = [];
   let suppressedCount = 0;
@@ -175,8 +188,19 @@ export function evaluateFreeWillCompaction(
     const residual = t.actualQ15 - t.predQ15;
     const absRes = Math.abs(residual);
 
+    // Signed cumulative sub-epsilon stealth drift integrator
+    const rawAccum = subEpsAccum[i] + residual;
+    const stealthTripped = Math.abs(rawAccum) > subEpsCap;
+    if (stealthTripped) {
+      stealthTripsThisTick += 1;
+      subEpsAccum[i] = 0;
+    } else {
+      subEpsAccum[i] = clampQ15(rawAccum, -subEpsCap, subEpsCap);
+    }
+
     // Known state -> silently dropped at GPU subgroup ballot boundary (0 emitted bytes)
-    if (absRes <= envelope.epsQ15) {
+    // unless cumulative signed sub-epsilon drift exceeded subEpsCap
+    if (absRes <= envelope.epsQ15 && !stealthTripped) {
       suppressedCount += 1;
       // Gently reinforce Fisher stability along mastered predictable channels
       const axis = i % fisher.length;
@@ -185,14 +209,15 @@ export function evaluateFreeWillCompaction(
     }
 
     // Unpredicted Free-Will deviation detected -> emit 12-byte compact spike packet
-    totalAbsSurprise += absRes;
+    totalAbsSurprise += stealthTripped ? Math.max(absRes, Math.abs(rawAccum)) : absRes;
     const axis = i % weights.length;
     let disposition: FreeWillSpike['disposition'] = 'adapted';
 
     if (learningBoost) {
-      const sign = residual >= 0 ? 1 : -1;
+      const sign = (stealthTripped ? rawAccum : residual) >= 0 ? 1 : -1;
       const fisherDamping = 1 + (fisher[axis] >> 6);
-      const rawStep = Math.round((sign * Math.min(absRes, envelope.maxDeltaQ15)) / (16 * fisherDamping));
+      const mag = stealthTripped ? Math.max(absRes, Math.abs(rawAccum)) : absRes;
+      const rawStep = Math.round((sign * Math.min(mag, envelope.maxDeltaQ15)) / (16 * fisherDamping));
       const candidate = weights[axis] + rawStep;
       const clamped = clampQ15(candidate, -32768, 32767);
 
@@ -216,7 +241,7 @@ export function evaluateFreeWillCompaction(
         tileId: t.tileId,
         predQ15: t.predQ15,
         actualQ15: t.actualQ15,
-        surpriseDeltaQ15: residual,
+        surpriseDeltaQ15: stealthTripped ? rawAccum : residual,
         signatureHex: `0x${sig.toString(16).padStart(8, '0')}`,
         disposition,
         wireBytes: 12,
@@ -251,6 +276,8 @@ export function evaluateFreeWillCompaction(
       habitConvergenceScore,
       anomalyTicksRemaining: Math.max(0, prevState.anomalyTicksRemaining - 1),
       lastMeanSurpriseQ15: meanSurprise,
+      subEpsAccumQ15: subEpsAccum,
+      subEpsStealthTrips: (prevState.subEpsStealthTrips ?? 0) + stealthTripsThisTick,
     },
   };
 }
@@ -445,14 +472,17 @@ fn compact_free_will_dp4a(
   @builtin(subgroup_invocation_id) lane: u32,
 ) {
   let idx = gid.x;
-  let s = state_in[idx];
-  let pred = dot4I8Packed(weights_i8x4[idx & 7u], u32(s.x)) * 16;
-  let residual = s.y - pred;
-  let is_free_will = abs(residual) > env_eps_q15;
+  let in_bounds = idx < arrayLength(&state_in);
+  let safe_idx = select(0u, idx, in_bounds);
+  let s = state_in[safe_idx];
+  let pred = clamp(dot4I8Packed(weights_i8x4[safe_idx & 7u], u32(s.x)) * 16, -32768, 32767);
+  let residual = clamp(s.y - pred, -32768, 32767);
+  let is_free_will = in_bounds && (abs(residual) > env_eps_q15);
 
-  // Subgroup ballot suppresses known states in L1 registers
-  let ballot = subgroupBallot(is_free_will);
-  if (!is_free_will) { return; }
+  // Uniform-wave subgroup reduction executes unconditionally before any lane divergence
+  let wave_mask = subgroupOr(select(0u, 1u << (lane & 31u), is_free_will));
+  let wave_count = countOneBits(wave_mask);
+  if (wave_count == 0u || !is_free_will) { return; }
 
   let slot = atomicAdd(&spike_count, 1u);
   compacted_spikes[slot] = FreeWillSpike(
@@ -726,10 +756,14 @@ export async function runFreeWillKernelBenchmark(
         computeElapsedUs = Math.max(12, Math.round((performance.now() - computeT0) * 1000));
         compacted = new Uint32Array(readCnt.getMappedRange())[0] ?? 0;
         const sampleWords = new Int32Array(readOut.getMappedRange());
-        const mixCount = Math.min(sampleWords.length, Math.max(4, compacted * 4));
-        for (let k = 0; k < mixCount; k++) {
-          hash = mixU32(hash, sampleWords[k] >>> 0);
+        const entryCount = Math.min(Math.floor(sampleWords.length / 4), compacted);
+        let xorDigest = 0;
+        for (let k = 0; k < entryCount; k++) {
+          const laneId = sampleWords[k * 4] >>> 0;
+          const clampedRes = sampleWords[k * 4 + 3] >>> 0;
+          xorDigest = (xorDigest ^ mixU32(laneId, clampedRes)) >>> 0;
         }
+        hash = mixU32(hash, xorDigest);
         suppressed = Math.max(0, n - compacted);
         executionPath = 'webgpu_hardware';
       } finally {
@@ -752,9 +786,10 @@ export async function runFreeWillKernelBenchmark(
     executionPath = 'typed_simd_parity';
   }
 
-  // Deterministic mode-accurate SIMD-parity verification path
+  // Deterministic mode-accurate SIMD-parity verification path (commutative lane-XOR digest)
   if (executionPath === 'typed_simd_parity') {
     computeT0 = performance.now();
+    let xorDigest = 0;
     for (let i = 0; i < n; i++) {
       const tile = tiles[i % tiles.length];
       const w = weightsQ15[i % weightsQ15.length] ?? 0;
@@ -781,15 +816,16 @@ export async function runFreeWillKernelBenchmark(
       }
       if (Math.abs(residual) > envelope.epsQ15) {
         compacted += 1;
-        hash = mixU32(hash, (tile.tileId ^ residual) >>> 0);
+        const clampedRes = clampQ15(residual, -envelope.maxDeltaQ15, envelope.maxDeltaQ15);
+        xorDigest = (xorDigest ^ mixU32(i >>> 0, clampedRes >>> 0)) >>> 0;
       } else {
         suppressed += 1;
       }
     }
+    hash = mixU32(hash, xorDigest);
     computeElapsedUs = Math.max(10, Math.round((performance.now() - computeT0) * 1000));
-  } else {
-    hash = mixU32(hash, (compacted << 8) ^ suppressed);
   }
+  hash = mixU32(hash, ((compacted << 8) ^ suppressed) >>> 0);
 
   const elapsedUs = computeElapsedUs || 16;
   const abiStride = getKernelAbiLayout(mode).strideBytes;

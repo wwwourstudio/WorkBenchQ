@@ -138,7 +138,7 @@ fn gate_packed(@builtin(global_invocation_id) gid: vec3<u32>) {
 
     if (divergent) {
         out_deltas[idx] = clamped;
-        pred_q15[idx] = pred + clamped;
+        pred_q15[idx] = clamp(pred + clamped, -32768, 32767);
         let word_idx = idx >> 5u;
         let bit_mask = 1u << (idx & 31u);
         atomicOr(&out_bitmask[word_idx], bit_mask);
@@ -157,10 +157,35 @@ export function mixU32(a: number, b: number): number {
   return (x ^ (x >>> 16)) >>> 0;
 }
 
-export function clampQ15(x: number, lo = -32768, hi = 32767): number {
-  if (x < lo) return lo;
-  if (x > hi) return hi;
-  return x | 0;
+export const Q15_MIN = -32768;
+export const Q15_MAX = 32767;
+export const Q15_HALF = 16384;
+
+export function clampQ15(x: number, lo = Q15_MIN, hi = Q15_MAX): number {
+  const xi = Math.trunc(x) | 0;
+  if (xi < lo) return lo;
+  if (xi > hi) return hi;
+  return xi;
+}
+
+export function mulQ15(a: number, b: number): number {
+  const ca = clampQ15(a);
+  const cb = clampQ15(b);
+  return clampQ15((ca * cb + Q15_HALF) >> 15);
+}
+
+export function clampStepQ15(pred: number, target: number, alphaQ15: number): number {
+  const cp = clampQ15(pred);
+  const ct = clampQ15(target);
+  const ca = clampQ15(alphaQ15, 0, Q15_MAX);
+  const diff = clampQ15(ct - cp);
+  const step = mulQ15(diff, ca);
+  return clampQ15(cp + step);
+}
+
+export function sigmoidQ15(xQ15: number): number {
+  const cx = clampQ15(xQ15);
+  return clampQ15(Math.trunc((cx + 32768) / 2), 0, Q15_MAX);
 }
 
 export function encodeResidual3Bit(deltaQ15: number, maxDeltaQ15: number): number {

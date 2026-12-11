@@ -70,7 +70,7 @@ const INITIAL_PREDICTOR_WEIGHTS = [15900, 14600, 16800, 14200, 15100, 16200, 149
 
 export const WGSL_JEPA_PREDICTOR = `// WorkBench Q15 Joint-Embedding Predictive Architecture (JEPA) Kernel
 // Encodes unmasked context tiles -> predicts masked target embeddings s_y_hat = P_phi(s_x, z)
-// Zero pixel/statevector reconstruction; stop-gradient EMA target encoder avoids noise collapse.
+// Zero pixel/statevector reconstruction; weights are read-only during dispatch (EMA runs post-pass).
 struct JepaUniforms {
   ema_tau_q15: i32,
   eps_latent_q15: i32,
@@ -81,10 +81,17 @@ struct JepaUniforms {
 @group(0) @binding(0) var<uniform> u_jepa: JepaUniforms;
 @group(0) @binding(1) var<storage, read> context_s_x: array<vec4<i32>>;
 @group(0) @binding(2) var<storage, read> action_z: array<vec4<i32>>;
-@group(0) @binding(3) var<storage, read_write> online_theta: array<i32>;
-@group(0) @binding(4) var<storage, read_write> ema_target_theta: array<i32>;
+@group(0) @binding(3) var<storage, read> online_theta: array<i32>;
+@group(0) @binding(4) var<storage, read> ema_target_theta: array<i32>;
 @group(0) @binding(5) var<storage, read_write> pred_s_y: array<vec4<i32>>;
 @group(0) @binding(6) var<storage, read_write> latent_energy_out: array<i32>;
+
+fn mul_q15_vec4(a: vec4<i32>, b_scalar: i32) -> vec4<i32> {
+  let ca = clamp(a, vec4<i32>(-32768), vec4<i32>(32767));
+  let cb = clamp(b_scalar, -32768, 32767);
+  let prod = (ca * vec4<i32>(cb) + vec4<i32>(16384)) >> vec4<u32>(15u);
+  return clamp(prod, vec4<i32>(-32768), vec4<i32>(32767));
+}
 
 @compute @workgroup_size(64, 1, 1)
 fn jepa_latent_ema_predict(@builtin(global_invocation_id) gid: vec3<u32>) {
@@ -97,20 +104,14 @@ fn jepa_latent_ema_predict(@builtin(global_invocation_id) gid: vec3<u32>) {
   let w_online = online_theta[axis];
   let w_target = ema_target_theta[axis];
 
-  // Action-conditioned Q15 latent transition P_phi(s_x, z)
-  let s_hat = clamp(((sx * w_online) >> 15) + (z >> 2), vec4<i32>(-32767), vec4<i32>(32767));
-  let s_ema = clamp((sx * w_target) >> 15, vec4<i32>(-32767), vec4<i32>(32767));
+  // Action-conditioned Q15 latent transition P_phi(s_x, z) with rounded saturating mul_q15
+  let s_hat = clamp(mul_q15_vec4(sx, w_online) + (z >> vec4<u32>(2u)), vec4<i32>(-32768), vec4<i32>(32767));
+  let s_ema = mul_q15_vec4(sx, w_target);
   pred_s_y[idx] = s_hat;
 
   let diff = abs(s_ema - s_hat);
-  let energy = (diff.x + diff.y + diff.z + diff.w) >> 2;
+  let energy = (diff.x + diff.y + diff.z + diff.w) >> 2u;
   latent_energy_out[idx] = select(0, energy, energy > u_jepa.eps_latent_q15);
-
-  // Stop-gradient EMA update along axis lane 0
-  if (idx < 8u) {
-    let one_minus_tau = 32768 - u_jepa.ema_tau_q15;
-    ema_target_theta[idx] = ((w_target * u_jepa.ema_tau_q15) + (w_online * one_minus_tau)) >> 15;
-  }
 }`;
 
 export function createInitialJepaState(config: JepaConfig = DEFAULT_JEPA_CONFIG): JepaWorldModelState {

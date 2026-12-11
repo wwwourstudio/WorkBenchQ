@@ -12,7 +12,10 @@ function detectModuleFetchError(raw: string): boolean {
     raw.includes('Failed to fetch dynamically imported module') ||
     raw.includes('Importing a module script failed') ||
     raw.includes('Loading chunk') ||
-    raw.includes('ChunkLoadError')
+    raw.includes('ChunkLoadError') ||
+    raw.includes("Cannot read properties of null (reading 'useState')") ||
+    raw.includes("Cannot read properties of null (reading 'useContext')") ||
+    raw.includes('Invalid hook call')
   );
 }
 
@@ -38,7 +41,7 @@ export class ErrorBoundary extends React.Component<
     let safeMessage = raw;
     if (isModuleFetchError) {
       safeMessage =
-        'A workspace module could not be loaded while the server was restarting. Retrying automatically or click Retry View.';
+        'A workspace module fell out of sync after an update. Click Reload WorkBench or wait a moment for automatic recovery.';
     } else if (raw.startsWith('{') && raw.includes('"operationType"')) {
       try {
         const parsed = JSON.parse(raw) as {

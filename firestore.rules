@@ -303,6 +303,58 @@ service cloud.firestore {
       && data.createdAt is timestamp;
     }
 
+    function isValidWikiPaper(data, paperId) {
+      return data.keys().hasAll([
+        'id', 'ownerId', 'title', 'domain', 'abstract', 'methodology', 'empiricalTelemetry',
+        'summaryPoints', 'theoremName', 'leanSource', 'witnessSource', 'statementSha256',
+        'axiomTier', 'compilerMode', 'repairIterations', 'repairLog', 'qaPairs',
+        'jepaTaught', 'jepaGeneration', 'jepaOodBeforeQ15', 'jepaOodAfterQ15',
+        'freivaldsPassed', 'citationsCount', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'id', 'ownerId', 'title', 'domain', 'abstract', 'methodology', 'empiricalTelemetry',
+        'summaryPoints', 'theoremName', 'leanSource', 'witnessSource', 'statementSha256',
+        'axiomTier', 'compilerMode', 'repairIterations', 'repairLog', 'qaPairs',
+        'jepaTaught', 'jepaGeneration', 'jepaOodBeforeQ15', 'jepaOodAfterQ15',
+        'freivaldsPassed', 'citationsCount', 'createdAt', 'updatedAt'
+      ])
+      && data.id is string && data.id == paperId && isValidId(data.id)
+      && data.ownerId is string && isValidId(data.ownerId)
+      && data.title is string && data.title.size() >= 1 && data.title.size() <= 220
+      && data.domain in ['q15_core', 'quantum_control', 'dynamical_physics', 'robotics_control', 'materials_lattice']
+      && data.abstract is string && data.abstract.size() >= 1 && data.abstract.size() <= 2400
+      && data.methodology is string && data.methodology.size() >= 1 && data.methodology.size() <= 2400
+      && data.empiricalTelemetry is string && data.empiricalTelemetry.size() >= 1 && data.empiricalTelemetry.size() <= 1200
+      && data.summaryPoints is list && data.summaryPoints.size() >= 1 && data.summaryPoints.size() <= 8
+      && data.summaryPoints[0] is string && data.summaryPoints[0].size() <= 320
+      && data.theoremName is string && data.theoremName.size() >= 1 && data.theoremName.size() <= 120
+      && data.leanSource is string && data.leanSource.size() >= 1 && data.leanSource.size() <= 12000
+      && data.witnessSource is string && data.witnessSource.size() >= 1 && data.witnessSource.size() <= 6000
+      && data.statementSha256 is string && data.statementSha256.size() >= 16 && data.statementSha256.size() <= 128
+      && data.axiomTier == 'tier1'
+      && data.compilerMode in ['lean4_kernel', 'hybrid_ast_verifier']
+      && data.repairIterations is int && data.repairIterations >= 0 && data.repairIterations <= 10
+      && data.repairLog is list && data.repairLog.size() <= 8
+      && data.qaPairs is list && data.qaPairs.size() <= 16
+      && (
+        data.qaPairs.size() == 0
+        || (
+          data.qaPairs[0] is map
+          && data.qaPairs[0].keys().hasOnly(['id', 'question', 'answer', 'citedTheorem'])
+          && data.qaPairs[0].question is string && data.qaPairs[0].question.size() <= 320
+          && data.qaPairs[0].answer is string && data.qaPairs[0].answer.size() <= 1400
+        )
+      )
+      && data.jepaTaught is bool
+      && data.jepaGeneration is int && data.jepaGeneration >= 0 && data.jepaGeneration <= 1000000
+      && data.jepaOodBeforeQ15 is int && data.jepaOodBeforeQ15 >= 0 && data.jepaOodBeforeQ15 <= 1000000
+      && data.jepaOodAfterQ15 is int && data.jepaOodAfterQ15 >= 0 && data.jepaOodAfterQ15 <= 1000000
+      && data.freivaldsPassed is bool
+      && data.citationsCount is int && data.citationsCount >= 0 && data.citationsCount <= 1000000
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
     // --- Collection Rules ---
 
     // 1. User Profiles, 7-Day Trial, Token Metering & Membership-Gated PAYG (PII-isolated)
@@ -663,6 +715,34 @@ service cloud.firestore {
       allow update: if false;
 
       allow delete: if isValidId(runId) && isVerified() && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    // 8. Self-Evolving Lean-Verified Scientific Wiki Papers
+    match /wikiPapers/{paperId} {
+      allow get: if isValidId(paperId) && isVerified() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isVerified() && (existing().ownerId == request.auth.uid || isAdmin());
+
+      allow create: if isValidId(paperId)
+        && isVerified()
+        && isValidWikiPaper(incoming(), paperId)
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(paperId)
+        && isVerified()
+        && (existing().ownerId == request.auth.uid || isAdmin())
+        && isValidWikiPaper(incoming(), paperId)
+        && incoming().id == existing().id
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'citationsCount', 'qaPairs', 'jepaTaught', 'jepaGeneration',
+          'jepaOodBeforeQ15', 'jepaOodAfterQ15', 'freivaldsPassed', 'updatedAt'
+        ]);
+
+      allow delete: if isValidId(paperId) && isVerified() && (existing().ownerId == request.auth.uid || isAdmin());
     }
   }
 }

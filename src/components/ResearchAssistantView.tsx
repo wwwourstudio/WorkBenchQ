@@ -560,15 +560,15 @@ export const ResearchAssistantView: React.FC<ResearchAssistantViewProps> = ({
   } as const;
 
   return (
-    <div className="mx-auto max-w-[1440px] space-y-6 px-6 py-7">
+    <div className="mx-auto max-w-[1440px] space-y-5 sm:space-y-6 px-4 py-4 sm:px-6 sm:py-7">
       {/* Header Row */}
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-white/[0.08] pb-5">
+      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-white/[0.08] pb-4 sm:pb-5">
         <div>
           <div className="flex items-center gap-2 font-mono text-[11px] text-[#FF5516]">
             <Compass className="h-3.5 w-3.5" />
             <span>Autonomous Deep Research</span>
           </div>
-          <h1 className="mt-1.5 font-display text-2xl font-semibold tracking-tight text-white">
+          <h1 className="mt-1.5 font-display text-xl sm:text-2xl font-semibold tracking-tight text-white">
             Multi-Step Web Investigation &amp; Cited Reports
           </h1>
           <p className="mt-1 text-xs text-[#8E8E98]">
@@ -576,13 +576,13 @@ export const ResearchAssistantView: React.FC<ResearchAssistantViewProps> = ({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center rounded-lg border border-white/[0.08] bg-[#0B0B0F] p-1 text-xs">
+        <div className="flex w-full sm:w-auto flex-wrap items-center gap-2">
+          <div className="flex flex-1 sm:flex-none items-center rounded-lg border border-white/[0.08] bg-[#0B0B0F] p-1 text-xs">
             <button
               type="button"
               disabled={isRunning}
               onClick={() => setAgentModel('deep-research-preview-04-2026')}
-              className={`rounded-md px-3 py-1.5 font-medium transition-colors ${
+              className={`min-h-[38px] sm:min-h-0 flex-1 sm:flex-none rounded-md px-3 py-1.5 font-medium transition-colors ${
                 agentModel === 'deep-research-preview-04-2026'
                   ? 'bg-[#FF5516] text-white'
                   : 'text-[#8E8E98] hover:text-white'
@@ -594,7 +594,7 @@ export const ResearchAssistantView: React.FC<ResearchAssistantViewProps> = ({
               type="button"
               disabled={isRunning}
               onClick={() => setAgentModel('deep-research-max-preview-04-2026')}
-              className={`rounded-md px-3 py-1.5 font-medium transition-colors ${
+              className={`min-h-[38px] sm:min-h-0 flex-1 sm:flex-none rounded-md px-3 py-1.5 font-medium transition-colors ${
                 agentModel === 'deep-research-max-preview-04-2026'
                   ? 'bg-[#FF5516] text-white'
                   : 'text-[#8E8E98] hover:text-white'
@@ -608,7 +608,7 @@ export const ResearchAssistantView: React.FC<ResearchAssistantViewProps> = ({
             type="button"
             disabled={isRunning}
             onClick={() => setCollaborativePlanning((c) => !c)}
-            className={`rounded-lg border px-3 py-2 text-xs font-medium transition-colors ${
+            className={`min-h-[40px] sm:min-h-0 w-full sm:w-auto rounded-lg border px-3 py-2 text-xs font-medium transition-colors ${
               collaborativePlanning
                 ? 'border-[#FF5516]/60 bg-[#FF5516]/12 text-white'
                 : 'border-white/[0.08] bg-[#0B0B0F] text-[#8E8E98] hover:text-white'
@@ -620,7 +620,7 @@ export const ResearchAssistantView: React.FC<ResearchAssistantViewProps> = ({
       </div>
 
       {/* Research Question Composer */}
-      <div className="rounded-xl border border-white/[0.09] bg-[#181A21]/92 p-5">
+      <div className="rounded-xl border border-white/[0.09] bg-[#181A21]/92 p-4 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-3 pb-3">
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <span className="text-[#8E8E98]">Tools:</span>
@@ -836,7 +836,7 @@ export const ResearchAssistantView: React.FC<ResearchAssistantViewProps> = ({
                 </span>
               </div>
 
-              <div className="mt-3 grid grid-cols-4 gap-1 font-mono text-[10px]">
+              <div className="mt-3 grid grid-cols-2 sm:grid-cols-4 gap-1.5 sm:gap-1 font-mono text-[10.5px] sm:text-[10px]">
                 {(
                   [
                     { key: 'plan', label: '1. Plan', state: stageStatus.plan },
@@ -964,25 +964,51 @@ export const ResearchAssistantView: React.FC<ResearchAssistantViewProps> = ({
                   <span>Cited Sources ({session.citations.length})</span>
                 </div>
                 <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
-                  {session.citations.map((src, idx) => (
-                    <a
-                      key={src.url}
-                      href={src.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="block rounded-lg border border-white/[0.06] bg-[#111319] p-2.5 transition-colors hover:border-[#FF5516]/50"
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <span className="text-xs font-medium text-white line-clamp-2">
-                          {idx + 1}. {src.title}
-                        </span>
-                        <ExternalLink className="h-3 w-3 shrink-0 text-[#8E8E98]" />
-                      </div>
-                      <div className="mt-1 truncate font-mono text-[10.5px] text-[#6B6B76]">
-                        {src.url}
-                      </div>
-                    </a>
-                  ))}
+                  {session.citations.map((src, idx) => {
+                    let safeHref: string | null = null;
+                    try {
+                      const parsed = new URL(src.url);
+                      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+                        safeHref = parsed.toString();
+                      }
+                    } catch {
+                      safeHref = null;
+                    }
+                    if (!safeHref) {
+                      return (
+                        <div
+                          key={`${src.url}-${idx}`}
+                          className="block rounded-lg border border-white/[0.06] bg-[#111319] p-2.5"
+                        >
+                          <div className="text-xs font-medium text-white line-clamp-2">
+                            {idx + 1}. {src.title}
+                          </div>
+                          <div className="mt-1 truncate font-mono text-[10.5px] text-[#6B6B76]">
+                            {src.url}
+                          </div>
+                        </div>
+                      );
+                    }
+                    return (
+                      <a
+                        key={`${safeHref}-${idx}`}
+                        href={safeHref}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="block rounded-lg border border-white/[0.06] bg-[#111319] p-2.5 transition-colors hover:border-[#FF5516]/50"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <span className="text-xs font-medium text-white line-clamp-2">
+                            {idx + 1}. {src.title}
+                          </span>
+                          <ExternalLink className="h-3 w-3 shrink-0 text-[#8E8E98]" />
+                        </div>
+                        <div className="mt-1 truncate font-mono text-[10.5px] text-[#6B6B76]">
+                          {safeHref}
+                        </div>
+                      </a>
+                    );
+                  })}
                 </div>
               </div>
             )}

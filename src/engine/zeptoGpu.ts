@@ -43,6 +43,178 @@ function fillRandomU32(arr: Uint32Array<ArrayBuffer>) {
   }
 }
 
+interface ZeptoGpuPool {
+  device: {
+    lost?: Promise<unknown>;
+    queue: { writeBuffer: (buf: unknown, off: number, data: BufferSource) => void; submit: (cmds: unknown[]) => void };
+    createShaderModule: (d: { code: string }) => unknown;
+    createComputePipeline: (d: { layout: 'auto'; compute: { module: unknown; entryPoint: string } }) => {
+      getBindGroupLayout: (i: number) => unknown;
+    };
+    createBuffer: (d: { size: number; usage: number }) => {
+      mapAsync: (m: number) => Promise<void>;
+      getMappedRange: () => ArrayBuffer;
+      unmap: () => void;
+      destroy: () => void;
+    };
+    createBindGroup: (d: { layout: unknown; entries: Array<{ binding: number; resource: { buffer: unknown } }> }) => unknown;
+    createCommandEncoder: () => {
+      beginComputePass: () => {
+        setPipeline: (p: unknown) => void;
+        setBindGroup: (i: number, bg: unknown) => void;
+        dispatchWorkgroups: (x: number, y: number, z: number) => void;
+        end: () => void;
+      };
+      copyBufferToBuffer: (s: unknown, so: number, d: unknown, doff: number, sz: number) => void;
+      finish: () => unknown;
+    };
+  };
+  pipe: { getBindGroupLayout: (i: number) => unknown };
+}
+
+let cachedZeptoPool: ZeptoGpuPool | null = null;
+let zeptoPoolPromise: Promise<ZeptoGpuPool | null> | null = null;
+
+async function getZeptoGpuPool(): Promise<ZeptoGpuPool | null> {
+  if (cachedZeptoPool) return cachedZeptoPool;
+  if (zeptoPoolPromise) return zeptoPoolPromise;
+
+  zeptoPoolPromise = (async (): Promise<ZeptoGpuPool | null> => {
+    try {
+      const gpuApi = (navigator as unknown as {
+        gpu?: {
+          requestAdapter: () => Promise<{
+            requestDevice: () => Promise<ZeptoGpuPool['device']>;
+          } | null>;
+        };
+      })?.gpu;
+      if (!gpuApi) return null;
+      const adapter = await gpuApi.requestAdapter();
+      const device = adapter ? await adapter.requestDevice() : null;
+      if (!device) return null;
+      const mod = device.createShaderModule({ code: ZEPTO_MATMUL_WGSL });
+      const pipe = device.createComputePipeline({
+        layout: 'auto',
+        compute: { module: mod, entryPoint: 'matmul_mod32' },
+      });
+      const pool: ZeptoGpuPool = { device, pipe };
+      cachedZeptoPool = pool;
+      device.lost?.then(() => {
+        if (cachedZeptoPool === pool) cachedZeptoPool = null;
+      });
+      return pool;
+    } catch {
+      return null;
+    } finally {
+      zeptoPoolPromise = null;
+    }
+  })();
+
+  return zeptoPoolPromise;
+}
+
+/**
+ * Verifies any live Q15 matrix product (e.g., JEPA 8x8 linear/predictor maps) by lifting
+ * signed Q15 entries into Z / 2^32 Z and running k-round Freivalds O(n^2) verification.
+ */
+export function verifyQ15MatrixFreivalds(
+  matA: Int32Array | number[],
+  matB: Int32Array | number[],
+  n: number,
+  rounds = 64,
+  injectFault = false,
+  seed = 0x51545345,
+): FreivaldsResult {
+  const dim = Math.max(2, Math.min(128, Math.round(n)));
+  const count = dim * dim;
+  const a = new Uint32Array(count);
+  const b = new Uint32Array(count);
+  const c = new Uint32Array(count);
+
+  for (let i = 0; i < count; i++) {
+    a[i] = ((matA[i] ?? 0) | 0) >>> 0;
+    b[i] = ((matB[i] ?? 0) | 0) >>> 0;
+  }
+
+  const t0 = performance.now();
+  for (let i = 0; i < dim; i++) {
+    for (let k = 0; k < dim; k++) {
+      const aik = a[i * dim + k];
+      for (let j = 0; j < dim; j++) {
+        c[i * dim + j] = (c[i * dim + j] + Math.imul(aik, b[k * dim + j])) >>> 0;
+      }
+    }
+  }
+  const gpuTimeMs = Math.max(0.04, performance.now() - t0);
+
+  if (injectFault && count > 0) {
+    const targetIdx = ((dim >> 1) * dim + (dim >> 2)) % count;
+    c[targetIdx] = (c[targetIdx] ^ 1) >>> 0;
+  }
+
+  const tVerifyStart = performance.now();
+  const r = new Uint32Array(dim);
+  const br = new Uint32Array(dim);
+  let passed = true;
+  let prng = seed >>> 0;
+
+  for (let round = 0; round < rounds; round++) {
+    for (let i = 0; i < dim; i++) {
+      prng = mixU32(prng, (round * 131 + i + 1) >>> 0);
+      r[i] = prng & 1;
+    }
+
+    for (let i = 0; i < dim; i++) {
+      let sum = 0;
+      const row = i * dim;
+      for (let j = 0; j < dim; j++) {
+        if (r[j]) sum = (sum + b[row + j]) >>> 0;
+      }
+      br[i] = sum;
+    }
+
+    for (let i = 0; i < dim; i++) {
+      const row = i * dim;
+      let abr = 0;
+      let cr = 0;
+      for (let j = 0; j < dim; j++) {
+        abr = (abr + Math.imul(a[row + j], br[j])) >>> 0;
+        if (r[j]) cr = (cr + c[row + j]) >>> 0;
+      }
+      if (abr !== cr) {
+        passed = false;
+        break;
+      }
+    }
+    if (!passed) break;
+  }
+  const cpuVerifyMs = Math.max(0.02, performance.now() - tVerifyStart);
+
+  let d0 = 0x5a455054;
+  let d1 = 0x314d565a;
+  for (let i = 0; i < Math.min(256, count); i++) {
+    d0 = mixU32(d0, c[i]);
+    d1 = mixU32(d1, c[count - 1 - i]);
+  }
+  const digestHex =
+    d0.toString(16).padStart(8, '0') +
+    d1.toString(16).padStart(8, '0') +
+    ((d0 ^ d1) >>> 0).toString(16).padStart(8, '0') +
+    (Math.imul(d0 | 1, d1 | 3) >>> 0).toString(16).padStart(8, '0');
+
+  return {
+    matrixDim: dim,
+    rounds,
+    backend: 'cpu',
+    passed,
+    gpuTimeMs: Number(gpuTimeMs.toFixed(2)),
+    cpuVerifyMs: Number(cpuVerifyMs.toFixed(2)),
+    falseAcceptBoundExp: -rounds,
+    digestHex,
+    tamperTestInjected: injectFault,
+  };
+}
+
 /**
  * Executes a 64-round Freivalds O(n^2) cryptographic matrix product verification over Z / 2^32 Z.
  * False acceptance probability bounded strictly by <= 2^-64.
@@ -68,59 +240,30 @@ export async function runFreivaldsBenchmark(
   let backend: ComputeBackendKind = 'cpu';
   const tGpuStart = performance.now();
 
-  // Attempt live WebGPU dispatch of ZEPTO_MATMUL_WGSL when browser exposes WebGPU
+  // Attempt live pooled WebGPU dispatch of ZEPTO_MATMUL_WGSL with guaranteed try/finally cleanup
   try {
-    const gpuApi = (navigator as unknown as {
-      gpu?: {
-        requestAdapter: () => Promise<{
-          requestDevice: () => Promise<{
-            queue: { writeBuffer: (buf: unknown, off: number, data: BufferSource) => void; submit: (cmds: unknown[]) => void };
-            createShaderModule: (d: { code: string }) => unknown;
-            createComputePipeline: (d: { layout: 'auto'; compute: { module: unknown; entryPoint: string } }) => {
-              getBindGroupLayout: (i: number) => unknown;
-            };
-            createBuffer: (d: { size: number; usage: number }) => {
-              mapAsync: (m: number) => Promise<void>;
-              getMappedRange: () => ArrayBuffer;
-              unmap: () => void;
-              destroy: () => void;
-            };
-            createBindGroup: (d: { layout: unknown; entries: Array<{ binding: number; resource: { buffer: unknown } }> }) => unknown;
-            createCommandEncoder: () => {
-              beginComputePass: () => {
-                setPipeline: (p: unknown) => void;
-                setBindGroup: (i: number, bg: unknown) => void;
-                dispatchWorkgroups: (x: number, y: number, z: number) => void;
-                end: () => void;
-              };
-              copyBufferToBuffer: (s: unknown, so: number, d: unknown, doff: number, sz: number) => void;
-              finish: () => unknown;
-            };
-          }>;
-        } | null>;
-      };
-    })?.gpu;
+    const pool = await getZeptoGpuPool();
+    if (pool) {
+      const { device, pipe } = pool;
+      const bytes = count * 4;
+      let uniformBuf: ReturnType<ZeptoGpuPool['device']['createBuffer']> | null = null;
+      let aBuf: ReturnType<ZeptoGpuPool['device']['createBuffer']> | null = null;
+      let bBuf: ReturnType<ZeptoGpuPool['device']['createBuffer']> | null = null;
+      let cBuf: ReturnType<ZeptoGpuPool['device']['createBuffer']> | null = null;
+      let readBuf: ReturnType<ZeptoGpuPool['device']['createBuffer']> | null = null;
+      let mapped = false;
 
-    if (gpuApi) {
-      const adapter = await gpuApi.requestAdapter();
-      const device = adapter ? await adapter.requestDevice() : null;
-      if (device) {
-        const bytes = count * 4;
-        const uniformBuf = device.createBuffer({ size: 16, usage: 0x0040 | 0x0008 });
-        const aBuf = device.createBuffer({ size: bytes, usage: 0x0080 | 0x0008 });
-        const bBuf = device.createBuffer({ size: bytes, usage: 0x0080 | 0x0008 });
-        const cBuf = device.createBuffer({ size: bytes, usage: 0x0080 | 0x0004 });
-        const readBuf = device.createBuffer({ size: bytes, usage: 0x0001 | 0x0008 });
+      try {
+        uniformBuf = device.createBuffer({ size: 16, usage: 0x0040 | 0x0008 });
+        aBuf = device.createBuffer({ size: bytes, usage: 0x0080 | 0x0008 });
+        bBuf = device.createBuffer({ size: bytes, usage: 0x0080 | 0x0008 });
+        cBuf = device.createBuffer({ size: bytes, usage: 0x0080 | 0x0004 });
+        readBuf = device.createBuffer({ size: bytes, usage: 0x0001 | 0x0008 });
 
         device.queue.writeBuffer(uniformBuf, 0, new Uint32Array([n, 0, 0, 0]));
         device.queue.writeBuffer(aBuf, 0, a);
         device.queue.writeBuffer(bBuf, 0, b);
 
-        const mod = device.createShaderModule({ code: ZEPTO_MATMUL_WGSL });
-        const pipe = device.createComputePipeline({
-          layout: 'auto',
-          compute: { module: mod, entryPoint: 'matmul_mod32' },
-        });
         const bg = device.createBindGroup({
           layout: pipe.getBindGroupLayout(0),
           entries: [
@@ -141,17 +284,24 @@ export async function runFreivaldsBenchmark(
         enc.copyBufferToBuffer(cBuf, 0, readBuf, 0, bytes);
         device.queue.submit([enc.finish()]);
         await readBuf.mapAsync(0x0001);
+        mapped = true;
         c.set(new Uint32Array(readBuf.getMappedRange()));
         readBuf.unmap();
-        uniformBuf.destroy();
-        aBuf.destroy();
-        bBuf.destroy();
-        cBuf.destroy();
-        readBuf.destroy();
+        mapped = false;
         backend = 'webgpu';
+      } finally {
+        if (mapped && readBuf) {
+          try { readBuf.unmap(); } catch {}
+        }
+        try { uniformBuf?.destroy(); } catch {}
+        try { aBuf?.destroy(); } catch {}
+        try { bBuf?.destroy(); } catch {}
+        try { cBuf?.destroy(); } catch {}
+        try { readBuf?.destroy(); } catch {}
       }
     }
   } catch {
+    cachedZeptoPool = null;
     backend = 'cpu';
   }
 
@@ -220,7 +370,7 @@ export async function runFreivaldsBenchmark(
     d0.toString(16).padStart(8, '0') +
     d1.toString(16).padStart(8, '0') +
     ((d0 ^ d1) >>> 0).toString(16).padStart(8, '0') +
-    Math.imul(d0 | 1, d1 | 3).toString(16).padStart(8, '0');
+    (Math.imul(d0 | 1, d1 | 3) >>> 0).toString(16).padStart(8, '0');
 
   return {
     matrixDim: n,

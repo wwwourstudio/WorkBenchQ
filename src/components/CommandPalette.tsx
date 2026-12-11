@@ -40,15 +40,18 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ open, onClose, a
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-black/75 px-4 pt-24 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-start justify-center bg-black/75 px-3 pt-4 backdrop-blur-xs sm:px-4 sm:pt-24"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-lg overflow-hidden rounded-lg border border-white/[0.14] bg-[#0B0B0E] shadow-2xl"
+        className="w-full max-w-lg overflow-hidden rounded-xl sm:rounded-lg border border-white/[0.14] bg-[#0B0B0E] shadow-2xl"
         onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Command palette"
       >
-        <div className="flex items-center gap-2.5 border-b border-white/[0.08] px-4 py-3">
-          <Search className="h-4 w-4 text-[#8E8E98]" />
+        <div className="flex items-center gap-2 border-b border-white/[0.08] px-3.5 py-2.5 sm:px-4 sm:py-3">
+          <Search className="h-4 w-4 shrink-0 text-[#8E8E98]" />
           <input
             type="text"
             autoFocus
@@ -60,14 +63,14 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ open, onClose, a
           <button
             type="button"
             onClick={onClose}
-            className="rounded p-1 text-[#8E8E98] hover:text-white"
+            className="flex h-10 w-10 sm:h-7 sm:w-7 shrink-0 items-center justify-center rounded-lg text-[#8E8E98] hover:bg-white/[0.06] hover:text-white"
             aria-label="Close command palette"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <div className="max-h-80 overflow-y-auto p-2">
+        <div className="max-h-[68dvh] sm:max-h-80 overflow-y-auto p-2">
           {filtered.length === 0 ? (
             <div className="px-3 py-6 text-center text-xs text-[#8E8E98]">
               No matching commands found.
@@ -81,10 +84,10 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ open, onClose, a
                   item.run();
                   onClose();
                 }}
-                className="flex w-full items-center justify-between rounded px-3 py-2.5 text-left transition-colors hover:bg-white/[0.06]"
+                className="flex min-h-[44px] w-full flex-col justify-center gap-0.5 rounded-lg px-3 py-2 text-left transition-colors hover:bg-white/[0.06] sm:min-h-0 sm:flex-row sm:items-center sm:justify-between sm:gap-3 sm:py-2.5"
               >
                 <span className="text-xs font-medium text-white">{item.label}</span>
-                <span className="font-mono text-[11px] text-[#8E8E98]">{item.detail}</span>
+                <span className="font-mono text-[11px] text-[#8E8E98] sm:text-right">{item.detail}</span>
               </button>
             ))
           )}

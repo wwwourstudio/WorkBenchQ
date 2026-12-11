@@ -50,6 +50,11 @@ import { evaluateLeanVerificationSuite } from '../engine/leanSpecs';
 import { ivlExpQ15 } from '../engine/formalMath';
 import { JepaConfig, JepaWorldModelState } from '../engine/jepaEngine';
 import { JepaWorldModelSection } from './JepaWorldModelSection';
+import {
+  AgentJepaFabricState,
+  UniversalDomainId,
+} from '../engine/agentJepaFabric';
+import { AgentJepaCommandCenter } from './AgentJepaCommandCenter';
 
 interface NeuralEngineViewProps {
   qasmSource: string;
@@ -67,6 +72,7 @@ interface NeuralEngineViewProps {
   freeWillState: FreeWillLearnerState;
   jepaConfig: JepaConfig;
   jepaState: JepaWorldModelState;
+  agentJepaFabric: AgentJepaFabricState;
   onUpdateJepaConfig: (patch: Partial<JepaConfig>) => void;
   onStepJepaRollout: () => void;
   onInjectJepaPerturbation: () => void;
@@ -74,14 +80,22 @@ interface NeuralEngineViewProps {
   onInjectFreeWillAnomaly: () => void;
   onToggleFreeWillAutoAdapt: () => void;
   onResetFreeWillHabit: () => void;
+  onRunAgentJepaFlywheel: (steps?: number) => void;
+  onSelectUniversalDomain: (domainId: UniversalDomainId) => void;
+  onImportCustomTrajectory: (rawText: string) => void;
+  onDispatchJepaShardWindow: () => Promise<void>;
+  onVerifyFabricReceiptReplay: () => void;
+  onResetAgentJepaGenesis: () => void;
+  onApplyAgentProposedEnvelope: () => void;
   onLoadQasmToComposer: (qasm: string, openBloch?: boolean) => void;
   onOpenCompiler: () => void;
   onRunStressAudit: () => void;
 }
 
-type NeuralWorkspaceTab = 'predictors' | 'quantumlib' | 'guardrails';
+type NeuralWorkspaceTab = 'agent_fabric' | 'predictors' | 'quantumlib' | 'guardrails';
 
 const WORKSPACE_TABS: Array<{ id: NeuralWorkspaceTab; label: string; hint: string }> = [
+  { id: 'agent_fabric', label: 'Agent-JEPA Flywheel', hint: 'Universal Q15, League & Shard' },
   { id: 'predictors', label: 'Predictors & WGSL Kernels', hint: 'Free-Will, WebGPU & JEPA' },
   { id: 'quantumlib', label: 'QuantumLib & Compilers', hint: 'SimSelect, qsim, OpenFermion & Qualtran' },
   { id: 'guardrails', label: 'Lean 4 Guardrails & Noise', hint: 'Live Proofs, IBP, ZK & QuantumTwin' },
@@ -117,6 +131,7 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
   freeWillState,
   jepaConfig,
   jepaState,
+  agentJepaFabric,
   onUpdateJepaConfig,
   onStepJepaRollout,
   onInjectJepaPerturbation,
@@ -124,11 +139,18 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
   onInjectFreeWillAnomaly,
   onToggleFreeWillAutoAdapt,
   onResetFreeWillHabit,
+  onRunAgentJepaFlywheel,
+  onSelectUniversalDomain,
+  onImportCustomTrajectory,
+  onDispatchJepaShardWindow,
+  onVerifyFabricReceiptReplay,
+  onResetAgentJepaGenesis,
+  onApplyAgentProposedEnvelope,
   onLoadQasmToComposer,
   onOpenCompiler,
   onRunStressAudit,
 }) => {
-  const [activeWorkspace, setActiveWorkspace] = useState<NeuralWorkspaceTab>('predictors');
+  const [activeWorkspace, setActiveWorkspace] = useState<NeuralWorkspaceTab>('agent_fabric');
   const [targetQubitsOverride, setTargetQubitsOverride] = useState<number | null>(null);
   const [simMethodOverride, setSimMethodOverride] = useState<SimMethodId | null>(null);
   const [epsilonRadius, setEpsilonRadius] = useState<number>(0.04);
@@ -1421,6 +1443,20 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
             </section>
           </div>
         </div>
+      )}
+
+      {activeWorkspace === 'agent_fabric' && (
+        <AgentJepaCommandCenter
+          fabric={agentJepaFabric}
+          envelope={envelope}
+          onRunFlywheelRound={onRunAgentJepaFlywheel}
+          onSelectDomain={onSelectUniversalDomain}
+          onImportCustomTrajectory={onImportCustomTrajectory}
+          onDispatchShardApi={onDispatchJepaShardWindow}
+          onVerifyReceiptReplay={onVerifyFabricReceiptReplay}
+          onResetGenesis={onResetAgentJepaGenesis}
+          onApplyAgentEnvelope={onApplyAgentProposedEnvelope}
+        />
       )}
     </div>
   );

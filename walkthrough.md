@@ -1,7 +1,7 @@
 # Security Summary
 
-**Reviewed Files**: 48
-**Issues Resolved**: 14
+**Reviewed Files**: 64
+**Issues Resolved**: 19
 
 ### Issues Resolved
 | Area | File | Line | What Was Happening | Impact | Status | How It Was Fixed |
@@ -18,6 +18,11 @@
 | Untrusted Research Citation Links | `src/components/ResearchAssistantView.tsx` | 75, 109 | Autonomous research reports and citation panels render external markdown links and image URIs returned from web search steps. | High | Fixed | Rendered markdown exclusively as React elements (zero raw HTML injection) and validated every link and external image URI with `isSafeHttpUrl()` on both server and client. |
 | Missing HTTP Hardening Headers | `server.ts` | 305 | Express exposed `X-Powered-By` and omitted `X-Content-Type-Options`, `Referrer-Policy`, and `Permissions-Policy`. | Low | Fixed | Disabled `x-powered-by` and added `nosniff`, `strict-origin-when-cross-origin`, and restrictive `Permissions-Policy` headers without blocking iframe embedding. |
 | Transitive Dependency Advisory (`@grpc/grpc-js`) | `bun.lock` (`firebase`) | 15 | `bun audit` flags `@grpc/grpc-js@1.9.16` (1 high, 1 low) nested under `@firebase/firestore-compat > @firebase/firestore`. | Low | Needs Follow-Up | Browser Firebase Web SDK does not invoke Node `@grpc/grpc-js` (`firebase-admin` is not installed). Track upstream `firebase` SDK releases to pull `@grpc/grpc-js >= 1.13.6`. |
+| Unvalidated Saved Citation & Profile Image URLs | `src/components/ResearchAssistantView.tsx`, `src/services/firestoreService.ts`, `src/components/TopBar.tsx`, `src/components/AccountSettingsView.tsx` | 970, 149, 1373 | Cited source `<a href>` links loaded from saved reports and profile `<img src>` URLs did not re-verify `http:`/`https:` schemes on read/render. | High | Fixed | Added `sanitizeHttpUrl` on Firestore reads (`docToUserProfile`, `loadResearchReports`) and explicit `http:`/`https:` protocol checks before rendering clickable citation anchors or profile `<img>` tags. |
+| Shard Chain Forking & Unbounded Q15 Inputs | `server.ts`, `rust/workbench-qpu/src/jepa_shard_handler.rs` | 1872, 1898, 158 | `/api/jepa-shard` accepted arbitrary 64-hex `prev_window_hash` values even when a domain already had a sealed head, and accepted integer array entries outside `[-32768, 32767]`. | High | Fixed | Enforced strict `prev_window_hash === existing.lastWindowHash` chain continuity (returning `409 Conflict` on fork/mismatch) and strict `[-32768, 32767]` Q15 element validation (`400 Bad Request`) in both Express and Rust handlers. |
+| Artifact File Reader Path Confinement | `server.ts` | 1786 | `readJsonIfExists` resolved paths against `__dirname` without an explicit trailing separator boundary check. | Low | Fixed | Added `path.resolve(__dirname)` + `fullPath.startsWith(baseDir + path.sep)` confinement before reading JSON artifacts. |
+| Unbounded Trajectory Import & Unvalidated Checkpoint Hydration | `src/engine/agentJepaFabric.ts` | 492, 1267 | `parseCustomTrajectoryQ15` had no raw byte-length cap, and `loadFabricCheckpoint` trusted `domainId` and weight arrays directly from `localStorage` without allowlist or Q15 clamping. | Medium | Fixed | Added a 128 KB payload cap in `parseCustomTrajectoryQ15`, strict `Object.prototype.hasOwnProperty` allowlist validation for `domainId`, 64-hex hash checks, and Q15 clamping on all hydrated arrays. |
+| Truncated Domain Hash & Genesis Epoch Collision | `src/engine/agentJepaFabric.ts`, `src/store/simulationStore.ts` | 678, 2217 | Browser `domainHash` was sliced to 32 hex chars (mismatching Rust's 64-hex requirement), and Genesis Reset reused the same `domainHash` so subsequent shard dispatches hit `409`. | Medium | Fixed | Switched `domainHash` to full 64-character SHA-256 hex and rotated a fresh epoch salt on explicit Genesis Reset while keeping strict replay rejection intact on existing domains. |
 
 ### Safeguards Verified
 | Area | File | How It's Protected |
@@ -27,7 +32,8 @@
 | Research Interaction IDs & Agent Allowlist | `server.ts` | `/api/research` and `/api/research/:id` restrict `agent` against `ALLOWED_RESEARCH_AGENTS` and validate interaction IDs against `/^[a-zA-Z0-9_.-]{4,200}$/`. |
 | QASM Angle Parsing | `src/engine/quantumSolver.ts` | `parseQasmAngle()` evaluates numeric and `pi` symbolic angles via regex decomposition without `eval` or `Function`. |
 | Firestore Ownership, RBAC & Validation | `firestore.rules` | Enforces email-verified identity (`request.auth.token.email_verified == true`), strict field allowlists (`hasAll`/`hasOnly`), Q15 range checks, parent ownership gates, join-code membership verification, and immutable `ownerId`/`createdAt` timestamps. |
-| Chat & Research Markdown Rendering | `src/components/MarkdownRenderer.tsx`, `src/components/ResearchAssistantView.tsx` | All assistant outputs and reports render exclusively via React virtual DOM nodes with no `dangerouslySetInnerHTML`. |
+| Chat & Research Markdown Rendering | `src/components/MarkdownRenderer.tsx`, `src/components/ResearchAssistantView.tsx` | All assistant outputs, reports, and citations render exclusively via React virtual DOM nodes with strict `http:`/`https:` URL validation and no `dangerouslySetInnerHTML`. |
+| Zero-External-AI Q15 Shard Integrity | `server.ts`, `rust/workbench-qpu/src/jepa_shard_handler.rs`, `src/engine/agentJepaFabric.ts` | Enforces `i32_v1` schema validation, `[-32768, 32767]` bounds, bounded domain LRU, monotonic `window_nonce`, SHA-256 `prev_window_hash` chain continuity (`409 Conflict` on replay or fork), and scoped CORS allowlisting. |
 
 ---
 
@@ -180,3 +186,78 @@ Clamped all Q15 parameters (`epsQ15`, `maxDeltaQ15`, `maxResyncTicks`, `batchWin
 
 #### Conclusion
 **Fix Verified** — Envelope/weight bounds hold identically across client store, service serialization, and Firestore rules, and thread deletions cascade cleanly.
+
+---
+
+### 7. Saved Citation & Profile URL Scheme Filtering
+
+#### Summary
+| Field | Value |
+|---|---|
+| Issue Type | Unsafe URL Scheme Rendering in Stored Citations & Profile Avatars |
+| Impact | High |
+| Affected File | `src/components/ResearchAssistantView.tsx:967-995`, `src/services/firestoreService.ts:140-154,1370-1375`, `src/components/TopBar.tsx:103`, `src/components/AccountSettingsView.tsx:196` |
+| Test Scenario | A saved research report contains a citation with `{ title: "Malicious", url: "javascript:alert(1)" }` or a profile contains `photoUrl: "javascript:alert(1)"`. |
+
+#### How It Was Fixed
+Added `sanitizeHttpUrl()` when reading user profiles and saved research reports from Firestore, and enforced explicit `http:`/`https:` checks directly before rendering clickable citation anchors or profile `<img>` elements.
+
+#### Step-by-Step Trace
+| Step | What Happens in the Code | Outcome |
+|---|---|---|
+| 1 | `loadResearchReports` hydrates a citation with `url: "javascript:alert(1)"`. | `sanitizeHttpUrl` rejects non-`http:`/`https:` protocol and filters the entry out (`firestoreService.ts:1372`). |
+| 2 | Even if an in-memory citation carries a non-HTTP URL into `ResearchAssistantView.tsx:967`, `new URL(src.url)` checks `protocol === 'http:' \|\| protocol === 'https:'`. | Renders non-clickable `<div>` instead of `<a href>`. |
+| 3 | Non-HTTP `photoUrl` reaches `TopBar.tsx:103` or `AccountSettingsView.tsx:196`. | Fails `/^https?:\/\//i` check and renders the monogram fallback badge. |
+
+#### Conclusion
+**Fix Verified** — Neither saved citations nor profile avatars can inject `javascript:` or `data:` URLs into rendered DOM links or image tags.
+
+---
+
+### 8. Shard API Chain Continuity (`prev_window_hash`) & Strict Q15 Array Bounds
+
+#### Summary
+| Field | Value |
+|---|---|
+| Issue Type | Hash-Chain Fork Bypass & Out-of-Range Wire Input |
+| Impact | High |
+| Affected File | `server.ts:1827-1915`, `rust/workbench-qpu/src/jepa_shard_handler.rs:154-171` |
+| Test Scenario | Caller seals window nonce `1` on a `domain_hash`, then submits nonce `2` with a forged `prev_window_hash: "ff...ff"` or an out-of-range vector entry `state_q15: [99999]`. |
+
+#### How It Was Fixed
+Added `isQ15Int` (`-32768..32767`) validation across all incoming `state_q15`, `target_q15`, and `weights_q15` arrays (`400 Bad Request`) and enforced `rawPrevHash.toLowerCase() === existing.lastWindowHash` (`409 Conflict` on mismatch) in both Express and Rust shard handlers.
+
+#### Step-by-Step Trace
+| Step | What Happens in the Code | Outcome |
+|---|---|---|
+| 1 | `POST /api/jepa-shard` receives `state_q15: [99999, ...]`. | Fails `stateQ15.every(isQ15Int)` at `server.ts:1872` -> **Rejected (`400 Bad Request`)**. |
+| 2 | `POST /api/jepa-shard` receives nonce `2` with a mismatched `prev_window_hash`. | Matches `existing && rawPrevHash.toLowerCase() !== existing.lastWindowHash` at `server.ts:1899` -> **Rejected (`409 Conflict`)**. |
+| 3 | `POST /api/jepa-shard` receives nonce `2` with the exact `sealed_window_hash` from nonce `1`. | Advances LRU state and returns bit-exact sealed window #2 -> **Accepted (`200 OK`)**. |
+
+#### Conclusion
+**Fix Verified** — The Q15 shard endpoint enforces strict `[-32768, 32767]` wire bounds, rejects replayed nonces, and rejects forged hash-chain links with `409 Conflict`.
+
+---
+
+### 9. Custom Trajectory Size Cap & Hardened Local Checkpoint Hydration
+
+#### Summary
+| Field | Value |
+|---|---|
+| Issue Type | Unbounded Client Input & Corrupted `localStorage` State Crash |
+| Impact | Medium |
+| Affected File | `src/engine/agentJepaFabric.ts:496-498,1258-1305` |
+| Test Scenario | User pastes a >128 KB trajectory payload or `localStorage` contains `{ "domainId": "__proto__", "onlineEncQ15": [999999, ...] }`. |
+
+#### How It Was Fixed
+Added an explicit 128 KB length cap before parsing in `parseCustomTrajectoryQ15()`, and hardened `loadFabricCheckpoint()` to allowlist `domainId` via `Object.prototype.hasOwnProperty`, validate 64-hex hashes, and clamp all hydrated weight arrays to `[-32768, 32767]`.
+
+#### Step-by-Step Trace
+| Step | What Happens in the Code | Outcome |
+|---|---|---|
+| 1 | A 200 KB string enters `parseCustomTrajectoryQ15()`. | Blocked immediately by `trimmed.length > 128_000` before JSON/CSV splitting -> **Rejected Safely**. |
+| 2 | Tampered `localStorage` with `domainId: "__proto__"` enters `loadFabricCheckpoint()`. | Fails `Object.prototype.hasOwnProperty.call(UNIVERSAL_DOMAIN_SPECS, rawDomain)` and falls back to `'quantum_control'`; weights clamp to Q15 bounds -> **Handled Safely**. |
+
+#### Conclusion
+**Fix Verified** — Oversized custom trajectories cannot stall the browser and corrupted local checkpoints cannot crash the Agent-JEPA dashboard.
+

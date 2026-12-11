@@ -25,6 +25,8 @@ export type CouplingRegime = 'local' | 'balanced' | 'chaotic';
 
 export type ModalityKind = 'superconducting_50q' | 'trapped_ion_32q' | 'neutral_atom_64q';
 
+export type EpistemicMode = 'numerical_scan' | 'formally_proved';
+
 export interface GateEnvelope {
   epsQ15: number;
   maxDeltaQ15: number;
@@ -32,6 +34,12 @@ export interface GateEnvelope {
   maxActiveExactSlots: number;
   batchWindowTicks: number;
   envelopeHash: string;
+  maxSqErrQ15?: number;
+  minMarginQ15?: number;
+  clampAlphaQ15?: number;
+  subEpsDriftCapQ15?: number;
+  seedId?: number;
+  windowNonce?: number;
 }
 
 export interface TileFrame4D {
@@ -315,6 +323,43 @@ export interface ChatMessageDoc {
   createdAtMs: number;
 }
 
+export type ChatAxiomTodoStatus = 'pending' | 'creating' | 'verified' | 'flagged' | 'repaired';
+
+export interface ChatAxiomTodoItem {
+  id: string;
+  title: string;
+  leanSymbol: string;
+  status: ChatAxiomTodoStatus;
+  detail: string;
+}
+
+export interface ChatAxiomAttackPrompt {
+  id: string;
+  kind: 'find_assumptions' | 'find_neural_issues' | 'attack_all';
+  label: string;
+  prompt: string;
+}
+
+export interface ChatAxiomVerificationReport {
+  phase: 'building' | 'complete';
+  verdict: 'perfect_pass' | 'pass_with_assumptions' | 'needs_repair';
+  verdictLabel: string;
+  theoremName: string;
+  statementSha256: string;
+  compilerMode: 'lean4_kernel' | 'hybrid_ast_verifier';
+  axioms: string[];
+  sorrys: string[];
+  sorrysRepairedCount: number;
+  assumptions: string[];
+  neuralNetIssues: string[];
+  todos: ChatAxiomTodoItem[];
+  leanSource: string;
+  witnessSource: string;
+  repairIterations: number;
+  attackPrompts: ChatAxiomAttackPrompt[];
+  attackedAndResolved: boolean;
+}
+
 export interface QuantumWorkspaceDoc {
   id: string;
   ownerId: string;
@@ -569,11 +614,14 @@ export interface DensityMatrixSummary {
 }
 
 export interface DispatchRiskAssessment {
-  riskScore: number; // 0..1 from 9->16->8->1 MLP
+  riskScore: number; // 0..1 from unified 305-weight 9->16->8->1 Q15 MLP
   level: 'low' | 'elevated' | 'high';
   recommendedAction: 'dispatch_all' | 'tighten_eps' | 'stage_batch' | 'hold_calibration';
   reasons: string[];
   features: number[];
+  riskQ15?: number;
+  ibpBoxQ15?: [number, number];
+  epistemicMode?: EpistemicMode;
 }
 
 export interface DispatchJournalEntry {
@@ -707,5 +755,66 @@ export interface QpuProviderStatus {
   defaultBackend: string;
   modality: ModalityKind;
 }
+
+export type WikiDomainId =
+  | 'q15_core'
+  | 'quantum_control'
+  | 'dynamical_physics'
+  | 'robotics_control'
+  | 'materials_lattice';
+
+export type WikiSortMode = 'newest' | 'citations' | 'jepa_impact' | 'repairs';
+
+export interface WikiQaPair {
+  id: string;
+  question: string;
+  answer: string;
+  citedTheorem: string;
+}
+
+export interface WikiRepairPass {
+  pass: number;
+  diagnostics: string[];
+  appliedFix: string;
+  passed: boolean;
+}
+
+export interface WikiPaperDoc {
+  id: string;
+  ownerId: string;
+  title: string;
+  domain: WikiDomainId;
+  abstract: string;
+  methodology: string;
+  empiricalTelemetry: string;
+  summaryPoints: string[];
+  theoremName: string;
+  leanSource: string;
+  witnessSource: string;
+  statementSha256: string;
+  axiomTier: 'tier1';
+  compilerMode: 'lean4_kernel' | 'hybrid_ast_verifier';
+  repairIterations: number;
+  repairLog: WikiRepairPass[];
+  qaPairs: WikiQaPair[];
+  jepaTaught: boolean;
+  jepaGeneration: number;
+  jepaOodBeforeQ15: number;
+  jepaOodAfterQ15: number;
+  freivaldsPassed: boolean;
+  citationsCount: number;
+  createdAtMs: number;
+  updatedAtMs: number;
+}
+
+export interface WikiChatMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  createdAtMs: number;
+  citedPaperIds?: string[];
+  actionNote?: string;
+}
+
 
 

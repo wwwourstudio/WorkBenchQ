@@ -110,25 +110,25 @@ export const PricingModal: React.FC<PricingModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/80 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/80 p-0 backdrop-blur-sm sm:items-center sm:p-4"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-5xl rounded-xl border border-white/[0.12] bg-[#09090C] p-6 shadow-2xl"
+        className="max-h-[92dvh] w-full max-w-5xl overflow-y-auto rounded-t-2xl border border-white/[0.12] bg-[#09090C] p-4 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-2xl sm:rounded-xl sm:p-6"
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
         aria-label="WorkBench Membership Plans and Token Metering"
       >
-        <div className="flex flex-wrap items-start justify-between gap-4 border-b border-white/[0.08] pb-5">
-          <div>
-            <h2 className="font-display text-2xl font-semibold tracking-tight text-white">
+        <div className="flex flex-wrap items-start justify-between gap-3 sm:gap-4 border-b border-white/[0.08] pb-4 sm:pb-5">
+          <div className="min-w-0 flex-1 pr-2">
+            <h2 className="font-display text-xl sm:text-2xl font-semibold tracking-tight text-white">
               WorkBench Memberships &amp; Token Metering
             </h2>
             <p className="mt-1 text-xs text-[#8E8E98]">
               Every AI turn, Deep Research run, QPU dispatch, and QEC stress audit bills calibrated token-use fees.
               {isSignedIn && userProfile && (
-                <span className="ml-2 font-mono text-cyan-300 tabular-nums">
+                <span className="mt-1 block sm:mt-0 sm:ml-2 sm:inline font-mono text-cyan-300 tabular-nums">
                   Balance: {formatTokenCount(totalTokens)} tok
                   {trialDaysLeft > 0 ? ` · ${trialDaysLeft}d trial left` : ''}
                 </span>
@@ -136,12 +136,12 @@ export const PricingModal: React.FC<PricingModalProps> = ({
             </p>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex w-full sm:w-auto items-center justify-between sm:justify-end gap-2.5 sm:gap-3">
             <div className="flex items-center rounded-lg border border-white/[0.08] bg-[#111114] p-1 text-xs">
               <button
                 type="button"
                 onClick={() => setCycle('monthly')}
-                className={`rounded-md px-3 py-1.5 font-medium whitespace-nowrap transition-colors ${
+                className={`min-h-[36px] sm:min-h-0 rounded-md px-3 py-1.5 font-medium whitespace-nowrap transition-colors ${
                   cycle === 'monthly' ? 'bg-white text-[#050505]' : 'text-[#8E8E98] hover:text-white'
                 }`}
               >
@@ -150,7 +150,7 @@ export const PricingModal: React.FC<PricingModalProps> = ({
               <button
                 type="button"
                 onClick={() => setCycle('annual')}
-                className={`rounded-md px-3 py-1.5 font-medium whitespace-nowrap transition-colors ${
+                className={`min-h-[36px] sm:min-h-0 rounded-md px-3 py-1.5 font-medium whitespace-nowrap transition-colors ${
                   cycle === 'annual' ? 'bg-[#FF5516] text-white' : 'text-[#8E8E98] hover:text-white'
                 }`}
               >
@@ -160,7 +160,7 @@ export const PricingModal: React.FC<PricingModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="rounded p-1.5 text-[#8E8E98] hover:bg-white/[0.06] hover:text-white"
+              className="flex h-11 w-11 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-lg text-[#8E8E98] hover:bg-white/[0.06] hover:text-white"
               aria-label="Close pricing modal"
             >
               <X className="h-4 w-4" />

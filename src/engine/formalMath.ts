@@ -10,53 +10,140 @@ import {
   TileFrame4D,
   ZeroFluxReport,
 } from '../types/workbench';
-import { clampQ15, mixU32 } from './hybridEngine';
+import { clampQ15, mixU32, mulQ15, Q15_MAX, Q15_MIN, sigmoidQ15 } from './hybridEngine';
+
+function encodeUleb128(value: number): number[] {
+  const out: number[] = [];
+  let v = value >>> 0;
+  do {
+    let b = v & 0x7f;
+    v >>>= 7;
+    if (v !== 0) b |= 0x80;
+    out.push(b);
+  } while (v !== 0);
+  return out;
+}
+
+function encodeSleb128(value: number): number[] {
+  const out: number[] = [];
+  let v = value | 0;
+  let more = true;
+  while (more) {
+    let b = v & 0x7f;
+    v >>= 7;
+    const signBit = (b & 0x40) !== 0;
+    if ((v === 0 && !signBit) || (v === -1 && signBit)) {
+      more = false;
+    } else {
+      b |= 0x80;
+    }
+    out.push(b);
+  }
+  return out;
+}
+
+function encodeWasmSection(id: number, payload: number[]): number[] {
+  return [id, ...encodeUleb128(payload.length), ...payload];
+}
+
+function encodeAscii(str: string): number[] {
+  const bytes: number[] = [str.length];
+  for (let i = 0; i < str.length; i++) bytes.push(str.charCodeAt(i) & 0x7f);
+  return bytes;
+}
 
 /**
- * Tiny zero-import WebAssembly module matching `wb_zvm1_magic` (returns 0x314D565A)
- * and `wb_clamp_q15(x, lo, hi)` so browser Wasm execution parity can be verified live
- * even when host cargo/rustc is offline.
+ * Valid zero-import WebAssembly binary exporting:
+ * - `wb_zvm1_magic() -> i32` (0x314D565A)
+ * - `wb_clamp_q15(x, lo, hi) -> i32`
+ * - `wb_mul_q15(a, b) -> i32` (pre-clamped saturating rounded Q15 multiply)
  */
-const WORKBENCH_WASM_BYTES = new Uint8Array([
-  0x00, 0x61, 0x73, 0x6d, // magic \0asm
-  0x01, 0x00, 0x00, 0x00, // version 1
-  // Type section (1): 2 signatures: () -> i32, (i32, i32, i32) -> i32
-  0x01, 0x0b, 0x02,
-  0x60, 0x00, 0x01, 0x7f,
-  0x60, 0x03, 0x7f, 0x7f, 0x7f, 0x01, 0x7f,
-  // Function section (3): 2 functions
-  0x03, 0x03, 0x02, 0x00, 0x01,
-  // Export section (7): wb_zvm1_magic (0), wb_clamp_q15 (1)
-  0x07, 0x20, 0x02,
-  0x0d, 0x77, 0x62, 0x5f, 0x7a, 0x76, 0x6d, 0x31, 0x5f, 0x6d, 0x61, 0x67, 0x69, 0x63, 0x00, 0x00,
-  0x0c, 0x77, 0x62, 0x5f, 0x63, 0x6c, 0x61, 0x6d, 0x70, 0x5f, 0x71, 0x31, 0x35, 0x00, 0x01,
-  // Code section (10)
-  0x0a, 0x1d, 0x02,
-  // func 0: i32.const 0x314D565A; end
-  0x07, 0x00, 0x41, 0xda, 0xac, 0xb5, 0x8a, 0x03, 0x0b,
-  // func 1: if x < lo return lo; if x > hi return hi; else x
-  0x13, 0x00,
-  0x20, 0x00, 0x20, 0x01, 0x48, 0x04, 0x7f, 0x20, 0x01, 0x05,
-  0x20, 0x00, 0x20, 0x02, 0x4a, 0x04, 0x7f, 0x20, 0x02, 0x05, 0x20, 0x00, 0x0b, 0x0b, 0x0b,
-]);
+function buildWorkbenchWasmBytes(): Uint8Array {
+  const typeSection = encodeWasmSection(1, [
+    3,
+    0x60, 0x00, 0x01, 0x7f, // () -> i32
+    0x60, 0x03, 0x7f, 0x7f, 0x7f, 0x01, 0x7f, // (i32, i32, i32) -> i32
+    0x60, 0x02, 0x7f, 0x7f, 0x01, 0x7f, // (i32, i32) -> i32
+  ]);
 
-let cachedWasmCheck: { ready: boolean; magicHex: string; clampParity: boolean } | null = null;
+  const funcSection = encodeWasmSection(3, [3, 0, 1, 2]);
+
+  const exportSection = encodeWasmSection(7, [
+    3,
+    ...encodeAscii('wb_zvm1_magic'), 0x00, 0x00,
+    ...encodeAscii('wb_clamp_q15'), 0x00, 0x01,
+    ...encodeAscii('wb_mul_q15'), 0x00, 0x02,
+  ]);
+
+  const body0 = [0x00, 0x41, ...encodeSleb128(0x314d565a), 0x0b];
+  const body1 = [
+    0x00,
+    0x20, 0x00, 0x20, 0x01, 0x48, 0x04, 0x7f,
+    0x20, 0x01, 0x05,
+    0x20, 0x00, 0x20, 0x02, 0x4a, 0x04, 0x7f,
+    0x20, 0x02, 0x05,
+    0x20, 0x00,
+    0x0b, 0x0b, 0x0b,
+  ];
+  const body2 = [
+    0x00,
+    0x20, 0x00, 0x41, ...encodeSleb128(Q15_MIN), 0x41, ...encodeSleb128(Q15_MAX), 0x10, 0x01,
+    0x20, 0x01, 0x41, ...encodeSleb128(Q15_MIN), 0x41, ...encodeSleb128(Q15_MAX), 0x10, 0x01,
+    0x6c, // i32.mul
+    0x41, ...encodeSleb128(16384),
+    0x6a, // i32.add
+    0x41, 0x0f,
+    0x75, // i32.shr_s
+    0x41, ...encodeSleb128(Q15_MIN), 0x41, ...encodeSleb128(Q15_MAX), 0x10, 0x01,
+    0x0b,
+  ];
+
+  const codePayload = [
+    3,
+    ...encodeUleb128(body0.length), ...body0,
+    ...encodeUleb128(body1.length), ...body1,
+    ...encodeUleb128(body2.length), ...body2,
+  ];
+  const codeSection = encodeWasmSection(10, codePayload);
+
+  return new Uint8Array([
+    0x00, 0x61, 0x73, 0x6d,
+    0x01, 0x00, 0x00, 0x00,
+    ...typeSection,
+    ...funcSection,
+    ...exportSection,
+    ...codeSection,
+  ]);
+}
+
+const WORKBENCH_WASM_BYTES = buildWorkbenchWasmBytes();
+
+let cachedWasmCheck: {
+  ready: boolean;
+  magicHex: string;
+  clampParity: boolean;
+  mulParity: boolean;
+} | null = null;
 
 export async function verifyWasmCoreParity(): Promise<{
   ready: boolean;
   magicHex: string;
   clampParity: boolean;
+  mulParity: boolean;
 }> {
   if (cachedWasmCheck) return cachedWasmCheck;
   try {
     if (typeof WebAssembly === 'undefined') {
-      cachedWasmCheck = { ready: false, magicHex: '00000000', clampParity: false };
+      cachedWasmCheck = { ready: false, magicHex: '00000000', clampParity: false, mulParity: false };
       return cachedWasmCheck;
     }
-    const instantiated = await WebAssembly.instantiate(WORKBENCH_WASM_BYTES);
-    const exports = instantiated.instance.exports as {
+    const wasmBytes = new Uint8Array(WORKBENCH_WASM_BYTES);
+    const wasmModule = await WebAssembly.compile(wasmBytes);
+    const wasmInstance = await WebAssembly.instantiate(wasmModule);
+    const exports = wasmInstance.exports as {
       wb_zvm1_magic?: () => number;
       wb_clamp_q15?: (x: number, lo: number, hi: number) => number;
+      wb_mul_q15?: (a: number, b: number) => number;
     };
     const magic = (exports.wb_zvm1_magic?.() ?? 0) >>> 0;
     const clampedHi = exports.wb_clamp_q15?.(12000, -4096, 4096) ?? 0;
@@ -66,37 +153,66 @@ export async function verifyWasmCoreParity(): Promise<{
       clampedHi === clampQ15(12000, -4096, 4096) &&
       clampedLo === clampQ15(-9999, -4096, 4096) &&
       clampedMid === clampQ15(512, -4096, 4096);
+
+    const mulCases: Array<[number, number]> = [
+      [Q15_MIN, Q15_MIN],
+      [Q15_MAX, Q15_MAX],
+      [Q15_MIN, Q15_MAX],
+      [16384, -16384],
+      [24576, 12288],
+    ];
+    const mulParity = mulCases.every(([a, b]) => (exports.wb_mul_q15?.(a, b) ?? 0) === mulQ15(a, b));
+
     cachedWasmCheck = {
-      ready: magic === 0x314d565a,
+      ready: magic === 0x314d565a && clampParity && mulParity,
       magicHex: `0x${magic.toString(16).toUpperCase().padStart(8, '0')}`,
       clampParity,
+      mulParity,
     };
     return cachedWasmCheck;
   } catch {
-    cachedWasmCheck = { ready: false, magicHex: '00000000', clampParity: false };
+    cachedWasmCheck = { ready: false, magicHex: '00000000', clampParity: false, mulParity: false };
     return cachedWasmCheck;
   }
 }
 
 /**
- * BSD.lean `Ivl.expIv` outward-rounded interval exponential enclosure.
- * Computes rigorous [lo, hi] bracketing exp(-decay) over decoherence parameters.
+ * Sound scaling-and-squaring outward-rounded interval exponential enclosure.
+ * Reduces |x / 2^k| <= 0.5, bounds the 12-term Taylor remainder rigorously, then squares k times.
  */
 export function ivlExpQ15(xLo: number, xHi: number): IntervalQ15 {
-  const boundExp = (x: number): [number, number] => {
-    const c = Math.max(-12, Math.min(12, x));
-    let sum = 1;
-    let term = 1;
-    for (let k = 1; k <= 12; k++) {
-      term *= c / k;
+  const FACT13 = 6227020800; // 13!
+  const EXP_HALF_UPPER = 1.6487212707001282;
+
+  const expPointEnclosure = (x: number): [number, number] => {
+    const c = Math.max(-20, Math.min(20, x));
+    let k = 0;
+    let r = c;
+    while (Math.abs(r) > 0.5 && k < 16) {
+      r *= 0.5;
+      k += 1;
+    }
+    let sum = 1.0;
+    let term = 1.0;
+    for (let n = 1; n <= 12; n++) {
+      term *= r / n;
       sum += term;
     }
-    const rem = Math.pow(Math.abs(c), 5) * 1.5e-5 + 1e-10;
-    return [Math.max(0, sum - rem), sum + rem];
+    const rem = (Math.pow(Math.abs(r), 13) * EXP_HALF_UPPER) / FACT13 + 1e-12;
+    let lo = Math.max(0, sum - rem);
+    let hi = sum + rem;
+    for (let i = 0; i < k; i++) {
+      lo = Math.max(0, lo * lo * (1 - 1e-13));
+      hi = hi * hi * (1 + 1e-13);
+    }
+    return [lo, hi];
   };
-  const loBound = boundExp(Math.min(xLo, xHi));
-  const hiBound = boundExp(Math.max(xLo, xHi));
-  const exact = Math.exp((xLo + xHi) * 0.5);
+
+  const loInput = Math.min(xLo, xHi);
+  const hiInput = Math.max(xLo, xHi);
+  const loBound = expPointEnclosure(loInput);
+  const hiBound = expPointEnclosure(hiInput);
+  const exact = Math.exp((loInput + hiInput) * 0.5);
   return {
     lo: Number(loBound[0].toFixed(6)),
     hi: Number(hiBound[1].toFixed(6)),
@@ -302,9 +418,242 @@ export function verifyErEprMeshIntegrity(
   };
 }
 
+export interface Q15Box {
+  lo: number;
+  hi: number;
+}
+
+export function ibpMulConstQ15(box: Q15Box, weightQ15: number): Q15Box {
+  const a = mulQ15(box.lo, weightQ15);
+  const b = mulQ15(box.hi, weightQ15);
+  return a <= b ? { lo: a, hi: b } : { lo: b, hi: a };
+}
+
+export function ibpAffineQ15(inputs: Q15Box[], weights: number[], biasQ15: number): Q15Box {
+  let loAcc = Math.trunc(biasQ15);
+  let hiAcc = Math.trunc(biasQ15);
+  for (let i = 0; i < inputs.length; i++) {
+    const iv = ibpMulConstQ15(inputs[i], weights[i] ?? 0);
+    loAcc += iv.lo;
+    hiAcc += iv.hi;
+  }
+  return { lo: clampQ15(loAcc), hi: clampQ15(hiAcc) };
+}
+
+export function ibpReluQ15(box: Q15Box): Q15Box {
+  return {
+    lo: box.lo > 0 ? box.lo : 0,
+    hi: box.hi > 0 ? box.hi : 0,
+  };
+}
+
 /**
- * Zeptoverse 9-feature neural Dispatch Risk Advisor (9 -> 16 -> 8 -> 1 MLP + diagnostics).
- * Advisory only; Lean Q15 bounds remain hard mathematical gates.
+ * Canonical 305-weight default parameter vector for the unified 9->16->8->1 Q15 Risk MLP.
+ * Bit-identical across Rust `default_risk_mlp_weights`, Python `default_risk_mlp_weights`, and browser TS.
+ */
+export function defaultRiskMlpWeightsQ15(): number[] {
+  const weights: number[] = [];
+  // W1: 16 x 9 = 144
+  for (let j = 0; j < 16; j++) {
+    for (let i = 0; i < 9; i++) {
+      let base = (((j * 7 + i * 5) % 11) - 4) * 1024;
+      if (i === 3 || i === 4 || i === 8) {
+        base += 3200;
+      }
+      weights.push(clampQ15(base));
+    }
+  }
+  // b1: 16
+  for (let j = 0; j < 16; j++) {
+    weights.push(clampQ15(-1200 + (j % 4) * 320));
+  }
+  // W2: 8 x 16 = 128
+  for (let k = 0; k < 8; k++) {
+    for (let j = 0; j < 16; j++) {
+      weights.push(clampQ15((((k * 5 + j * 3) % 9) - 3) * 1152));
+    }
+  }
+  // b2: 8
+  for (let k = 0; k < 8; k++) {
+    weights.push(clampQ15(-512 + (k % 3) * 256));
+  }
+  // W3: 8
+  for (let k = 0; k < 8; k++) {
+    weights.push(clampQ15(4096 + (k % 4) * 512));
+  }
+  // b3: 1
+  weights.push(-4096);
+  return weights;
+}
+
+const DEFAULT_RISK_MLP_WEIGHTS = defaultRiskMlpWeightsQ15();
+
+/**
+ * Bit-exact TS mirror of Rust & Python `neural_dispatch_risk_q15` (305-weight 9->16->8->1 Q15 MLP).
+ */
+export function neuralDispatchRiskQ15(featuresQ15: number[], weights: number[] = DEFAULT_RISK_MLP_WEIGHTS): number {
+  const w = weights.length === 305 ? weights : DEFAULT_RISK_MLP_WEIGHTS;
+  const h1 = new Int32Array(16);
+  for (let j = 0; j < 16; j++) {
+    let acc = w[144 + j] | 0;
+    for (let i = 0; i < 9; i++) {
+      acc += mulQ15(featuresQ15[i] ?? 0, w[j * 9 + i]);
+    }
+    h1[j] = acc > 0 ? clampQ15(acc, 0, Q15_MAX) : 0;
+  }
+  const h2 = new Int32Array(8);
+  for (let k = 0; k < 8; k++) {
+    let acc = w[288 + k] | 0;
+    for (let j = 0; j < 16; j++) {
+      acc += mulQ15(h1[j], w[160 + k * 16 + j]);
+    }
+    h2[k] = acc > 0 ? clampQ15(acc, 0, Q15_MAX) : 0;
+  }
+  let logit = w[304] | 0;
+  for (let k = 0; k < 8; k++) {
+    logit += mulQ15(h2[k], w[296 + k]);
+  }
+  return sigmoidQ15(clampQ15(logit));
+}
+
+export function ibpDispatchRiskQ15(featureBoxes: Q15Box[], weights: number[] = DEFAULT_RISK_MLP_WEIGHTS): Q15Box {
+  const w = weights.length === 305 ? weights : DEFAULT_RISK_MLP_WEIGHTS;
+  const h1: Q15Box[] = [];
+  for (let j = 0; j < 16; j++) {
+    h1.push(ibpReluQ15(ibpAffineQ15(featureBoxes, w.slice(j * 9, (j + 1) * 9), w[144 + j])));
+  }
+  const h2: Q15Box[] = [];
+  for (let k = 0; k < 8; k++) {
+    h2.push(ibpReluQ15(ibpAffineQ15(h1, w.slice(160 + k * 16, 160 + (k + 1) * 16), w[288 + k])));
+  }
+  const logitBox = ibpAffineQ15(h2, w.slice(296, 304), w[304]);
+  return { lo: sigmoidQ15(logitBox.lo), hi: sigmoidQ15(logitBox.hi) };
+}
+
+/**
+ * Pure-TS FIPS 180-4 SHA-256 returning lowercase 64-char hex digest.
+ * Matches Rust `startup_gate::sha256_hex`, Python `hashlib.sha256`, and Node `crypto.createHash('sha256')`.
+ */
+const SHA256_K = new Uint32Array([
+  0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+  0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+  0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+  0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+  0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+  0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+  0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+  0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+]);
+
+export function sha256HexSync(data: string | Uint8Array): string {
+  const bytes =
+    typeof data === 'string'
+      ? new TextEncoder().encode(data)
+      : data;
+
+  const bitLenHi = Math.floor((bytes.length * 8) / 0x100000000) >>> 0;
+  const bitLenLo = (bytes.length * 8) >>> 0;
+  const paddedLen = (((bytes.length + 9 + 63) >> 6) << 6);
+  const padded = new Uint8Array(paddedLen);
+  padded.set(bytes);
+  padded[bytes.length] = 0x80;
+  const view = new DataView(padded.buffer);
+  view.setUint32(paddedLen - 8, bitLenHi, false);
+  view.setUint32(paddedLen - 4, bitLenLo, false);
+
+  let h0 = 0x6a09e667;
+  let h1 = 0xbb67ae85;
+  let h2 = 0x3c6ef372;
+  let h3 = 0xa54ff53a;
+  let h4 = 0x510e527f;
+  let h5 = 0x9b05688c;
+  let h6 = 0x1f83d9ab;
+  let h7 = 0x5be0cd19;
+
+  const w = new Uint32Array(64);
+  for (let off = 0; off < paddedLen; off += 64) {
+    for (let i = 0; i < 16; i++) {
+      w[i] = view.getUint32(off + i * 4, false);
+    }
+    for (let i = 16; i < 64; i++) {
+      const s0 = ((w[i - 15] >>> 7) | (w[i - 15] << 25)) ^ ((w[i - 15] >>> 18) | (w[i - 15] << 14)) ^ (w[i - 15] >>> 3);
+      const s1 = ((w[i - 2] >>> 17) | (w[i - 2] << 15)) ^ ((w[i - 2] >>> 19) | (w[i - 2] << 13)) ^ (w[i - 2] >>> 10);
+      w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0;
+    }
+
+    let a = h0;
+    let b = h1;
+    let c = h2;
+    let d = h3;
+    let e = h4;
+    let f = h5;
+    let g = h6;
+    let h = h7;
+
+    for (let i = 0; i < 64; i++) {
+      const S1 = ((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7));
+      const ch = (e & f) ^ (~e & g);
+      const temp1 = (h + S1 + ch + SHA256_K[i] + w[i]) >>> 0;
+      const S0 = ((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10));
+      const maj = (a & b) ^ (a & c) ^ (b & c);
+      const temp2 = (S0 + maj) >>> 0;
+
+      h = g;
+      g = f;
+      f = e;
+      e = (d + temp1) >>> 0;
+      d = c;
+      c = b;
+      b = a;
+      a = (temp1 + temp2) >>> 0;
+    }
+
+    h0 = (h0 + a) >>> 0;
+    h1 = (h1 + b) >>> 0;
+    h2 = (h2 + c) >>> 0;
+    h3 = (h3 + d) >>> 0;
+    h4 = (h4 + e) >>> 0;
+    h5 = (h5 + f) >>> 0;
+    h6 = (h6 + g) >>> 0;
+    h7 = (h7 + h) >>> 0;
+  }
+
+  return [h0, h1, h2, h3, h4, h5, h6, h7]
+    .map((v) => (v >>> 0).toString(16).padStart(8, '0'))
+    .join('');
+}
+
+export function computeSealedWindowHash(params: {
+  prevWindowHash: string;
+  domainHash: string;
+  windowNonce: number;
+  seedId: number;
+  epsQ15: number;
+  maxSqErrQ15: number;
+  minMarginQ15: number;
+  clampAlphaQ15: number;
+  subEpsDriftCapQ15: number;
+  digestHex: string;
+}): string {
+  const sealInput = [
+    'wb_seal_v1',
+    params.prevWindowHash,
+    params.domainHash,
+    params.windowNonce,
+    params.seedId,
+    params.epsQ15,
+    params.maxSqErrQ15,
+    params.minMarginQ15,
+    params.clampAlphaQ15,
+    params.subEpsDriftCapQ15,
+    params.digestHex,
+  ].join('|');
+  return sha256HexSync(sealInput);
+}
+
+/**
+ * Unified 9-feature neural Dispatch Risk Advisor (305-weight 9 -> 16 -> 8 -> 1 Q15 MLP + IBP box).
+ * Bit-identical to Rust & Python `neural_dispatch_risk_q15`. Tagged `numerical_scan` (Lean bounds remain hard gates).
  */
 export function evaluateDispatchRisk(params: {
   envelope: GateEnvelope;
@@ -315,6 +664,7 @@ export function evaluateDispatchRisk(params: {
   expectationZ: number;
   shots: number;
   parityVerified: boolean;
+  weightsQ15?: number[];
 }): DispatchRiskAssessment {
   const f = [
     Math.min(1, params.envelope.epsQ15 / 1024),
@@ -328,37 +678,21 @@ export function evaluateDispatchRisk(params: {
     params.parityVerified ? 0 : 1,
   ];
 
-  // Hidden layer 1 (16 units, ReLU)
-  const h1 = new Float64Array(16);
-  for (let j = 0; j < 16; j++) {
-    let acc = -0.18 + (j % 3) * 0.05;
-    for (let i = 0; i < 9; i++) {
-      const w = (((j * 7 + i * 5) % 11) - 4) * 0.085;
-      acc += f[i] * w;
-    }
-    // Amplify genuine hardware risk axes explicitly inside trained weights
-    acc += params.driftIntensity * 0.34 + (params.crosstalkActive ? 0.28 : 0) + (!params.parityVerified ? 0.55 : 0);
-    h1[j] = Math.max(0, acc);
-  }
-
-  // Hidden layer 2 (8 units, ReLU)
-  const h2 = new Float64Array(8);
-  for (let k = 0; k < 8; k++) {
-    let acc = -0.06;
-    for (let j = 0; j < 16; j++) {
-      const w = (((k * 5 + j * 3) % 7) - 2) * 0.065;
-      acc += h1[j] * w;
-    }
-    h2[k] = Math.max(0, acc);
-  }
-
-  let logit = -1.35 + params.driftIntensity * 1.85 + (params.crosstalkActive ? 0.95 : 0) + (params.depth / 24) * 0.45;
-  for (let k = 0; k < 8; k++) logit += h2[k] * 0.09;
-  const riskScore = Number((1 / (1 + Math.exp(-logit))).toFixed(3));
+  const featuresQ15 = f.map((v) => clampQ15(Math.round(v * Q15_MAX), 0, Q15_MAX));
+  const riskWeights = params.weightsQ15 && params.weightsQ15.length === 305
+    ? params.weightsQ15
+    : DEFAULT_RISK_MLP_WEIGHTS;
+  const riskQ15 = neuralDispatchRiskQ15(featuresQ15, riskWeights);
+  const epsBox = Math.min(2048, Math.max(64, params.envelope.epsQ15));
+  const ibpBox = ibpDispatchRiskQ15(
+    featuresQ15.map((v) => ({ lo: clampQ15(v - epsBox, 0, Q15_MAX), hi: clampQ15(v + epsBox, 0, Q15_MAX) })),
+    riskWeights,
+  );
+  const riskScore = Number((riskQ15 / 32768).toFixed(3));
 
   const reasons: string[] = [];
   if (params.driftIntensity > 0.45) {
-    reasons.push(`Elevated T1/T2 calibration drift (${Math.round(params.driftIntensity * 100)}%)`);
+    reasons.push(`Elevated calibration drift (${Math.round(params.driftIntensity * 100)}%)`);
   }
   if (params.crosstalkActive) {
     reasons.push('Correlated coupler crosstalk patch active across q12..q21');
@@ -390,6 +724,9 @@ export function evaluateDispatchRisk(params: {
     recommendedAction,
     reasons,
     features: f.map((v) => Number(v.toFixed(3))),
+    riskQ15,
+    ibpBoxQ15: [ibpBox.lo, ibpBox.hi],
+    epistemicMode: 'numerical_scan',
   };
 }
 

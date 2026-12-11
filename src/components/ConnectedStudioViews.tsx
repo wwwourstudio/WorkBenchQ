@@ -15,11 +15,13 @@ import {
   UserProfileDoc,
   UserWorkspacePrefs,
   WgpuTransportMode,
+  WikiPaperDoc,
 } from '../types/workbench';
 import type { User } from 'firebase/auth';
 import { shallowEqualObject, simulationStore, useSimSelector } from '../store/simulationStore';
 import { TopBar } from './TopBar';
 import { WorkspaceToolbar } from './WorkspaceToolbar';
+import { AccountSettingsView } from './AccountSettingsView';
 
 async function retryImport<T>(loader: () => Promise<T>): Promise<T> {
   const delays = [300, 700, 1200, 1800, 2500];
@@ -34,8 +36,8 @@ async function retryImport<T>(loader: () => Promise<T>): Promise<T> {
   return loader();
 }
 
-const OverviewView = lazy(() =>
-  retryImport(() => import('./OverviewView').then((m) => ({ default: m.OverviewView }))),
+const LeanWikiView = lazy(() =>
+  retryImport(() => import('./LeanWikiView').then((m) => ({ default: m.LeanWikiView }))),
 );
 const ViewportView = lazy(() =>
   retryImport(() => import('./ViewportView').then((m) => ({ default: m.ViewportView }))),
@@ -56,11 +58,6 @@ const SweepsCliView = lazy(() =>
 );
 const AuditStressView = lazy(() =>
   retryImport(() => import('./AuditStressView').then((m) => ({ default: m.AuditStressView }))),
-);
-const AccountSettingsView = lazy(() =>
-  retryImport(() =>
-    import('./AccountSettingsView').then((m) => ({ default: m.AccountSettingsView })),
-  ),
 );
 const ResearchAssistantView = lazy(() =>
   retryImport(() =>
@@ -190,35 +187,45 @@ export const ConnectedWorkspaceToolbar: React.FC<{
 export const ConnectedOverviewTab: React.FC<{
   userProfile: UserProfileDoc | null;
   onNavigate: (tab: NavTab) => void;
-}> = ({ userProfile, onNavigate }) => {
+  wikiPapers: WikiPaperDoc[];
+  onPublishWikiPaper: (paper: WikiPaperDoc) => Promise<void>;
+  onUpdateWikiPaper: (paper: WikiPaperDoc) => void;
+  onDeleteWikiPaper: (paperId: string) => Promise<void>;
+  cloudSynced: boolean;
+}> = ({
+  userProfile,
+  onNavigate,
+  wikiPapers,
+  onPublishWikiPaper,
+  onUpdateWikiPaper,
+  onDeleteWikiPaper,
+  cloudSynced,
+}) => {
   const slice = useSimSelector(
     (s) => ({
-      tiles: s.tiles,
-      selectedTileId: s.selectedTileId,
-      latestReport: s.latestReport,
-      history: s.history,
       envelope: s.envelope,
-      solverResult: s.solverResult,
-      abBenchmark: s.abBenchmark,
-      sealedWindows: s.sealedWindows,
+      jepaState: s.jepaState,
+      agentJepaFabric: s.agentJepaFabric,
+      latestReport: s.latestReport,
     }),
     shallowEqualObject,
   );
 
   return (
     <Suspense fallback={<StudioViewSkeleton />}>
-      <OverviewView
-        tiles={slice.tiles}
-        selectedTileId={slice.selectedTileId}
-        onSelectTile={simulationStore.setSelectedTileId}
-        latestReport={slice.latestReport}
-        history={slice.history}
+      <LeanWikiView
+        papers={wikiPapers}
+        onPublishPaper={onPublishWikiPaper}
+        onUpdatePaper={onUpdateWikiPaper}
+        onDeletePaper={onDeleteWikiPaper}
+        onTeachJepa={simulationStore.teachJepaFromWikiPaper}
         envelope={slice.envelope}
-        solverResult={slice.solverResult}
-        abBenchmark={slice.abBenchmark}
-        sealedWindows={slice.sealedWindows}
+        jepaState={slice.jepaState}
+        fabric={slice.agentJepaFabric}
+        latestReport={slice.latestReport}
+        userProfile={userProfile}
+        cloudSynced={cloudSynced}
         onNavigate={onNavigate}
-        onRunQuickCommand={(cmd) => void simulationStore.runQuickCommand(cmd, userProfile)}
       />
     </Suspense>
   );
@@ -380,6 +387,7 @@ export const ConnectedNeuralTab: React.FC<{
       freeWillState: s.freeWillState,
       jepaConfig: s.jepaConfig,
       jepaState: s.jepaState,
+      agentJepaFabric: s.agentJepaFabric,
     }),
     shallowEqualObject,
   );
@@ -403,6 +411,7 @@ export const ConnectedNeuralTab: React.FC<{
         freeWillState={slice.freeWillState}
         jepaConfig={slice.jepaConfig}
         jepaState={slice.jepaState}
+        agentJepaFabric={slice.agentJepaFabric}
         onUpdateJepaConfig={simulationStore.updateJepaConfig}
         onStepJepaRollout={simulationStore.stepJepaRollout}
         onInjectJepaPerturbation={simulationStore.injectJepaLatentPerturbation}
@@ -410,6 +419,13 @@ export const ConnectedNeuralTab: React.FC<{
         onInjectFreeWillAnomaly={simulationStore.injectFreeWillAnomaly}
         onToggleFreeWillAutoAdapt={simulationStore.toggleFreeWillAutoAdapt}
         onResetFreeWillHabit={simulationStore.resetFreeWillHabit}
+        onRunAgentJepaFlywheel={simulationStore.runAgentJepaFlywheel}
+        onSelectUniversalDomain={simulationStore.selectUniversalDomain}
+        onImportCustomTrajectory={simulationStore.importCustomTrajectory}
+        onDispatchJepaShardWindow={simulationStore.dispatchJepaShardWindow}
+        onVerifyFabricReceiptReplay={simulationStore.verifyFabricReceiptReplay}
+        onResetAgentJepaGenesis={simulationStore.resetAgentJepaGenesis}
+        onApplyAgentProposedEnvelope={simulationStore.applyAgentProposedEnvelope}
         onLoadQasmToComposer={simulationStore.loadQasmToComposer}
         onOpenCompiler={onOpenCompiler}
         onRunStressAudit={onRunStressAudit}
@@ -631,49 +647,47 @@ export const ConnectedAccountTab: React.FC<{
   const fleetNodes = props.activeMesh ? props.meshNodes : slice.localFleetNodes;
 
   return (
-    <Suspense fallback={<StudioViewSkeleton />}>
-      <AccountSettingsView
-        firebaseUser={props.firebaseUser}
-        userProfile={props.userProfile}
-        wgpuDiagnostics={slice.wgpuDiagnostics}
-        backend={slice.backend}
-        forceCpu={slice.forceCpu}
-        onToggleForceCpu={simulationStore.toggleForceCpu}
-        onProbeWgpu={simulationStore.probeWgpu}
-        fleetNodes={fleetNodes}
-        activeMesh={props.activeMesh}
-        ownedMeshes={props.ownedMeshes}
-        savedWorkspaces={props.savedWorkspaces}
-        envelope={slice.envelope}
-        onUpdateEnvelope={simulationStore.updateEnvelope}
-        onApplyPreset={simulationStore.applyPreset}
-        regime={slice.regime}
-        onChangeRegime={simulationStore.setRegime}
-        modality={slice.modality}
-        onChangeModality={simulationStore.setModality}
-        tileCount={slice.tileCount}
-        onChangeTileCount={(count) => simulationStore.changeTileCount(count, props.userProfile)}
-        prefs={props.prefs}
-        onUpdatePrefs={props.onUpdatePrefs}
-        onResetPrefs={props.onResetPrefs}
-        onUpdateDisplayName={props.onUpdateDisplayName}
-        onSendVerification={props.onSendVerification}
-        onReloadAuthUser={props.onReloadAuthUser}
-        onSendPasswordReset={props.onSendPasswordReset}
-        onSignOut={props.onSignOut}
-        onOpenPricing={props.onOpenPricing}
-        onOpenQpuConnect={props.onOpenQpuConnect}
-        onOpenMeshSync={props.onOpenMeshSync}
-        onSelectMesh={props.onSelectMesh}
-        onToggleNodeDrift={props.onToggleNodeDrift}
-        onRemoveNode={props.onRemoveNode}
-        onSaveWorkspace={props.onSaveWorkspace}
-        onDeleteWorkspace={props.onDeleteWorkspace}
-        onLoadWorkspace={props.onLoadWorkspace}
-        onBuyPaygTokens={props.onBuyPaygTokens}
-        onCancelMembership={props.onCancelMembership}
-      />
-    </Suspense>
+    <AccountSettingsView
+      firebaseUser={props.firebaseUser}
+      userProfile={props.userProfile}
+      wgpuDiagnostics={slice.wgpuDiagnostics}
+      backend={slice.backend}
+      forceCpu={slice.forceCpu}
+      onToggleForceCpu={simulationStore.toggleForceCpu}
+      onProbeWgpu={simulationStore.probeWgpu}
+      fleetNodes={fleetNodes}
+      activeMesh={props.activeMesh}
+      ownedMeshes={props.ownedMeshes}
+      savedWorkspaces={props.savedWorkspaces}
+      envelope={slice.envelope}
+      onUpdateEnvelope={simulationStore.updateEnvelope}
+      onApplyPreset={simulationStore.applyPreset}
+      regime={slice.regime}
+      onChangeRegime={simulationStore.setRegime}
+      modality={slice.modality}
+      onChangeModality={simulationStore.setModality}
+      tileCount={slice.tileCount}
+      onChangeTileCount={(count) => simulationStore.changeTileCount(count, props.userProfile)}
+      prefs={props.prefs}
+      onUpdatePrefs={props.onUpdatePrefs}
+      onResetPrefs={props.onResetPrefs}
+      onUpdateDisplayName={props.onUpdateDisplayName}
+      onSendVerification={props.onSendVerification}
+      onReloadAuthUser={props.onReloadAuthUser}
+      onSendPasswordReset={props.onSendPasswordReset}
+      onSignOut={props.onSignOut}
+      onOpenPricing={props.onOpenPricing}
+      onOpenQpuConnect={props.onOpenQpuConnect}
+      onOpenMeshSync={props.onOpenMeshSync}
+      onSelectMesh={props.onSelectMesh}
+      onToggleNodeDrift={props.onToggleNodeDrift}
+      onRemoveNode={props.onRemoveNode}
+      onSaveWorkspace={props.onSaveWorkspace}
+      onDeleteWorkspace={props.onDeleteWorkspace}
+      onLoadWorkspace={props.onLoadWorkspace}
+      onBuyPaygTokens={props.onBuyPaygTokens}
+      onCancelMembership={props.onCancelMembership}
+    />
   );
 };
 

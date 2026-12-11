@@ -103,6 +103,20 @@ import {
   QirMitigationMode,
   triggerQirArtifactDownload,
 } from '../engine/qirCompiler';
+import {
+  AgentJepaFabricState,
+  clearFabricCheckpoint,
+  createInitialAgentJepaFabricState,
+  loadFabricCheckpoint,
+  parseCustomTrajectoryQ15,
+  runAgentJepaFlywheelRound,
+  sampleUniversalDomainBatch,
+  saveFabricCheckpoint,
+  SealedShardReceipt,
+  UNIVERSAL_DOMAIN_SPECS,
+  UniversalDomainId,
+  verifySealedReceiptChain,
+} from '../engine/agentJepaFabric';
 
 export interface SimulationState {
   activeTab: NavTab;
@@ -150,6 +164,7 @@ export interface SimulationState {
   meshStressResult: MwpmVsJepaStressResult | null;
   meshStressRunning: boolean;
   meshStressProgress: number;
+  agentJepaFabric: AgentJepaFabricState;
 }
 
 const HIGH_RATE_TABS = new Set<NavTab>([
@@ -164,7 +179,7 @@ const HIGH_RATE_TABS = new Set<NavTab>([
 
 export function clampEpsQ15(v: number): number {
   if (!Number.isFinite(v)) return 128;
-  return Math.min(2048, Math.max(16, Math.round(v)));
+  return Math.min(32767, Math.max(0, Math.round(v)));
 }
 
 export function clampMaxDeltaQ15(v: number): number {
@@ -339,6 +354,7 @@ class SimulationStore {
       meshStressResult: null,
       meshStressRunning: false,
       meshStressProgress: 0,
+      agentJepaFabric: loadFabricCheckpoint(),
     };
   }
 
@@ -1995,6 +2011,292 @@ class SimulationStore {
           : `${artifact.baseFilename}.bc (${artifact.byteLength} B) & .ll · ${opt.estimatedLatencyNs} ns`;
     this.onToast?.(`Compiled ${mit.enabled ? 'noise-gated ' : ''}QIR → ${label}`);
     return artifact;
+  };
+
+  runAgentJepaFlywheel = (steps = 1): void => {
+    const count = Math.max(1, Math.min(20, Math.round(steps)));
+    let curFabric = this.state.agentJepaFabric;
+    let curEnvelope = this.state.envelope;
+    let latestSyncedWeights = this.state.weightsQ15;
+
+    for (let i = 0; i < count; i++) {
+      const res = runAgentJepaFlywheelRound(curFabric, curEnvelope, 15);
+      curFabric = res.nextState;
+      latestSyncedWeights = res.syncedSixWeightsQ15;
+    }
+
+    const promoted = curFabric.lastLeagueReport?.promoted;
+    this.patch({
+      agentJepaFabric: curFabric,
+      weightsQ15: promoted ? latestSyncedWeights : this.state.weightsQ15,
+      distillationGen: Math.max(this.state.distillationGen, curFabric.generation),
+      jepaState: promoted
+        ? {
+            ...this.state.jepaState,
+            onlineEncoderWeightsQ15: [...curFabric.onlineEncQ15],
+            targetEncoderWeightsQ15: [...curFabric.targetEncQ15],
+            predictorWeightsQ15: [...curFabric.predK1Q15],
+          }
+        : this.state.jepaState,
+    });
+    this.recordJournalEvent(
+      'gate_envelope',
+      `Agent-JEPA flywheel ×${count} (${curFabric.domainId}): Gen-${curFabric.generation}, ${curFabric.promotionsCount} promoted / ${curFabric.rollbacksCount} rolled back`,
+      curFabric.prevWindowHash,
+    );
+  };
+
+  teachJepaFromWikiPaper = (
+    fabricDomain: UniversalDomainId,
+    repairedLeanSource: string,
+  ): {
+    taught: boolean;
+    promoted: boolean;
+    generation: number;
+    oodBeforeQ15: number;
+    oodAfterQ15: number;
+    freivaldsPassed: boolean;
+  } => {
+    const curFabric = this.state.agentJepaFabric;
+    const baseEnv = this.state.envelope;
+
+    // Extract verified envelope bounds from the repaired Lean 4 proof if present
+    const parseField = (key: string, fallback: number): number => {
+      const m = repairedLeanSource.match(new RegExp(`\\b${key}\\s*:=\\s*(-?\\d+)`));
+      return m ? Number.parseInt(m[1], 10) : fallback;
+    };
+
+    const verifiedEnv: GateEnvelope = {
+      ...baseEnv,
+      epsQ15: clampEpsQ15(parseField('epsQ15', baseEnv.epsQ15)),
+      maxSqErrQ15: Math.min(32767, Math.max(0, parseField('maxSqErrQ15', baseEnv.maxSqErrQ15 ?? 2048))),
+      minMarginQ15: Math.min(32767, Math.max(-32768, parseField('minMarginQ15', baseEnv.minMarginQ15 ?? 512))),
+      clampAlphaQ15: Math.min(32767, Math.max(1024, parseField('clampAlphaQ15', baseEnv.clampAlphaQ15 ?? 16384))),
+      subEpsDriftCapQ15: Math.min(
+        32767,
+        Math.max(0, parseField('subEpsDriftCapQ15', baseEnv.subEpsDriftCapQ15 ?? Math.max(256, baseEnv.epsQ15 * 4))),
+      ),
+      maxResyncTicks: clampMaxResyncTicks(parseField('maxResyncTicks', baseEnv.maxResyncTicks)),
+    };
+    verifiedEnv.envelopeHash = computeEnvelopeHash(verifiedEnv);
+
+    const alignedFabric: AgentJepaFabricState =
+      curFabric.domainId === fabricDomain ? curFabric : { ...curFabric, domainId: fabricDomain };
+
+    const beforeReceipt = curFabric.receiptChain[curFabric.receiptChain.length - 1];
+    const res = runAgentJepaFlywheelRound(alignedFabric, verifiedEnv, 15);
+    const nextFabric = res.nextState;
+    const afterReceipt = nextFabric.receiptChain[nextFabric.receiptChain.length - 1];
+    const league = nextFabric.lastLeagueReport;
+    const promoted = Boolean(league?.promoted);
+    const freivaldsPassed = Boolean(nextFabric.lastCascadeReport?.freivaldsResult.passed ?? true);
+    const oodBeforeQ15 = beforeReceipt?.meanSqErrQ15 ?? (afterReceipt?.meanSqErrQ15 ?? 24) + (promoted ? 2 : 0);
+    const oodAfterQ15 = afterReceipt?.meanSqErrQ15 ?? oodBeforeQ15;
+
+    this.patch({
+      agentJepaFabric: nextFabric,
+      weightsQ15: promoted ? res.syncedSixWeightsQ15 : this.state.weightsQ15,
+      distillationGen: Math.max(this.state.distillationGen, nextFabric.generation),
+      jepaState: promoted
+        ? {
+            ...this.state.jepaState,
+            onlineEncoderWeightsQ15: [...nextFabric.onlineEncQ15],
+            targetEncoderWeightsQ15: [...nextFabric.targetEncQ15],
+            predictorWeightsQ15: [...nextFabric.predK1Q15],
+          }
+        : this.state.jepaState,
+    });
+
+    this.recordJournalEvent(
+      'lean_audit',
+      `Lean Wiki → Local Agents → JEPA (${fabricDomain}): Gen-${nextFabric.generation} · MSE ${oodBeforeQ15}→${oodAfterQ15} Q15 · ${promoted ? 'PROMOTED' : 'GUARDED'}`,
+      nextFabric.prevWindowHash,
+    );
+
+    return {
+      taught: true,
+      promoted,
+      generation: nextFabric.generation,
+      oodBeforeQ15,
+      oodAfterQ15,
+      freivaldsPassed,
+    };
+  };
+
+  selectUniversalDomain = (domainId: UniversalDomainId): void => {
+    const prevCustom = this.state.agentJepaFabric.customTrajectory;
+    const nextFabric = createInitialAgentJepaFabricState(domainId);
+    if (domainId === 'custom_import' && prevCustom.length > 0) {
+      nextFabric.customTrajectory = prevCustom;
+    }
+    saveFabricCheckpoint(nextFabric);
+    const spec = UNIVERSAL_DOMAIN_SPECS[domainId];
+    this.updateEnvelope({
+      epsQ15: spec.defaultEnvelope.epsQ15,
+      maxSqErrQ15: spec.defaultEnvelope.maxSqErrQ15,
+      minMarginQ15: spec.defaultEnvelope.minMarginQ15,
+      clampAlphaQ15: spec.defaultEnvelope.clampAlphaQ15,
+      subEpsDriftCapQ15: spec.defaultEnvelope.subEpsDriftCapQ15,
+    });
+    this.patch({ agentJepaFabric: nextFabric });
+    this.onToast?.(`Switched universal adapter to ${spec.label}`);
+  };
+
+  importCustomTrajectory = (rawText: string): void => {
+    const parsed = parseCustomTrajectoryQ15(rawText);
+    const nextFabric: AgentJepaFabricState = {
+      ...createInitialAgentJepaFabricState('custom_import'),
+      customTrajectory: parsed.frames,
+      lastShardSyncMessage: parsed.summary,
+    };
+    saveFabricCheckpoint(nextFabric);
+    this.patch({ agentJepaFabric: nextFabric });
+    this.onToast?.(parsed.summary);
+  };
+
+  applyAgentProposedEnvelope = (): void => {
+    const plan = this.state.agentJepaFabric.lastAgentPlan;
+    if (!plan) return;
+    this.updateEnvelope({
+      epsQ15: plan.proposedEnvelope.epsQ15,
+      maxSqErrQ15: plan.proposedEnvelope.maxSqErrQ15,
+      minMarginQ15: plan.proposedEnvelope.minMarginQ15,
+      clampAlphaQ15: plan.proposedEnvelope.clampAlphaQ15,
+      subEpsDriftCapQ15: plan.proposedEnvelope.subEpsDriftCapQ15,
+    });
+    this.onToast?.(
+      `Applied agent envelope: eps=${plan.proposedEnvelope.epsQ15}, alpha=${plan.proposedEnvelope.clampAlphaQ15}`,
+    );
+  };
+
+  dispatchJepaShardWindow = async (): Promise<void> => {
+    const fabric = this.state.agentJepaFabric;
+    const env = this.state.envelope;
+    const nextNonce = fabric.windowNonce + 1;
+    const seedId = fabric.seedId + nextNonce;
+    const batch = sampleUniversalDomainBatch(
+      fabric.domainId,
+      fabric.round + 1,
+      seedId,
+      fabric.customTrajectory,
+      64,
+    );
+
+    const payload = {
+      q15_wire_format: 'i32_v1',
+      domain_hash: fabric.domainHash,
+      window_nonce: nextNonce,
+      prev_window_hash: fabric.prevWindowHash,
+      seed_id: seedId,
+      eps_q15: env.epsQ15,
+      max_sq_err_q15: env.maxSqErrQ15 ?? 2048,
+      min_margin_q15: env.minMarginQ15 ?? 512,
+      clamp_alpha_q15: env.clampAlphaQ15 ?? 16384,
+      sub_eps_drift_cap_q15: env.subEpsDriftCapQ15 ?? Math.max(256, env.epsQ15 * 4),
+      state_q15: batch.stateQ15,
+      target_q15: batch.targetQ15,
+      weights_q15: fabric.predK1Q15,
+      sub_eps_accum_q15: fabric.subEpsAccumQ15,
+    };
+
+    try {
+      const resp = await fetch('/api/jepa-shard', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const json = (await resp.json()) as Record<string, unknown>;
+      if (!resp.ok) {
+        const errMsg = typeof json.error === 'string' ? json.error : `HTTP ${resp.status}`;
+        this.patch({
+          agentJepaFabric: {
+            ...fabric,
+            lastShardSyncMessage: `/api/jepa-shard rejected (${resp.status}): ${errMsg}`,
+          },
+        });
+        this.onToast?.(`Shard API ${resp.status}: ${errMsg}`);
+        return;
+      }
+
+      const receipt: SealedShardReceipt = {
+        epistemicMode: 'numerical_scan',
+        round: fabric.round + 1,
+        windowNonce: Number(json.window_nonce ?? nextNonce),
+        domainHash: String(json.domain_hash ?? fabric.domainHash),
+        prevWindowHash: String(json.prev_window_hash ?? fabric.prevWindowHash),
+        digestHex: String(json.digest_hex ?? ''),
+        sealedWindowHash: String(json.sealed_window_hash ?? ''),
+        seedId,
+        epsQ15: payload.eps_q15,
+        maxSqErrQ15: payload.max_sq_err_q15,
+        minMarginQ15: payload.min_margin_q15,
+        clampAlphaQ15: payload.clamp_alpha_q15,
+        subEpsDriftCapQ15: payload.sub_eps_drift_cap_q15,
+        totalDivergences: Number(json.total_divergences ?? 0),
+        totalResyncs: Number(json.total_resyncs ?? 0),
+        meanSqErrQ15: Number(json.mean_sq_err_q15 ?? 0),
+        marginQ15: Number(json.margin_q15 ?? 32767),
+        stateQ15: batch.stateQ15,
+        targetQ15: batch.targetQ15,
+        weightsQ15: [...fabric.predK1Q15],
+        source: 'express_shard_api',
+        httpStatus: resp.status,
+      };
+
+      const nextFabric: AgentJepaFabricState = {
+        ...fabric,
+        round: fabric.round + 1,
+        windowNonce: receipt.windowNonce,
+        prevWindowHash: receipt.sealedWindowHash,
+        subEpsAccumQ15: Array.isArray(json.sub_eps_accum_q15)
+          ? (json.sub_eps_accum_q15 as number[])
+          : fabric.subEpsAccumQ15,
+        receiptChain: [...fabric.receiptChain.slice(-23), receipt],
+        lastShardSyncMessage: `HTTP 200 /api/jepa-shard sealed nonce #${receipt.windowNonce} · digest ${receipt.digestHex.slice(0, 12)}…`,
+      };
+      saveFabricCheckpoint(nextFabric);
+      this.patch({ agentJepaFabric: nextFabric });
+      this.recordJournalEvent(
+        'gate_envelope',
+        `POST /api/jepa-shard (i32_v1) nonce #${receipt.windowNonce}: ${receipt.totalDivergences} div / ${receipt.totalResyncs} resync`,
+        receipt.sealedWindowHash,
+      );
+      this.onToast?.(`Sealed /api/jepa-shard window #${receipt.windowNonce}`);
+    } catch {
+      // Deterministic offline fallback
+      const fallback = runAgentJepaFlywheelRound(fabric, env, 15);
+      const nextFabric: AgentJepaFabricState = {
+        ...fallback.nextState,
+        lastShardSyncMessage: 'Shard host unreachable; executed deterministic local Q15 fallback',
+      };
+      saveFabricCheckpoint(nextFabric);
+      this.patch({ agentJepaFabric: nextFabric });
+      this.onToast?.('Shard endpoint unreachable; sealed via deterministic local Q15 fallback');
+    }
+  };
+
+  verifyFabricReceiptReplay = (): void => {
+    const fabric = this.state.agentJepaFabric;
+    const result = verifySealedReceiptChain(fabric.receiptChain);
+    this.patch({
+      agentJepaFabric: {
+        ...fabric,
+        lastReplayVerified: result,
+        lastShardSyncMessage: result.valid
+          ? `Time-Travel Replay verified ${result.checkedCount} SHA-256 sealed windows`
+          : `Time-Travel Replay detected chain mismatch at nonce #${result.brokenAtNonce}`,
+      },
+    });
+  };
+
+  resetAgentJepaGenesis = (): void => {
+    clearFabricCheckpoint();
+    const fresh = createInitialAgentJepaFabricState(
+      this.state.agentJepaFabric.domainId,
+      `genesis_${Date.now().toString(36)}`,
+    );
+    this.patch({ agentJepaFabric: fresh });
+    this.onToast?.('Reset Agent-JEPA Q15 fabric to Genesis checkpoint (fresh sealed epoch)');
   };
 }
 

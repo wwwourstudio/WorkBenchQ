@@ -232,34 +232,34 @@ export const MultiQpuMeshModal: React.FC<MultiQpuMeshModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 px-4 py-6 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/80 p-0 backdrop-blur-sm sm:items-center sm:px-4 sm:py-6"
       role="dialog"
       aria-modal="true"
       aria-label="Multi-QPU Online Sync Mesh"
       onClick={onClose}
     >
       <div
-        className="flex max-h-[90vh] w-full max-w-5xl flex-col overflow-hidden rounded-xl border border-white/[0.12] bg-[#0B0B0E] shadow-2xl"
+        className="flex max-h-[92dvh] w-full max-w-5xl flex-col overflow-hidden rounded-t-2xl border border-white/[0.12] bg-[#0B0B0E] shadow-2xl sm:rounded-xl"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex flex-wrap items-start justify-between gap-4 border-b border-white/[0.08] px-6 py-4">
+        <div className="flex flex-wrap items-start justify-between gap-3 sm:gap-4 border-b border-white/[0.08] px-4 py-3.5 sm:px-6 sm:py-4">
           <div className="min-w-0 flex-1">
-            <h2 className="font-display text-lg font-semibold text-white">
+            <h2 className="font-display text-base sm:text-lg font-semibold text-white">
               Multi-QPU Online Sync &amp; Shot Orchestrator
             </h2>
             <p className="mt-0.5 text-xs text-[#8E8E98]">
               Synchronize multiple quantum computers online, partition circuits across combined qubits, and auto-reroute around drift.
             </p>
           </div>
-          <div className="flex shrink-0 flex-wrap items-center gap-2">
+          <div className="flex w-full sm:w-auto shrink-0 flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => {
                 onClose();
                 onOpenQpuWizard();
               }}
-              className="flex items-center gap-1.5 rounded-lg border border-white/[0.14] bg-[#141418] px-3 py-1.5 text-xs font-medium text-white hover:border-[#FF5516]"
+              className="flex min-h-[40px] sm:min-h-0 items-center gap-1.5 rounded-lg border border-white/[0.14] bg-[#141418] px-3 py-1.5 text-xs font-medium text-white hover:border-[#FF5516]"
             >
               <Plus className="h-3.5 w-3.5 text-[#FF5516]" />
               <span>Add QPU Node</span>
@@ -268,7 +268,7 @@ export const MultiQpuMeshModal: React.FC<MultiQpuMeshModalProps> = ({
               type="button"
               disabled={dispatchBusy || stats.syncedCount === 0}
               onClick={() => void handleRunDistributed()}
-              className="flex items-center gap-1.5 rounded-lg bg-[#FF5516] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#FF6A33] disabled:opacity-45"
+              className="flex min-h-[40px] sm:min-h-0 items-center gap-1.5 rounded-lg bg-[#FF5516] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#FF6A33] disabled:opacity-45"
             >
               <Play className="h-3.5 w-3.5" />
               <span>{dispatchBusy ? 'Syncing Mesh...' : 'Sync & Dispatch Shots'}</span>
@@ -276,7 +276,7 @@ export const MultiQpuMeshModal: React.FC<MultiQpuMeshModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="flex items-center gap-1.5 rounded-lg border border-white/[0.14] bg-[#141418] px-2.5 py-1.5 text-xs font-medium text-[#D4D4DC] transition-colors hover:border-white/30 hover:text-white"
+              className="ml-auto sm:ml-0 flex min-h-[40px] sm:min-h-0 items-center gap-1.5 rounded-lg border border-white/[0.14] bg-[#141418] px-3 sm:px-2.5 py-1.5 text-xs font-medium text-[#D4D4DC] transition-colors hover:border-white/30 hover:text-white"
               aria-label="Close multi-QPU sync"
             >
               <X className="h-3.5 w-3.5" />
@@ -656,7 +656,7 @@ export const MultiQpuMeshModal: React.FC<MultiQpuMeshModalProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-between border-t border-white/[0.08] bg-[#070709] px-6 py-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.08] bg-[#070709] px-4 py-3 pb-[calc(0.875rem+env(safe-area-inset-bottom))] sm:px-6 sm:py-3.5">
           <div className="font-mono text-[11px] text-[#8E8E98] tabular-nums">
             {stats.syncedCount} synced QPU{stats.syncedCount === 1 ? '' : 's'} · {stats.totalQubits}Q pooled
             {activeMesh ? ` · Live Mesh ${activeMesh.id}` : ''}
@@ -664,7 +664,7 @@ export const MultiQpuMeshModal: React.FC<MultiQpuMeshModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg border border-white/[0.16] bg-[#141418] px-4 py-1.5 text-xs font-medium text-white transition-colors hover:border-white/35 hover:bg-[#1B1B22]"
+            className="min-h-[40px] sm:min-h-0 rounded-lg border border-white/[0.16] bg-[#141418] px-4 py-1.5 text-xs font-medium text-white transition-colors hover:border-white/35 hover:bg-[#1B1B22]"
           >
             Close
           </button>

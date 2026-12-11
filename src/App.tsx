@@ -12,6 +12,7 @@ import {
 } from 'firebase/auth';
 import {
   BillingCycle,
+  ChatAxiomVerificationReport,
   ChatThreadDoc,
   ChatToolTraceItem,
   ConnectedQpuNode,
@@ -30,6 +31,7 @@ import {
   UserWorkspacePrefs,
   VerifiedQuantumRunDoc,
   WgpuTransportMode,
+  WikiPaperDoc,
 } from './types/workbench';
 import { auth, googleProvider } from './lib/firebase';
 import {
@@ -42,6 +44,7 @@ import {
   deleteQuantumWorkspace,
   deleteResearchReport,
   deleteVerifiedQuantumRun,
+  deleteWikiPaper,
   ensureUserProfile,
   getTodayUtcDate,
   joinQuantumMesh,
@@ -50,6 +53,7 @@ import {
   loadResearchReports,
   loadThreadMessages,
   loadVerifiedQuantumRuns,
+  loadWikiPapers,
   purchasePaygTokenPack,
   rankRelevantVerifiedRuns,
   recordVerifiedQuantumRun,
@@ -58,6 +62,7 @@ import {
   renameQuantumWorkspace,
   saveQuantumWorkspace,
   saveResearchReport,
+  saveWikiPaper,
   subscribeMeshOperations,
   subscribeMeshQpus,
   subscribeMeshState,
@@ -68,6 +73,7 @@ import {
   updateMeshQpuNodeTelemetry,
   upsertMeshQpuNode,
 } from './services/firestoreService';
+import { loadLocalWikiPapers, saveLocalWikiPapers } from './engine/leanWikiEngine';
 import {
   formatTokenCount,
   getTotalAvailableTokens,
@@ -217,13 +223,15 @@ export default function App() {
   const verifiedRunsRef = useRef<VerifiedQuantumRunDoc[]>(verifiedRuns);
   verifiedRunsRef.current = verifiedRuns;
   const chatAbortRef = useRef<AbortController | null>(null);
+  const [wikiPapers, setWikiPapers] = useState<WikiPaperDoc[]>(() => loadLocalWikiPapers());
   const loadedCollectionsRef = useRef<{
     uid: string | null;
     workspaces: boolean;
     reports: boolean;
     meshes: boolean;
     verifiedRuns: boolean;
-  }>({ uid: null, workspaces: false, reports: false, meshes: false, verifiedRuns: false });
+    wikiPapers: boolean;
+  }>({ uid: null, workspaces: false, reports: false, meshes: false, verifiedRuns: false, wikiPapers: false });
 
   // QPU Modals & Online Multi-QPU Mesh state
   const [qpuWizardOpen, setQpuWizardOpen] = useState(false);
@@ -268,6 +276,7 @@ export default function App() {
           reports: false,
           meshes: false,
           verifiedRuns: false,
+          wikiPapers: false,
         };
         setUserProfile(null);
         setThreads([]);
@@ -278,6 +287,7 @@ export default function App() {
         setActiveMesh(null);
         setMeshNodes([]);
         setCloudMeshOps([]);
+        setWikiPapers(loadLocalWikiPapers());
         return;
       }
 
@@ -288,6 +298,7 @@ export default function App() {
           reports: false,
           meshes: false,
           verifiedRuns: false,
+          wikiPapers: false,
         };
       }
 
@@ -320,6 +331,7 @@ export default function App() {
         reports: false,
         meshes: false,
         verifiedRuns: false,
+        wikiPapers: false,
       };
     }
 
@@ -349,6 +361,27 @@ export default function App() {
         .catch(() => {
           loadedCollectionsRef.current.reports = false;
           setSyncErrorMsg('Failed to load saved research reports from Firestore.');
+        });
+    }
+
+    if (activeTab === 'overview' && !loadedCollectionsRef.current.wikiPapers) {
+      loadedCollectionsRef.current.wikiPapers = true;
+      void loadWikiPapers(uid)
+        .then((cloudPapers) => {
+          if (cloudPapers.length === 0) return;
+          setWikiPapers((prev) => {
+            const byId = new Map<string, WikiPaperDoc>();
+            for (const p of cloudPapers) byId.set(p.id, p);
+            for (const p of prev) {
+              if (!byId.has(p.id)) byId.set(p.id, p);
+            }
+            const merged = Array.from(byId.values()).sort((a, b) => b.createdAtMs - a.createdAtMs);
+            saveLocalWikiPapers(merged);
+            return merged;
+          });
+        })
+        .catch(() => {
+          loadedCollectionsRef.current.wikiPapers = false;
         });
     }
 
@@ -1089,6 +1122,12 @@ export default function App() {
       text: string,
       includeTelemetry: boolean,
       thinkingModeOverride?: 'low' | 'medium' | 'high',
+      axiomAttack?: {
+        attackMode?: boolean;
+        priorTheoremName?: string;
+        priorAssumptions?: string[];
+        priorNeuralIssues?: string[];
+      },
     ) => {
       const tierMode = thinkingModeOverride ?? TIER_DEFINITIONS[userProfile?.tier ?? 'free'].thinkingMode;
       const chatAction: TokenActionKey =
@@ -1102,10 +1141,80 @@ export default function App() {
       const userMsgId = makeId('msg_u');
       const assistantMsgId = makeId('msg_a');
       const userMsg: LocalChatMessage = { id: userMsgId, role: 'user', content: text };
+      const initialAxiomReport: ChatAxiomVerificationReport = {
+        phase: 'building',
+        verdict: 'pass_with_assumptions',
+        verdictLabel: axiomAttack?.attackMode
+          ? 'Attacking flagged assumptions & neural-net issues…'
+          : 'Creating Lean 4 axioms & verification bounds…',
+        theoremName: axiomAttack?.priorTheoremName
+          ? `${axiomAttack.priorTheoremName.replace(/_hardened$/, '')}_hardened`
+          : 'synthesizing_lean_bound',
+        statementSha256: '',
+        compilerMode: 'hybrid_ast_verifier',
+        axioms: ['propext', 'Quot.sound'],
+        sorrys: [],
+        sorrysRepairedCount: 0,
+        assumptions: [],
+        neuralNetIssues: [],
+        todos: [
+          {
+            id: 'todo_extract',
+            title: axiomAttack?.attackMode
+              ? 'Ingest flagged assumptions & neural-net faults for formal attack'
+              : 'Extract formal claims & Q15 bounds from question',
+            leanSymbol: 'extract_claims',
+            status: 'creating',
+            detail: 'Parsing formal constraints…',
+          },
+          {
+            id: 'todo_axioms',
+            title: 'Create & verify Tier-1 Lean 4 axioms (propext, Quot.sound)',
+            leanSymbol: '#print axioms',
+            status: 'pending',
+            detail: 'Banning sorryAx, native_decide & raw axioms',
+          },
+          {
+            id: 'todo_witness',
+            title: 'Construct concrete NonVacuityAudit witness',
+            leanSymbol: 'nonvacuity_witness',
+            status: 'pending',
+            detail: 'Certifying satisfiable hypothesis space',
+          },
+          {
+            id: 'todo_assumptions',
+            title: axiomAttack?.attackMode
+              ? 'Attack & discharge all residual assumptions and sorrys'
+              : 'Scan for sorrys, custom assumptions & boundary premises',
+            leanSymbol: 'assumption_audit',
+            status: 'pending',
+            detail: 'Checking open premises & sorry dependencies',
+          },
+          {
+            id: 'todo_neural',
+            title: axiomAttack?.attackMode
+              ? 'Attack JEPA neural-net OOD drift & certify Freivalds 64-rd lock'
+              : 'Audit JEPA neural-net OOD error & Freivalds parity',
+            leanSymbol: 'jepa_q15_gate',
+            status: 'pending',
+            detail: 'Checking quantization clamp & OOD residual',
+          },
+        ],
+        leanSource: '',
+        witnessSource: '',
+        repairIterations: 0,
+        attackPrompts: [],
+        attackedAndResolved: false,
+      };
       const nextMsgs = [
         ...baseMessages,
         userMsg,
-        { id: assistantMsgId, role: 'assistant' as const, content: '' },
+        {
+          id: assistantMsgId,
+          role: 'assistant' as const,
+          content: '',
+          axiomReport: initialAxiomReport,
+        },
       ];
       setChatMessages(nextMsgs);
       setChatStreaming(true);
@@ -1170,6 +1279,7 @@ export default function App() {
             thinkingMode: tierMode,
             verifiedRuns: rankedMemory,
             linkedQpus: linkedQpusPayload,
+            ...(axiomAttack ? { axiomAttack } : {}),
           }),
         });
 
@@ -1202,6 +1312,7 @@ export default function App() {
               text?: string;
               error?: string;
               toolEvent?: ChatToolTraceItem;
+              axiomReport?: ChatAxiomVerificationReport;
               verifiedRun?: Omit<VerifiedQuantumRunDoc, 'ownerId' | 'createdAtMs'>;
             };
             try {
@@ -1210,6 +1321,14 @@ export default function App() {
               continue;
             }
             if (parsed.error) throw new Error(parsed.error);
+            if (parsed.axiomReport) {
+              const latestAxiomReport = parsed.axiomReport;
+              setChatMessages((prev) =>
+                prev.map((m) =>
+                  m.id === assistantMsgId ? { ...m, axiomReport: latestAxiomReport } : m,
+                ),
+              );
+            }
             if (parsed.toolEvent) {
               const ev = parsed.toolEvent;
               const existsIdx = turnToolTraces.findIndex((t) => t.id === ev.id);
@@ -1329,12 +1448,53 @@ export default function App() {
     ],
   );
 
+  const handlePublishWikiPaper = useCallback(
+    async (paper: WikiPaperDoc) => {
+      let persisted = paper;
+      if (firebaseUser?.uid && firebaseUser.emailVerified) {
+        try {
+          persisted = await saveWikiPaper(firebaseUser.uid, paper);
+        } catch {
+          // keep local copy if offline
+        }
+      }
+      setWikiPapers((prev) => {
+        const next = [persisted, ...prev.filter((p) => p.id !== persisted.id)].slice(0, 48);
+        saveLocalWikiPapers(next);
+        return next;
+      });
+    },
+    [firebaseUser?.uid, firebaseUser?.emailVerified],
+  );
+
+  const handleUpdateWikiPaper = useCallback((paper: WikiPaperDoc) => {
+    setWikiPapers((prev) => {
+      const next = prev.map((p) => (p.id === paper.id ? paper : p));
+      saveLocalWikiPapers(next);
+      return next;
+    });
+  }, []);
+
+  const handleDeleteWikiPaper = useCallback(
+    async (paperId: string) => {
+      setWikiPapers((prev) => {
+        const next = prev.filter((p) => p.id !== paperId);
+        saveLocalWikiPapers(next);
+        return next;
+      });
+      if (firebaseUser?.uid && firebaseUser.emailVerified) {
+        await deleteWikiPaper(paperId).catch(() => {});
+      }
+    },
+    [firebaseUser?.uid, firebaseUser?.emailVerified],
+  );
+
   const commandActions: CommandPaletteAction[] = useMemo(
     () => [
       { id: 'nav-chat', label: 'Go to WorkBench Chat', detail: 'AI Quantum Assistant', run: () => handleSelectTab('chat') },
+      { id: 'nav-overview', label: 'Go to Lean Wiki', detail: '100% Lean-Verified Self-Evolving Papers, Q&A, Compiler & JEPA Bridge', run: () => handleSelectTab('overview') },
       { id: 'nav-research', label: 'Go to Deep Research', detail: 'Autonomous Web Investigation & Cited Reports', run: () => handleSelectTab('research') },
       { id: 'nav-mesh', label: 'Go to Mesh Supercomputer', detail: 'Unified Online Neural Net, QEC & Bit-Flip Control', run: () => handleSelectTab('mesh') },
-      { id: 'nav-overview', label: 'Go to Overview', detail: 'System Telemetry, D3 Charts & Heatmaps', run: () => handleSelectTab('overview') },
       { id: 'nav-viewport', label: 'Go to 4D Viewport', detail: 'WGSL 3D Lattice & Branch-Tree', run: () => handleSelectTab('viewport') },
       { id: 'nav-compiler', label: 'Go to Compiler & QPU', detail: 'OpenQASM, Cirq, Bloch Sphere & QEC', run: () => handleSelectTab('compiler') },
       { id: 'nav-neural', label: 'Go to Neural Engine', detail: 'SimSelect, OpenFermion, Qualtran, qsim & TorchLean', run: () => handleSelectTab('neural') },
@@ -1388,7 +1548,7 @@ export default function App() {
       />
 
       {syncErrorMsg && (
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-rose-500/40 bg-[#1B0D11] px-6 py-2 text-xs text-rose-200">
+        <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-rose-500/40 bg-[#1B0D11] px-4 py-2 text-xs text-rose-200 sm:px-6">
           <span>{syncErrorMsg}</span>
           <div className="flex items-center gap-2">
             <button
@@ -1423,6 +1583,8 @@ export default function App() {
             setAuthModalMode('signin');
             setAuthModalOpen(true);
           }}
+          wikiPaperCount={wikiPapers.length}
+          syncedQpuCount={fleetNodes.filter((n) => n.status === 'synced').length}
         />
 
         <div
@@ -1433,7 +1595,8 @@ export default function App() {
           {activeTab !== 'chat' &&
             activeTab !== 'research' &&
             activeTab !== 'account' &&
-            activeTab !== 'mesh' && (
+            activeTab !== 'mesh' &&
+            activeTab !== 'overview' && (
             <ConnectedWorkspaceToolbar
               activeMesh={activeMesh}
               meshNodes={meshNodes}
@@ -1448,7 +1611,9 @@ export default function App() {
 
           <main
             className={`flex-1 min-w-0 ${
-              activeTab === 'chat' ? 'flex min-h-0 flex-col pb-[53px] md:pb-0' : 'pb-14 md:pb-0'
+              activeTab === 'chat'
+                ? 'flex min-h-0 flex-col pb-[calc(3.75rem+env(safe-area-inset-bottom))] md:pb-0'
+                : 'pb-[calc(4.25rem+env(safe-area-inset-bottom))] md:pb-0'
             }`}
           >
             {activeTab === 'chat' && (
@@ -1554,7 +1719,15 @@ export default function App() {
             )}
 
             {activeTab === 'overview' && (
-              <ConnectedOverviewTab userProfile={userProfile} onNavigate={handleSelectTab} />
+              <ConnectedOverviewTab
+                userProfile={userProfile}
+                onNavigate={handleSelectTab}
+                wikiPapers={wikiPapers}
+                onPublishWikiPaper={handlePublishWikiPaper}
+                onUpdateWikiPaper={handleUpdateWikiPaper}
+                onDeleteWikiPaper={handleDeleteWikiPaper}
+                cloudSynced={Boolean(firebaseUser?.uid && firebaseUser.emailVerified)}
+              />
             )}
 
             {activeTab === 'viewport' && (
@@ -1592,7 +1765,11 @@ export default function App() {
       </div>
 
       {toastMsg && (
-        <div className="fixed bottom-5 right-5 z-50 rounded-md border border-white/[0.14] bg-[#0D0D10] px-4 py-2.5 font-mono text-xs text-white shadow-xl">
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed inset-x-4 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-50 rounded-lg border border-white/[0.14] bg-[#0D0D10]/95 px-4 py-2.5 font-mono text-xs text-white shadow-2xl backdrop-blur-md md:inset-x-auto md:bottom-5 md:right-5 md:max-w-md"
+        >
           {toastMsg}
         </div>
       )}

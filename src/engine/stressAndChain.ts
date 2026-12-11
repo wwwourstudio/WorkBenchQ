@@ -139,9 +139,10 @@ export async function runMonteCarloStressAsync(
 }
 
 /**
- * Closed-loop adversarial auto-distiller:
- * Evolves Q15 weights against logged correlated-burst false negatives while clamping
- * every weight strictly inside Lean 4 bounds [-32768, 32767].
+ * Closed-loop CEGIS-Q15 auto-distiller:
+ * Evolves Q15 weights against logged correlated-burst false negatives using bounded
+ * signed residual gradients + L2 regularization so weights stay calibrated instead of
+ * saturating blindly at 32767.
  */
 export function autoDistillWeightsQ15(
   currentWeights: number[],
@@ -150,23 +151,42 @@ export function autoDistillWeightsQ15(
   const next = [...currentWeights];
   const sampleCount = Math.floor(failureSamples.length / 6);
   if (sampleCount === 0) {
-    // Mild conservative boost if zero misses recorded
-    return next.map((w) => clampQ15(Math.round(w * 1.05)));
+    // Zero misses recorded: gently regularize toward balanced L2 norm without blind inflation
+    return next.map((w, idx) => {
+      const target = DEFAULT_WEIGHTS_Q15[idx] ?? 12288;
+      const delta = Math.round((target - w) * 0.08);
+      return clampQ15(w + delta, 2048, 28672);
+    });
   }
 
   const grad = new Float64Array(6);
   for (let i = 0; i < sampleCount; i++) {
     const off = i * 6;
+    const x0 = failureSamples[off];
+    const x1 = failureSamples[off + 1];
+    const x2 = failureSamples[off + 2];
+    const x3 = failureSamples[off + 3];
+    const x4 = failureSamples[off + 4];
+    const x5 = failureSamples[off + 5];
+    const trueDiv = Math.sqrt(x0 * x0 + x1 * x1 + x2 * x2) + 0.45 * Math.abs(x3 * x4);
+    let predDot = 0;
     for (let f = 0; f < 6; f++) {
-      grad[f] += Math.abs(failureSamples[off + f]);
+      predDot += failureSamples[off + f] * ((next[f] ?? 8192) / 32768);
+    }
+    const predDiv = Math.abs(predDot) * 1.65;
+    const marginGap = Math.max(0, trueDiv - predDiv);
+    const predSign = predDot >= 0 ? 1 : -1;
+    for (let f = 0; f < 6; f++) {
+      grad[f] += marginGap * predSign * failureSamples[off + f];
     }
   }
 
+  const lr = 768;
+  const l2Decay = 0.025;
   for (let f = 0; f < 6; f++) {
-    const avgMag = grad[f] / sampleCount;
-    const boost = Math.round(avgMag * 2800);
-    const sign = next[f] >= 0 ? 1 : -1;
-    next[f] = clampQ15(next[f] + sign * boost, -32768, 32767);
+    const avgGrad = grad[f] / sampleCount;
+    const step = clampQ15(Math.round(avgGrad * lr - next[f] * l2Decay), -1536, 1536);
+    next[f] = clampQ15(next[f] + step, 2048, 28672);
   }
 
   return next;

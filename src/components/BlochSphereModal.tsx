@@ -408,19 +408,19 @@ export const BlochSphereModal: React.FC<BlochSphereModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/80 p-0 backdrop-blur-sm sm:items-center sm:p-4"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-4xl overflow-hidden rounded-xl border border-white/[0.12] bg-[#0B0B0E] shadow-2xl"
+        className="flex max-h-[92dvh] w-full max-w-4xl flex-col overflow-hidden rounded-t-2xl border border-white/[0.12] bg-[#0B0B0E] shadow-2xl sm:rounded-xl"
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
         aria-label="3D Bloch Sphere Qubit Inspector"
       >
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] px-5 py-4">
-          <div>
-            <h2 className="font-display text-base font-semibold text-white">
+        <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-white/[0.08] px-4 py-3.5 sm:px-5 sm:py-4">
+          <div className="min-w-0 flex-1">
+            <h2 className="font-display text-sm sm:text-base font-semibold text-white">
               3D Optical Bloch Gimbal — Physical q[{selectedQubitId}] (Logical q[{logicalIdx}])
             </h2>
             <p className="mt-0.5 text-xs text-[#8E8E98]">
@@ -431,7 +431,7 @@ export const BlochSphereModal: React.FC<BlochSphereModalProps> = ({
             <button
               type="button"
               onClick={() => sceneActionsRef.current.resetOrbit()}
-              className="flex items-center gap-1 rounded border border-white/[0.1] bg-[#111114] px-2.5 py-1.5 font-mono text-[11px] text-[#D4D4DC] hover:text-white"
+              className="flex min-h-[40px] sm:min-h-0 items-center gap-1 rounded border border-white/[0.1] bg-[#111114] px-2.5 py-1.5 font-mono text-[11px] text-[#D4D4DC] hover:text-white"
             >
               <RotateCcw className="h-3 w-3" />
               <span>Reset Orbit</span>
@@ -439,7 +439,7 @@ export const BlochSphereModal: React.FC<BlochSphereModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="rounded p-1.5 text-[#8E8E98] hover:bg-white/[0.06] hover:text-white"
+              className="flex h-11 w-11 sm:h-8 sm:w-8 items-center justify-center rounded-lg text-[#8E8E98] hover:bg-white/[0.06] hover:text-white"
               aria-label="Close Bloch Sphere Modal"
             >
               <X className="h-4 w-4" />
@@ -447,14 +447,14 @@ export const BlochSphereModal: React.FC<BlochSphereModalProps> = ({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5 border-b border-white/[0.06] bg-[#08080A] px-5 py-2.5">
-          <span className="mr-1 font-mono text-[11px] text-[#6B6B76]">Circuit Qubits:</span>
+        <div className="no-scrollbar flex flex-nowrap sm:flex-wrap items-center gap-1.5 overflow-x-auto border-b border-white/[0.06] bg-[#08080A] px-4 py-2 sm:px-5 sm:py-2.5">
+          <span className="mr-1 shrink-0 font-mono text-[11px] text-[#6B6B76]">Circuit Qubits:</span>
           {qubitStates.map((qs) => (
             <button
               key={qs.qubitId}
               type="button"
               onClick={() => onSelectQubit(qs.qubitId)}
-              className={`rounded px-2.5 py-1 font-mono text-[11px] transition-colors ${
+              className={`min-h-[36px] sm:min-h-0 shrink-0 rounded px-2.5 py-1 font-mono text-[11px] transition-colors ${
                 logicalIdx === qs.qubitId
                   ? 'bg-[#FF5516] text-white'
                   : 'border border-white/[0.08] bg-[#111114] text-[#8E8E98] hover:text-white'
@@ -465,20 +465,21 @@ export const BlochSphereModal: React.FC<BlochSphereModalProps> = ({
           ))}
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-12">
-          <div className="relative border-b border-white/[0.08] lg:col-span-7 lg:border-b-0 lg:border-r">
-            <div ref={mountRef} className="h-[340px] w-full bg-[#060609]" />
-            <div className="pointer-events-none absolute bottom-3 left-3 flex items-center gap-4 rounded border border-white/[0.08] bg-[#08080C]/95 px-2.5 py-1 font-mono text-[10.5px] text-[#8E8E98]">
-              <span>Drag to orbit 3D gimbal</span>
-              <span className="inline-flex items-center gap-1.5 text-[#FF5516]">
-                <span className="h-1.5 w-1.5 rounded-full bg-[#FF5516]" aria-hidden="true" />
-                |ψ⟩ Vector
-              </span>
-              <span className="text-emerald-400">— φ Phase trace</span>
+        <div className="flex-1 overflow-y-auto pb-[env(safe-area-inset-bottom)]">
+          <div className="grid grid-cols-1 lg:grid-cols-12">
+            <div className="relative border-b border-white/[0.08] lg:col-span-7 lg:border-b-0 lg:border-r">
+              <div ref={mountRef} className="h-[240px] sm:h-[340px] w-full bg-[#060609]" />
+              <div className="pointer-events-none absolute bottom-2.5 left-2.5 right-2.5 sm:right-auto flex flex-wrap items-center gap-x-3 gap-y-1 rounded border border-white/[0.08] bg-[#08080C]/95 px-2.5 py-1 font-mono text-[10px] sm:text-[10.5px] text-[#8E8E98]">
+                <span>Drag to orbit 3D gimbal</span>
+                <span className="inline-flex items-center gap-1.5 text-[#FF5516]">
+                  <span className="h-1.5 w-1.5 rounded-full bg-[#FF5516]" aria-hidden="true" />
+                  |ψ⟩ Vector
+                </span>
+                <span className="text-emerald-400">— φ Phase trace</span>
+              </div>
             </div>
-          </div>
 
-          <div className="space-y-4 p-5 font-mono text-xs tabular-nums lg:col-span-5">
+            <div className="space-y-4 p-4 sm:p-5 font-mono text-xs tabular-nums lg:col-span-5">
             <div className="rounded border border-white/[0.08] bg-[#060608] p-3.5">
               <div className="text-[11px] text-[#8E8E98]">Effective Single-Qubit Superposition</div>
               <div className="mt-1.5 text-[13px] text-white">
@@ -549,6 +550,7 @@ export const BlochSphereModal: React.FC<BlochSphereModalProps> = ({
                 </div>
               )}
             </div>
+          </div>
           </div>
         </div>
       </div>

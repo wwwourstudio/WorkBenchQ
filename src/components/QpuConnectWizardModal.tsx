@@ -25,6 +25,12 @@ import {
   WgpuTransportMode,
 } from '../types/workbench';
 import { ENVELOPE_PRESETS } from '../engine/leanSpecs';
+import {
+  computeThermalCompensationEffect,
+  DEFAULT_IBM_THERMAL_COMPENSATION,
+  IbmCalibrationPanel,
+  type IbmThermalCompensation,
+} from './IbmCalibrationPanel';
 
 interface QpuConnectWizardModalProps {
   open: boolean;
@@ -343,6 +349,9 @@ export const QpuConnectWizardModal: React.FC<QpuConnectWizardModalProps> = ({
   const [customGateErrPct, setCustomGateErrPct] = useState<number | null>(null);
   const [ibmResilienceLevel, setIbmResilienceLevel] = useState<0 | 1 | 2>(1);
   const [ibmDynamicalDecoupling, setIbmDynamicalDecoupling] = useState(true);
+  const [ibmThermalComp, setIbmThermalComp] = useState<IbmThermalCompensation>(
+    DEFAULT_IBM_THERMAL_COMPENSATION,
+  );
 
   const [endpointProbe, setEndpointProbe] = useState<{
     checked: boolean;
@@ -441,6 +450,30 @@ export const QpuConnectWizardModal: React.FC<QpuConnectWizardModalProps> = ({
   const effectiveT1Us = customT1Us ?? activeNodeProfile?.t1Us ?? 185;
   const effectiveGateErrPct =
     customGateErrPct ?? Number(((activeNodeProfile?.gateErr2Q ?? 0.0038) * 100).toFixed(2));
+  const ibmThermalEffect = useMemo(
+    () =>
+      activeProvider.id === 'ibm'
+        ? computeThermalCompensationEffect(
+            effectiveT1Us,
+            effectiveGateErrPct,
+            ibmThermalComp,
+            ibmResilienceLevel,
+            ibmDynamicalDecoupling,
+          )
+        : null,
+    [
+      activeProvider.id,
+      effectiveT1Us,
+      effectiveGateErrPct,
+      ibmThermalComp,
+      ibmResilienceLevel,
+      ibmDynamicalDecoupling,
+    ],
+  );
+  const finalT1Us = ibmThermalEffect ? ibmThermalEffect.compensatedT1Us : effectiveT1Us;
+  const finalGateErrPct = ibmThermalEffect
+    ? ibmThermalEffect.compensatedGateErrPct
+    : effectiveGateErrPct;
   const hasCustomCalibration = customT1Us !== null || customGateErrPct !== null;
 
   const visibleProviders = useMemo(
@@ -459,6 +492,7 @@ export const QpuConnectWizardModal: React.FC<QpuConnectWizardModalProps> = ({
     setTransportMode(opt.id === 'local_wgpu' ? 'native_wgpu_daemon' : 'browser_webgpu');
     setCustomT1Us(null);
     setCustomGateErrPct(null);
+    setIbmThermalComp(DEFAULT_IBM_THERMAL_COMPENSATION);
     onChangeModality(opt.modality);
     setEndpointProbe(null);
     setEndpointProbeSettled(false);
@@ -468,6 +502,7 @@ export const QpuConnectWizardModal: React.FC<QpuConnectWizardModalProps> = ({
     setBackendId(node.backendId);
     setCustomT1Us(null);
     setCustomGateErrPct(null);
+    setIbmThermalComp(DEFAULT_IBM_THERMAL_COMPENSATION);
     if (node.endpointUrl) {
       setEndpointUrl(node.endpointUrl);
     }
@@ -593,10 +628,10 @@ export const QpuConnectWizardModal: React.FC<QpuConnectWizardModalProps> = ({
         endpointUrl: endpointUrl.trim() || activeProvider.endpointUrl,
         hasToken: apiToken.trim().length > 0,
         qubitCapacity: activeQubitCapacity,
-        t1Us: activeNodeProfile || hasCustomCalibration ? effectiveT1Us : undefined,
+        t1Us: activeNodeProfile || hasCustomCalibration ? finalT1Us : undefined,
         gateErr2Q:
           activeNodeProfile || hasCustomCalibration
-            ? Number((effectiveGateErrPct / 100).toFixed(5))
+            ? Number((finalGateErrPct / 100).toFixed(5))
             : undefined,
       });
       setHandshakeDone(updated);
@@ -626,8 +661,9 @@ pub async fn run_ibm_runtime_bridge(api_token: &str, qasm3: &str) {
     let adapter = instance.request_adapter(&wgpu::RequestAdapterOptions::default()).await.unwrap();
     let (device, queue) = adapter.request_device(&wgpu::DeviceDescriptor::default(), None).await.unwrap();
     // 1. Dispatch WGSL_LEAP_GATER on GPU (@workgroup_size(64))
-    // 2. Calibrated IBM target: ${backendId || 'ibm_torino'} (${activeQubitCapacity}Q · T1 ${effectiveT1Us}us · 2Q ${effectiveGateErrPct.toFixed(2)}%)
-    // 3. Submit divergent OpenQASM 3.0 PUBs with resilience_level=${ibmResilienceLevel}, dd=${ibmDynamicalDecoupling}
+    // 2. Calibrated IBM target: ${backendId || 'ibm_torino'} (${activeQubitCapacity}Q · T1 ${finalT1Us}us · 2Q ${finalGateErrPct.toFixed(2)}%)
+    // 3. Thermal comp: bank=${ibmThermalComp.qubitBank}, bath=${ibmThermalComp.cryoTempMk.toFixed(1)}mK, zz_null=${ibmThermalComp.zzNullingKhz}kHz, echo_drag=${ibmThermalComp.echoDragGainPct}%
+    // 4. Submit divergent OpenQASM 3.0 PUBs with resilience_level=${ibmResilienceLevel}, dd=${ibmDynamicalDecoupling}
     println!("WorkBench wgpu->IBM Runtime ready for ${backendId || 'ibm_torino'} ({} bytes)", qasm3.len());
     let _ = (device, queue, api_token);
 }`;
@@ -685,12 +721,13 @@ pub async fn run_wgpu_qpu_bridge(endpoint: &str, token: &str) {
     activeProvider.name,
     activeQubitCapacity,
     backendId,
-    effectiveGateErrPct,
-    effectiveT1Us,
     endpointUrl,
     envelope,
+    finalGateErrPct,
+    finalT1Us,
     ibmDynamicalDecoupling,
     ibmResilienceLevel,
+    ibmThermalComp,
     tileCount,
   ]);
 
@@ -704,10 +741,16 @@ from qiskit_ibm_runtime import QiskitRuntimeService, SamplerV2
 WORKBENCH_IBM_CALIBRATION = {
     "backend": "${backendId || 'ibm_torino'}",
     "qubits": ${activeQubitCapacity},
-    "t1_us": ${effectiveT1Us},
-    "two_qubit_err_pct": ${effectiveGateErrPct.toFixed(2)},
+    "t1_us": ${finalT1Us},
+    "two_qubit_err_pct": ${finalGateErrPct.toFixed(2)},
     "resilience_level": ${ibmResilienceLevel},
     "dynamical_decoupling": ${ibmDynamicalDecoupling ? 'True' : 'False'},
+    "thermal_compensation": {
+        "qubit_bank": "${ibmThermalComp.qubitBank}",
+        "cryo_bath_mk": ${ibmThermalComp.cryoTempMk.toFixed(1)},
+        "zz_nulling_khz": ${ibmThermalComp.zzNullingKhz},
+        "echo_drag_gain_pct": ${ibmThermalComp.echoDragGainPct},
+    },
     "eps_q15": ${envelope.epsQ15},
 }
 
@@ -773,12 +816,13 @@ def dispatch_divergent_anchors(qasm3_source: str, divergent_tile_ids: list[int],
     activeProvider.name,
     activeQubitCapacity,
     backendId,
-    effectiveGateErrPct,
-    effectiveT1Us,
     endpointUrl,
     envelope,
+    finalGateErrPct,
+    finalT1Us,
     ibmDynamicalDecoupling,
     ibmResilienceLevel,
+    ibmThermalComp,
     tileCount,
   ]);
 
@@ -790,20 +834,20 @@ def dispatch_divergent_anchors(qasm3_source: str, divergent_tile_ids: list[int],
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 px-4 py-6 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/80 p-0 backdrop-blur-sm sm:items-center sm:px-4 sm:py-6"
       role="dialog"
       aria-modal="true"
       aria-label="Connect Quantum Computer through WebGPU"
       onClick={onClose}
     >
       <div
-        className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl border border-white/[0.12] bg-[#0B0B0E] shadow-2xl"
+        className="flex max-h-[92dvh] w-full max-w-4xl flex-col overflow-hidden rounded-t-2xl border border-white/[0.12] bg-[#0B0B0E] shadow-2xl sm:rounded-xl"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-white/[0.08] px-6 py-4">
-          <div>
-            <h2 className="font-display text-lg font-semibold text-white">
+        <div className="flex items-start justify-between gap-3 border-b border-white/[0.08] px-4 py-3.5 sm:items-center sm:px-6 sm:py-4">
+          <div className="min-w-0 flex-1">
+            <h2 className="font-display text-base sm:text-lg font-semibold text-white">
               {connectedCount > 0
                 ? `Add & Sync Quantum Computer via wgpu (${connectedCount} Online)`
                 : 'Connect Quantum Computer via WebGPU (wgpu)'}
@@ -817,50 +861,55 @@ def dispatch_divergent_anchors(qasm3_source: str, divergent_tile_ids: list[int],
           <button
             type="button"
             onClick={onClose}
-            className="rounded-md p-1.5 text-[#8E8E98] hover:bg-white/[0.06] hover:text-white"
+            className="flex h-11 w-11 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-lg text-[#8E8E98] hover:bg-white/[0.06] hover:text-white"
             aria-label="Close wizard"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        {/* 4-Step Stepper */}
-        <div className="grid grid-cols-4 border-b border-white/[0.08] bg-[#070709] px-6 py-3">
-          {STEPS.map((s) => {
-            const active = step === s.id;
-            const completed = step > s.id || (s.id === 4 && Boolean(handshakeDone));
-            return (
-              <button
-                key={s.id}
-                type="button"
-                onClick={() => setStep(s.id)}
-                className="flex items-center gap-2 text-left transition-colors focus-visible:outline-2 focus-visible:outline-[#FF5516]"
-              >
-                <span
-                  className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full font-mono text-[11px] tabular-nums ${
-                    active
-                      ? 'bg-[#FF5516] text-white'
-                      : completed
-                      ? 'border border-emerald-500/40 bg-emerald-500/20 text-emerald-400'
-                      : 'border border-white/[0.12] bg-[#111116] text-[#8E8E98]'
-                  }`}
+        {/* 4-Step Stepper (compact indicators + active title on mobile, full 4-col on sm+) */}
+        <div className="border-b border-white/[0.08] bg-[#070709] px-4 py-2.5 sm:px-6 sm:py-3">
+          <div className="grid grid-cols-4 gap-2">
+            {STEPS.map((s) => {
+              const active = step === s.id;
+              const completed = step > s.id || (s.id === 4 && Boolean(handshakeDone));
+              return (
+                <button
+                  key={s.id}
+                  type="button"
+                  onClick={() => setStep(s.id)}
+                  className="flex min-h-[36px] sm:min-h-0 items-center justify-center sm:justify-start gap-2 rounded-md text-left transition-colors focus-visible:outline-2 focus-visible:outline-[#FF5516]"
                 >
-                  {completed && !active ? <Check className="h-3 w-3" /> : s.id}
-                </span>
-                <span
-                  className={`truncate text-xs font-medium ${
-                    active ? 'text-white' : completed ? 'text-[#D4D4DC]' : 'text-[#6B6B76]'
-                  }`}
-                >
-                  {s.title}
-                </span>
-              </button>
-            );
-          })}
+                  <span
+                    className={`flex h-7 w-7 sm:h-6 sm:w-6 shrink-0 items-center justify-center rounded-full font-mono text-[11px] tabular-nums ${
+                      active
+                        ? 'bg-[#FF5516] text-white'
+                        : completed
+                        ? 'border border-emerald-500/40 bg-emerald-500/20 text-emerald-400'
+                        : 'border border-white/[0.12] bg-[#111116] text-[#8E8E98]'
+                    }`}
+                  >
+                    {completed && !active ? <Check className="h-3 w-3" /> : s.id}
+                  </span>
+                  <span
+                    className={`hidden sm:inline truncate text-xs font-medium ${
+                      active ? 'text-white' : completed ? 'text-[#D4D4DC]' : 'text-[#6B6B76]'
+                    }`}
+                  >
+                    {s.title}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          <div className="mt-1.5 text-center font-mono text-[11px] text-[#D4D4DC] sm:hidden">
+            Step {step} of {STEPS.length}: {STEPS.find((s) => s.id === step)?.title}
+          </div>
         </div>
 
         {/* Step Body */}
-        <div className="flex-1 overflow-y-auto px-6 py-5">
+        <div className="flex-1 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5">
           {step === 1 && (
             <div className="space-y-5">
               <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1148,36 +1197,53 @@ def dispatch_divergent_anchors(qasm3_source: str, divergent_tile_ids: list[int],
                     </div>
 
                     {activeProvider.id === 'ibm' && (
-                      <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2.5 rounded-md border border-white/[0.07] bg-[#111116] px-3 py-2">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="mr-1 text-[11px] text-[#9CA3AF]">Qiskit Resilience:</span>
-                          {([0, 1, 2] as const).map((lvl) => (
-                            <button
-                              key={lvl}
-                              type="button"
-                              onClick={() => setIbmResilienceLevel(lvl)}
-                              className={`rounded px-2 py-1 font-mono text-[10.5px] transition-colors ${
-                                ibmResilienceLevel === lvl
-                                  ? 'bg-[#FF5516] text-white'
-                                  : 'border border-white/[0.08] bg-[#0B0B0F] text-[#9CA3AF] hover:text-white'
-                              }`}
-                            >
-                              {lvl === 0 ? 'L0 Raw' : lvl === 1 ? 'L1 TREX' : 'L2 ZNE'}
-                            </button>
-                          ))}
+                      <>
+                        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2.5 rounded-md border border-white/[0.07] bg-[#111116] px-3 py-2">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="mr-1 text-[11px] text-[#9CA3AF]">Qiskit Resilience:</span>
+                            {([0, 1, 2] as const).map((lvl) => (
+                              <button
+                                key={lvl}
+                                type="button"
+                                onClick={() => setIbmResilienceLevel(lvl)}
+                                className={`rounded px-2 py-1 font-mono text-[10.5px] transition-colors ${
+                                  ibmResilienceLevel === lvl
+                                    ? 'bg-[#FF5516] text-white'
+                                    : 'border border-white/[0.08] bg-[#0B0B0F] text-[#9CA3AF] hover:text-white'
+                                }`}
+                              >
+                                {lvl === 0 ? 'L0 Raw' : lvl === 1 ? 'L1 TREX' : 'L2 ZNE'}
+                              </button>
+                            ))}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setIbmDynamicalDecoupling((v) => !v)}
+                            className={`rounded border px-2.5 py-1 font-mono text-[10.5px] transition-colors ${
+                              ibmDynamicalDecoupling
+                                ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
+                                : 'border-white/[0.08] bg-[#0B0B0F] text-[#8E8E98] hover:text-white'
+                            }`}
+                          >
+                            Dynamical Decoupling: {ibmDynamicalDecoupling ? 'XY4 ON' : 'OFF'}
+                          </button>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => setIbmDynamicalDecoupling((v) => !v)}
-                          className={`rounded border px-2.5 py-1 font-mono text-[10.5px] transition-colors ${
-                            ibmDynamicalDecoupling
-                              ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
-                              : 'border-white/[0.08] bg-[#0B0B0F] text-[#8E8E98] hover:text-white'
-                          }`}
-                        >
-                          Dynamical Decoupling: {ibmDynamicalDecoupling ? 'XY4 ON' : 'OFF'}
-                        </button>
-                      </div>
+
+                        <IbmCalibrationPanel
+                          backendId={backendId || activeProvider.defaultBackendId}
+                          baseT1Us={effectiveT1Us}
+                          baseGateErrPct={effectiveGateErrPct}
+                          resilienceLevel={ibmResilienceLevel}
+                          dynamicalDecoupling={ibmDynamicalDecoupling}
+                          compensation={ibmThermalComp}
+                          onChangeCompensation={(patch) =>
+                            setIbmThermalComp((prev) => ({ ...prev, ...patch }))
+                          }
+                          onResetCompensation={() =>
+                            setIbmThermalComp(DEFAULT_IBM_THERMAL_COMPENSATION)
+                          }
+                        />
+                      </>
                     )}
                   </div>
                 </div>
@@ -1615,20 +1681,20 @@ def dispatch_divergent_anchors(qasm3_source: str, divergent_tile_ids: list[int],
         </div>
 
         {/* Footer Navigation */}
-        <div className="flex items-center justify-between border-t border-white/[0.08] bg-[#070709] px-6 py-3.5">
-          <div className="flex items-center gap-2 font-mono text-[11px] text-[#8E8E98]">
-            <ShieldCheck className="h-3.5 w-3.5 text-[#FF5516]" />
-            <span>
+        <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-white/[0.08] bg-[#070709] px-4 py-3 pb-[calc(0.875rem+env(safe-area-inset-bottom))] sm:px-6 sm:py-3.5">
+          <div className="flex min-w-0 items-center gap-2 font-mono text-[11px] text-[#8E8E98]">
+            <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-[#FF5516]" />
+            <span className="truncate">
               {activeProvider.name} · {backendId || activeProvider.defaultBackendId} · {activeQubitCapacity}Q
             </span>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="ml-auto flex items-center gap-2">
             {step > 1 && (
               <button
                 type="button"
                 onClick={() => setStep((s) => (s > 1 ? ((s - 1) as 1 | 2 | 3 | 4) : s))}
-                className="flex items-center gap-1.5 rounded-lg border border-white/[0.12] px-3.5 py-2 text-xs font-medium text-[#D4D4DC] hover:text-white"
+                className="flex min-h-[40px] sm:min-h-0 items-center gap-1.5 rounded-lg border border-white/[0.12] px-3.5 py-2 text-xs font-medium text-[#D4D4DC] hover:text-white"
               >
                 <ArrowLeft className="h-3.5 w-3.5" />
                 <span>Back</span>
@@ -1639,7 +1705,7 @@ def dispatch_divergent_anchors(qasm3_source: str, divergent_tile_ids: list[int],
               <button
                 type="button"
                 onClick={() => setStep((s) => (s < 4 ? ((s + 1) as 1 | 2 | 3 | 4) : s))}
-                className="flex items-center gap-1.5 rounded-lg bg-white px-4 py-2 text-xs font-semibold text-[#050505] hover:bg-[#E4E4EA]"
+                className="flex min-h-[40px] sm:min-h-0 items-center gap-1.5 rounded-lg bg-white px-4 py-2 text-xs font-semibold text-[#050505] hover:bg-[#E4E4EA]"
               >
                 <span>Next Step</span>
                 <ArrowRight className="h-3.5 w-3.5" />
@@ -1648,7 +1714,7 @@ def dispatch_divergent_anchors(qasm3_source: str, divergent_tile_ids: list[int],
               <button
                 type="button"
                 onClick={onClose}
-                className="rounded-lg border border-white/[0.14] bg-[#141418] px-4 py-2 text-xs font-medium text-white hover:border-white/30"
+                className="min-h-[40px] sm:min-h-0 rounded-lg border border-white/[0.14] bg-[#141418] px-4 py-2 text-xs font-medium text-white hover:border-white/30"
               >
                 Done
               </button>

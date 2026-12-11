@@ -48,8 +48,9 @@ import {
   DeepMindDomainCategory,
   runDeepMindFqcAudit,
 } from '../engine/deepmindAudit';
+import { FormalProofGraphAuditor } from './FormalProofGraphAuditor';
 
-type AuditSubTab = 'lean' | 'stress_chain' | 'kernel_ecosystem';
+type AuditSubTab = 'lean' | 'proof_graph' | 'stress_chain' | 'kernel_ecosystem';
 type LeanInspectorTab = 'proof_axioms' | 'bounds_sandbox' | 'lean_artifact';
 
 interface AuditStressViewProps {
@@ -367,15 +368,19 @@ export const AuditStressView: React.FC<AuditStressViewProps> = ({
       : null;
 
   return (
-    <div className="mx-auto max-w-[1440px] space-y-6 px-6 py-6">
+    <div className="mx-auto max-w-[1440px] space-y-5 sm:space-y-6 px-4 py-4 sm:px-6 sm:py-6">
       {/* Workspace Header & Clean Sub-View Navigation */}
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/[0.08] pb-4">
-        <div className="flex flex-wrap items-center gap-1 rounded-lg bg-[#14161D] p-1 border border-white/[0.08]">
+      <div className="flex flex-wrap items-center justify-between gap-3 sm:gap-4 border-b border-white/[0.08] pb-4">
+        <div className="no-scrollbar flex w-full sm:w-auto flex-nowrap sm:flex-wrap items-center gap-1 overflow-x-auto rounded-lg bg-[#14161D] p-1 border border-white/[0.08]">
           {(
             [
               {
                 id: 'lean',
                 label: 'Lean 4 & Axioms',
+              },
+              {
+                id: 'proof_graph',
+                label: 'Proof Graph & Lock',
               },
               {
                 id: 'stress_chain',
@@ -391,7 +396,7 @@ export const AuditStressView: React.FC<AuditStressViewProps> = ({
               key={tab.id}
               type="button"
               onClick={() => setActiveSubTab(tab.id)}
-              className={`rounded-md px-3.5 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
+              className={`min-h-[40px] sm:min-h-0 rounded-md px-3.5 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
                 activeSubTab === tab.id
                   ? 'bg-[#FF5516] text-white'
                   : 'text-[#9A9AA6] hover:text-white'
@@ -1759,6 +1764,8 @@ export const AuditStressView: React.FC<AuditStressViewProps> = ({
           </div>
         </div>
       )}
+
+      {activeSubTab === 'proof_graph' && <FormalProofGraphAuditor />}
     </div>
   );
 };

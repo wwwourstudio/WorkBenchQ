@@ -75,15 +75,15 @@ export const WorkspaceToolbar: React.FC<WorkspaceToolbarProps> = ({
   const totalQubits = syncedNodes.reduce((acc, n) => acc + n.qubitCapacity, 0);
 
   return (
-    <div className="border-b border-white/[0.08] bg-[#15171D]">
-      <div className="mx-auto flex h-11 max-w-[1440px] flex-nowrap items-center justify-between gap-3 overflow-x-auto px-5 text-xs">
+    <div className="relative border-b border-white/[0.08] bg-[#15171D]">
+      <div className="no-scrollbar mx-auto flex h-12 sm:h-11 max-w-[1440px] flex-nowrap items-center justify-between gap-2.5 sm:gap-3 overflow-x-auto snap-x px-3 pr-7 sm:px-5 text-xs">
         {/* Left: Playback, Compute Backend, Mesh */}
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
           <div className="flex items-center gap-0.5">
             <button
               type="button"
               onClick={onTogglePlay}
-              className={`flex items-center gap-1 rounded px-2 py-1 text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors ${
+              className={`snap-start flex min-h-[36px] sm:min-h-0 items-center gap-1 rounded px-2.5 sm:px-2 py-1 text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors ${
                 isPlaying
                   ? 'bg-[#FF5516] text-white'
                   : 'text-[#D4D4DC] hover:bg-white/[0.06] hover:text-white'
@@ -95,7 +95,7 @@ export const WorkspaceToolbar: React.FC<WorkspaceToolbarProps> = ({
             <button
               type="button"
               onClick={onStepOnce}
-              className="flex items-center gap-1 rounded px-2 py-1 text-[11px] font-medium text-[#8E8E98] hover:bg-white/[0.05] hover:text-white whitespace-nowrap shrink-0 transition-colors"
+              className="flex min-h-[36px] sm:min-h-0 items-center gap-1 rounded px-2.5 sm:px-2 py-1 text-[11px] font-medium text-[#8E8E98] hover:bg-white/[0.05] hover:text-white whitespace-nowrap shrink-0 transition-colors"
               title="Advance one tick"
             >
               <StepForward className="h-3 w-3" />
@@ -104,7 +104,7 @@ export const WorkspaceToolbar: React.FC<WorkspaceToolbarProps> = ({
             <button
               type="button"
               onClick={onReset}
-              className="flex items-center gap-1 rounded px-2 py-1 text-[11px] font-medium text-[#8E8E98] hover:bg-white/[0.05] hover:text-white whitespace-nowrap shrink-0 transition-colors"
+              className="flex min-h-[36px] sm:min-h-0 items-center gap-1 rounded px-2.5 sm:px-2 py-1 text-[11px] font-medium text-[#8E8E98] hover:bg-white/[0.05] hover:text-white whitespace-nowrap shrink-0 transition-colors"
               title="Reset tick stream"
             >
               <RotateCcw className="h-3 w-3" />
@@ -117,7 +117,7 @@ export const WorkspaceToolbar: React.FC<WorkspaceToolbarProps> = ({
           <button
             type="button"
             onClick={onToggleForceCpu}
-            className="rounded px-2 py-1 font-mono text-[11px] text-[#D4D4DC] hover:bg-white/[0.05] hover:text-white whitespace-nowrap shrink-0 transition-colors"
+            className="flex min-h-[36px] sm:min-h-0 items-center rounded px-2.5 sm:px-2 py-1 font-mono text-[11px] text-[#D4D4DC] hover:bg-white/[0.05] hover:text-white whitespace-nowrap shrink-0 transition-colors"
             title="Toggle between WebGPU compute and deterministic CPU fallback"
           >
             {forceCpu || backend === 'cpu' ? 'CPU Q15' : 'wgpu'}
@@ -128,7 +128,7 @@ export const WorkspaceToolbar: React.FC<WorkspaceToolbarProps> = ({
           <button
             type="button"
             onClick={onOpenMeshSync}
-            className="flex items-center gap-1 rounded px-2 py-1 font-mono text-[11px] text-emerald-400 hover:bg-emerald-500/10 whitespace-nowrap shrink-0 transition-colors tabular-nums"
+            className="flex min-h-[36px] sm:min-h-0 items-center gap-1 rounded px-2.5 sm:px-2 py-1 font-mono text-[11px] text-emerald-400 hover:bg-emerald-500/10 whitespace-nowrap shrink-0 transition-colors tabular-nums"
             title="Manage synced online quantum computers"
           >
             <Network className="h-3 w-3" />
@@ -140,7 +140,7 @@ export const WorkspaceToolbar: React.FC<WorkspaceToolbarProps> = ({
           <button
             type="button"
             onClick={onOpenQpuConnect}
-            className="flex items-center gap-1 rounded px-2 py-1 text-[11px] font-medium text-[#A1A1AA] hover:bg-white/[0.05] hover:text-white whitespace-nowrap shrink-0 transition-colors"
+            className="flex min-h-[36px] sm:min-h-0 items-center gap-1 rounded px-2.5 sm:px-2 py-1 text-[11px] font-medium text-[#A1A1AA] hover:bg-white/[0.05] hover:text-white whitespace-nowrap shrink-0 transition-colors"
             title="Add QPU node"
           >
             <Plus className="h-3 w-3 text-[#FF5516]" />
@@ -215,7 +215,7 @@ export const WorkspaceToolbar: React.FC<WorkspaceToolbarProps> = ({
           <button
             type="button"
             onClick={onOpenCommandPalette}
-            className="flex items-center gap-1 rounded border border-white/[0.08] px-2 py-0.5 font-mono text-[11px] text-[#8E8E98] hover:border-white/25 hover:text-white whitespace-nowrap shrink-0 transition-colors"
+            className="flex min-h-[36px] sm:min-h-0 items-center gap-1 rounded border border-white/[0.08] px-2.5 sm:px-2 py-0.5 font-mono text-[11px] text-[#8E8E98] hover:border-white/25 hover:text-white whitespace-nowrap shrink-0 transition-colors"
             title="Command Palette (Ctrl/Cmd + K)"
           >
             <Command className="h-3 w-3" />
@@ -223,6 +223,10 @@ export const WorkspaceToolbar: React.FC<WorkspaceToolbarProps> = ({
           </button>
         </div>
       </div>
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-y-0 right-0 w-7 bg-gradient-to-l from-[#15171D] via-[#15171D]/80 to-transparent md:hidden"
+      />
     </div>
   );
 };

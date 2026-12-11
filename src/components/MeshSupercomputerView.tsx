@@ -111,10 +111,17 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
     [fleetNodes, selectedPatch],
   );
 
+  const [syncSettled, setSyncSettled] = useState(false);
+  const syncSettledTimerRef = useRef<number | null>(null);
+
   const handleSyncAll = async () => {
+    setSyncSettled(false);
     setSyncBusy(true);
     try {
       await onSyncAllOnline();
+      setSyncSettled(true);
+      if (syncSettledTimerRef.current !== null) window.clearTimeout(syncSettledTimerRef.current);
+      syncSettledTimerRef.current = window.setTimeout(() => setSyncSettled(false), 850);
     } finally {
       setSyncBusy(false);
     }
@@ -125,6 +132,9 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
     return () => {
       if (copyTimerRef.current !== null) {
         window.clearTimeout(copyTimerRef.current);
+      }
+      if (syncSettledTimerRef.current !== null) {
+        window.clearTimeout(syncSettledTimerRef.current);
       }
     };
   }, []);
@@ -211,12 +221,12 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 justify-start md:justify-end">
+          <div className="flex w-full md:w-auto flex-wrap items-center gap-2 justify-start md:justify-end">
             {hasAnyFaults && (
               <button
                 type="button"
                 onClick={() => void handleSyncAll()}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3 py-1.5 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/25 whitespace-nowrap"
+                className="inline-flex min-h-[40px] sm:min-h-0 items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3 py-1.5 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/25 whitespace-nowrap"
               >
                 <ShieldCheck className="h-3.5 w-3.5" />
                 QEC Heal
@@ -225,7 +235,7 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
             <button
               type="button"
               onClick={onOpenQpuWizard}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-[#16181F] px-3 py-1.5 text-xs font-medium text-white hover:bg-white/[0.08] whitespace-nowrap"
+              className="inline-flex min-h-[40px] sm:min-h-0 items-center gap-1.5 rounded-lg border border-white/10 bg-[#16181F] px-3 py-1.5 text-xs font-medium text-white hover:bg-white/[0.08] whitespace-nowrap"
             >
               <Plus className="h-3.5 w-3.5 text-cyan-400" />
               Link QPU
@@ -233,7 +243,7 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
             <button
               type="button"
               onClick={onOpenMeshSync}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-[#16181F] px-3 py-1.5 text-xs font-medium text-white hover:bg-white/[0.08] whitespace-nowrap"
+              className="inline-flex min-h-[40px] sm:min-h-0 items-center gap-1.5 rounded-lg border border-white/10 bg-[#16181F] px-3 py-1.5 text-xs font-medium text-white hover:bg-white/[0.08] whitespace-nowrap"
             >
               <Network className="h-3.5 w-3.5 text-[#FF5516]" />
               {activeMesh ? 'Mesh Room' : 'Cloud Mesh'}
@@ -242,7 +252,7 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
               type="button"
               onClick={() => void handleSyncAll()}
               disabled={syncBusy}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[#FF5516] px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#e5490e] disabled:opacity-60 whitespace-nowrap"
+              className="inline-flex min-h-[40px] sm:min-h-0 items-center gap-1.5 rounded-lg bg-[#FF5516] px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#e5490e] disabled:opacity-60 whitespace-nowrap"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${syncBusy ? 'animate-spin' : ''}`} />
               {fleetNodes.length === 0 ? 'Bootstrap Online QPUs' : 'Sync All Online'}
@@ -252,7 +262,15 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
 
         {/* 5-Cell Hairline Telemetry Strip (Always Visible, Zero Overlap) */}
         <div className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-white/[0.08] bg-white/[0.08] sm:grid-cols-3 lg:grid-cols-5">
-          <div className="bg-[#151820] px-3.5 py-2.5">
+          <div
+            className={`wb-telemetry-card bg-[#151820] px-3.5 py-2.5 ${
+              syncBusy
+                ? 'wb-telemetry-card--pinging'
+                : syncSettled
+                  ? 'wb-telemetry-card--settled'
+                  : ''
+            }`}
+          >
             <div className="font-mono text-[10px] uppercase tracking-wider text-[#8C919F]">
               Online QPUs
             </div>
@@ -261,7 +279,11 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
               <span className="text-[#8C919F]">/{superState.totalNodesCount}</span>
             </div>
           </div>
-          <div className="bg-[#151820] px-3.5 py-2.5">
+          <div
+            className={`wb-telemetry-card bg-[#151820] px-3.5 py-2.5 ${
+              syncBusy ? 'wb-telemetry-card--pinging' : ''
+            }`}
+          >
             <div className="font-mono text-[10px] uppercase tracking-wider text-[#8C919F]">
               Mapped Register
             </div>
@@ -269,7 +291,11 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
               {superState.totalPhysicalQubits} → {superState.logicalRegister.length}Q_L
             </div>
           </div>
-          <div className="bg-[#151820] px-3.5 py-2.5">
+          <div
+            className={`wb-telemetry-card bg-[#151820] px-3.5 py-2.5 ${
+              syncBusy ? 'wb-telemetry-card--pinging' : ''
+            }`}
+          >
             <div className="font-mono text-[10px] uppercase tracking-wider text-[#8C919F]">
               Composite Distance
             </div>
@@ -277,7 +303,17 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
               d={superState.compositeDistance}
             </div>
           </div>
-          <div className="bg-[#151820] px-3.5 py-2.5">
+          <div
+            className={`wb-telemetry-card bg-[#151820] px-3.5 py-2.5 ${
+              syncBusy
+                ? 'wb-telemetry-card--pinging'
+                : syncSettled
+                  ? 'wb-telemetry-card--settled'
+                  : superState.syncedNodeCount > 0
+                    ? 'wb-telemetry-card--measuring'
+                    : ''
+            }`}
+          >
             <div className="font-mono text-[10px] uppercase tracking-wider text-[#8C919F]">
               {superState.decoderMode === 'mwpm' ? 'MWPM Logical p_L' : 'JEPA Logical p_L'}
             </div>
@@ -292,7 +328,15 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
               %
             </div>
           </div>
-          <div className="col-span-2 bg-[#151820] px-3.5 py-2.5 sm:col-span-1">
+          <div
+            className={`wb-telemetry-card col-span-2 bg-[#151820] px-3.5 py-2.5 sm:col-span-1 ${
+              syncBusy
+                ? 'wb-telemetry-card--pinging'
+                : syncSettled
+                  ? 'wb-telemetry-card--settled'
+                  : ''
+            }`}
+          >
             <div className="flex items-center justify-between gap-1.5 font-mono text-[10px] uppercase tracking-wider text-[#8C919F]">
               <span>
                 {superState.gpuTelemetry.executionPath === 'webgpu_hardware'

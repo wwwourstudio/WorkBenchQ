@@ -31,6 +31,10 @@ import {
   SubscriptionTier,
   UserProfileDoc,
   VerifiedQuantumRunDoc,
+  WikiDomainId,
+  WikiPaperDoc,
+  WikiQaPair,
+  WikiRepairPass,
 } from '../types/workbench';
 import { hasActiveMembership, STARTER_TRIAL_DAYS, TIER_DEFINITIONS } from '../config/tiers';
 
@@ -137,6 +141,21 @@ function clampInt(value: number, min: number, max: number, fallback: number): nu
   return Math.min(max, Math.max(min, Math.round(value)));
 }
 
+function sanitizeHttpUrl(candidate: unknown): string | undefined {
+  if (typeof candidate !== 'string') return undefined;
+  const trimmed = candidate.trim();
+  if (!trimmed) return undefined;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return parsed.toString();
+    }
+  } catch {
+    return undefined;
+  }
+  return undefined;
+}
+
 const inFlightProfiles = new Map<string, Promise<UserProfileDoc>>();
 
 function docToUserProfile(user: User, data: Record<string, unknown>): UserProfileDoc {
@@ -146,7 +165,7 @@ function docToUserProfile(user: User, data: Record<string, unknown>): UserProfil
     uid: String(data.uid ?? user.uid),
     email: String(data.email ?? user.email ?? 'user@workbench.local'),
     displayName: String(data.displayName ?? user.displayName ?? 'Operator'),
-    photoUrl: typeof data.photoUrl === 'string' ? data.photoUrl : undefined,
+    photoUrl: sanitizeHttpUrl(data.photoUrl),
     tier,
     billingCycle: (data.billingCycle as BillingCycle) || 'monthly',
     subscriptionStatus:
@@ -1368,10 +1387,12 @@ export async function loadResearchReports(uid: string): Promise<SavedResearchRep
         agent: (data.agent as ResearchAgentModel) || 'deep-research-preview-04-2026',
         interactionId: String(data.interactionId ?? ''),
         reportMarkdown: String(data.reportMarkdown ?? ''),
-        citations: rawCitations.map((c: Record<string, unknown>) => ({
-          title: String(c.title ?? 'Source'),
-          url: String(c.url ?? ''),
-        })),
+        citations: rawCitations
+          .map((c: Record<string, unknown>) => ({
+            title: String(c.title ?? 'Source'),
+            url: sanitizeHttpUrl(c.url) ?? '',
+          }))
+          .filter((c) => Boolean(c.url)),
         updatedAtMs: toMillis(data.updatedAt),
       };
     });
@@ -1574,6 +1595,132 @@ export function rankRelevantVerifiedRuns(
   scored.sort((a, b) => b.score - a.score || b.run.createdAtMs - a.run.createdAtMs);
   return scored.slice(0, maxItems).map((s) => s.run);
 }
+
+const VALID_WIKI_DOMAINS = new Set<WikiDomainId>([
+  'q15_core',
+  'quantum_control',
+  'dynamical_physics',
+  'robotics_control',
+  'materials_lattice',
+]);
+
+export async function saveWikiPaper(uid: string, paper: WikiPaperDoc): Promise<WikiPaperDoc> {
+  const safeId = paper.id.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120) || `wiki_${Date.now()}`;
+  const path = `wikiPapers/${safeId}`;
+  const domain: WikiDomainId = VALID_WIKI_DOMAINS.has(paper.domain) ? paper.domain : 'q15_core';
+  const summaryPoints = (paper.summaryPoints.length > 0 ? paper.summaryPoints : ['Lean 4 Tier-1 verified invariant.'])
+    .slice(0, 8)
+    .map((s) => String(s).slice(0, 320));
+  const qaPairs: WikiQaPair[] = paper.qaPairs.slice(0, 16).map((q, idx) => ({
+    id: String(q.id || `qa_${idx}`).slice(0, 80),
+    question: String(q.question).slice(0, 320),
+    answer: String(q.answer).slice(0, 1400),
+    citedTheorem: String(q.citedTheorem || paper.theoremName).slice(0, 120),
+  }));
+  const repairLog: WikiRepairPass[] = paper.repairLog.slice(0, 8).map((r, idx) => ({
+    pass: Math.max(1, Math.round(r.pass || idx + 1)),
+    diagnostics: (Array.isArray(r.diagnostics) ? r.diagnostics : []).slice(0, 6).map((d) => String(d).slice(0, 320)),
+    appliedFix: String(r.appliedFix || '').slice(0, 320),
+    passed: Boolean(r.passed),
+  }));
+
+  try {
+    await setDoc(doc(db, 'wikiPapers', safeId), {
+      id: safeId,
+      ownerId: uid,
+      title: paper.title.trim().slice(0, 220) || 'Lean-Verified Scientific Paper',
+      domain,
+      abstract: paper.abstract.trim().slice(0, 2400) || 'Verified Q15 theorem abstract.',
+      methodology: paper.methodology.trim().slice(0, 2400) || 'Pure Lean 4 Core verification.',
+      empiricalTelemetry: paper.empiricalTelemetry.trim().slice(0, 1200) || 'Q15 telemetry verified.',
+      summaryPoints,
+      theoremName: paper.theoremName.trim().slice(0, 120) || 'verified_theorem',
+      leanSource: paper.leanSource.trim().slice(0, 12000),
+      witnessSource: paper.witnessSource.trim().slice(0, 6000),
+      statementSha256: paper.statementSha256.trim().slice(0, 128),
+      axiomTier: 'tier1',
+      compilerMode: paper.compilerMode === 'lean4_kernel' ? 'lean4_kernel' : 'hybrid_ast_verifier',
+      repairIterations: Math.min(10, Math.max(0, Math.round(paper.repairIterations))),
+      repairLog,
+      qaPairs,
+      jepaTaught: Boolean(paper.jepaTaught),
+      jepaGeneration: Math.min(1_000_000, Math.max(0, Math.round(paper.jepaGeneration))),
+      jepaOodBeforeQ15: Math.min(1_000_000, Math.max(0, Math.round(paper.jepaOodBeforeQ15))),
+      jepaOodAfterQ15: Math.min(1_000_000, Math.max(0, Math.round(paper.jepaOodAfterQ15))),
+      freivaldsPassed: Boolean(paper.freivaldsPassed),
+      citationsCount: Math.min(1_000_000, Math.max(0, Math.round(paper.citationsCount))),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return {
+      ...paper,
+      id: safeId,
+      ownerId: uid,
+      domain,
+      summaryPoints,
+      qaPairs,
+      repairLog,
+      updatedAtMs: Date.now(),
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function loadWikiPapers(uid: string): Promise<WikiPaperDoc[]> {
+  const path = 'wikiPapers';
+  try {
+    const q = query(collection(db, path), where('ownerId', '==', uid), limit(40));
+    const snap = await getDocs(q);
+    const papers: WikiPaperDoc[] = snap.docs.map((d) => {
+      const data = d.data();
+      const domain: WikiDomainId = VALID_WIKI_DOMAINS.has(data.domain as WikiDomainId)
+        ? (data.domain as WikiDomainId)
+        : 'q15_core';
+      return {
+        id: d.id,
+        ownerId: String(data.ownerId ?? uid),
+        title: String(data.title ?? 'Lean-Verified Paper'),
+        domain,
+        abstract: String(data.abstract ?? ''),
+        methodology: String(data.methodology ?? ''),
+        empiricalTelemetry: String(data.empiricalTelemetry ?? ''),
+        summaryPoints: Array.isArray(data.summaryPoints) ? data.summaryPoints.map(String) : [],
+        theoremName: String(data.theoremName ?? ''),
+        leanSource: String(data.leanSource ?? ''),
+        witnessSource: String(data.witnessSource ?? ''),
+        statementSha256: String(data.statementSha256 ?? ''),
+        axiomTier: 'tier1',
+        compilerMode: data.compilerMode === 'lean4_kernel' ? 'lean4_kernel' : 'hybrid_ast_verifier',
+        repairIterations: Number(data.repairIterations ?? 0),
+        repairLog: Array.isArray(data.repairLog) ? (data.repairLog as WikiRepairPass[]) : [],
+        qaPairs: Array.isArray(data.qaPairs) ? (data.qaPairs as WikiQaPair[]) : [],
+        jepaTaught: Boolean(data.jepaTaught),
+        jepaGeneration: Number(data.jepaGeneration ?? 0),
+        jepaOodBeforeQ15: Number(data.jepaOodBeforeQ15 ?? 0),
+        jepaOodAfterQ15: Number(data.jepaOodAfterQ15 ?? 0),
+        freivaldsPassed: Boolean(data.freivaldsPassed),
+        citationsCount: Number(data.citationsCount ?? 1),
+        createdAtMs: toMillis(data.createdAt),
+        updatedAtMs: toMillis(data.updatedAt),
+      };
+    });
+    papers.sort((a, b) => b.createdAtMs - a.createdAtMs);
+    return papers;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function deleteWikiPaper(paperId: string): Promise<void> {
+  const path = `wikiPapers/${paperId}`;
+  try {
+    await deleteDoc(doc(db, 'wikiPapers', paperId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
 
 
 

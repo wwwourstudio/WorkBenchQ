@@ -174,11 +174,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/80 p-0 backdrop-blur-sm sm:items-center sm:p-4"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-md rounded-xl border border-white/[0.12] bg-[#09090C] p-6 shadow-2xl"
+        className="max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-t-2xl border border-white/[0.12] bg-[#09090C] p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-2xl sm:rounded-xl sm:p-6"
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
@@ -189,7 +189,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="rounded-md p-1.5 text-[#8E8E98] hover:bg-white/[0.06] hover:text-white"
+            className="flex h-11 w-11 sm:h-8 sm:w-8 items-center justify-center rounded-lg text-[#8E8E98] hover:bg-white/[0.06] hover:text-white"
             aria-label="Close authentication modal"
           >
             <X className="h-4 w-4" />
@@ -197,7 +197,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         </div>
 
         {/* Sign In / Sign Up Switcher */}
-        <div className="mt-5 grid grid-cols-2 rounded-lg border border-white/[0.08] bg-[#050507] p-1">
+        <div className="mt-4 sm:mt-5 grid grid-cols-2 rounded-lg border border-white/[0.08] bg-[#050507] p-1">
           <button
             type="button"
             disabled={busy}
@@ -206,7 +206,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               setErr(null);
               setResetSent(null);
             }}
-            className={`rounded-md py-1.5 text-xs font-medium transition-colors ${
+            className={`min-h-[40px] sm:min-h-0 rounded-md py-1.5 text-xs font-medium transition-colors ${
               activeTab === 'signin'
                 ? 'bg-[#17171D] text-white shadow-sm'
                 : 'text-[#8E8E98] hover:text-white'
@@ -222,7 +222,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               setErr(null);
               setResetSent(null);
             }}
-            className={`rounded-md py-1.5 text-xs font-medium transition-colors ${
+            className={`min-h-[40px] sm:min-h-0 rounded-md py-1.5 text-xs font-medium transition-colors ${
               activeTab === 'signup'
                 ? 'bg-[#17171D] text-white shadow-sm'
                 : 'text-[#8E8E98] hover:text-white'

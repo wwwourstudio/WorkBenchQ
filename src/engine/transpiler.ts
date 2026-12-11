@@ -134,6 +134,137 @@ export function gridToOpenQasm(numQubits: number, ops: CircuitGateOp[]): string 
   return lines.join('\n');
 }
 
+export interface OpenQasm3ExportOptions {
+  circuitName?: string;
+  includeStdGates?: boolean;
+  includeMeasurements?: boolean;
+  insertLayerBarriers?: boolean;
+  symbolicPiAngles?: boolean;
+  includeMetadataHeader?: boolean;
+  stepRange?: { startCol: number; endCol: number } | null;
+}
+
+const SYMBOLIC_PI_FRACTIONS: Array<{ rad: number; expr: string }> = [
+  { rad: 0, expr: '0' },
+  { rad: Math.PI / 8, expr: 'pi/8' },
+  { rad: -Math.PI / 8, expr: '-pi/8' },
+  { rad: Math.PI / 4, expr: 'pi/4' },
+  { rad: -Math.PI / 4, expr: '-pi/4' },
+  { rad: Math.PI / 3, expr: 'pi/3' },
+  { rad: -Math.PI / 3, expr: '-pi/3' },
+  { rad: Math.PI / 2, expr: 'pi/2' },
+  { rad: -Math.PI / 2, expr: '-pi/2' },
+  { rad: (2 * Math.PI) / 3, expr: '2*pi/3' },
+  { rad: (-2 * Math.PI) / 3, expr: '-2*pi/3' },
+  { rad: (3 * Math.PI) / 4, expr: '3*pi/4' },
+  { rad: (-3 * Math.PI) / 4, expr: '-3*pi/4' },
+  { rad: Math.PI, expr: 'pi' },
+  { rad: -Math.PI, expr: '-pi' },
+  { rad: (3 * Math.PI) / 2, expr: '3*pi/2' },
+  { rad: 2 * Math.PI, expr: '2*pi' },
+];
+
+export function formatOpenQasmAngle(angleRad: number, symbolicPi = true): string {
+  if (symbolicPi) {
+    for (const candidate of SYMBOLIC_PI_FRACTIONS) {
+      if (Math.abs(angleRad - candidate.rad) < 1e-3) {
+        return candidate.expr;
+      }
+    }
+  }
+  return Number(angleRad.toFixed(6)).toString();
+}
+
+/**
+ * Exports a selected quantum circuit gate sequence directly into a standards-compliant
+ * OpenQASM 3.0 string with optional stdgates include, layer barriers, and measurements.
+ */
+export function exportGateSequenceToOpenQasm3(
+  numQubits: number,
+  ops: CircuitGateOp[],
+  options: OpenQasm3ExportOptions = {},
+): string {
+  const {
+    circuitName,
+    includeStdGates = true,
+    includeMeasurements = true,
+    insertLayerBarriers = false,
+    symbolicPiAngles = true,
+    includeMetadataHeader = true,
+    stepRange = null,
+  } = options;
+
+  const filteredOps = stepRange
+    ? ops.filter((op) => op.col >= stepRange.startCol && op.col <= stepRange.endCol)
+    : ops;
+
+  const sorted = [...filteredOps].sort((a, b) => a.col - b.col || a.qubit - b.qubit);
+  const distinctCols = new Set(sorted.map((op) => op.col));
+  const lines: string[] = [];
+
+  if (includeMetadataHeader) {
+    const label = circuitName?.trim() || 'WorkBench Circuit';
+    const sliceNote = stepRange ? ` | Slice: t${stepRange.startCol}..t${stepRange.endCol}` : '';
+    lines.push(
+      `// ${label} | Qubits: ${numQubits} | Gates: ${sorted.length} | Depth: ${distinctCols.size}${sliceNote}`,
+    );
+  }
+
+  lines.push('OPENQASM 3.0;');
+  if (includeStdGates) {
+    lines.push('include "stdgates.inc";');
+  }
+  lines.push(`qubit[${numQubits}] q;`);
+  if (includeMeasurements) {
+    lines.push(`bit[${numQubits}] c;`);
+  }
+
+  let prevCol: number | null = null;
+  for (const op of sorted) {
+    if (insertLayerBarriers && prevCol !== null && op.col !== prevCol) {
+      lines.push('barrier q;');
+    }
+    prevCol = op.col;
+
+    const g = op.gate.toLowerCase();
+    if (op.targetQubit !== undefined && op.targetQubit !== op.qubit) {
+      lines.push(`${g} q[${op.qubit}], q[${op.targetQubit}];`);
+    } else if (ROT_GATES.has(op.gate)) {
+      const formatted = formatOpenQasmAngle(op.angleRad ?? Math.PI / 2, symbolicPiAngles);
+      lines.push(`${g}(${formatted}) q[${op.qubit}];`);
+    } else {
+      lines.push(`${g} q[${op.qubit}];`);
+    }
+  }
+
+  if (includeMeasurements) {
+    if (insertLayerBarriers && sorted.length > 0) {
+      lines.push('barrier q;');
+    }
+    lines.push('c = measure q;');
+  }
+
+  return lines.join('\n');
+}
+
+export function triggerOpenQasm3Download(qasmString: string, filenameBase: string): void {
+  const safeName =
+    filenameBase
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9_-]+/g, '_')
+      .replace(/^_+|_+$/g, '') || 'workbench_circuit';
+  const blob = new Blob([`${qasmString}\n`], { type: 'text/plain;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `${safeName}.qasm`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 /**
  * Universal Multi-Dialect Transpiler (OpenQASM 3.0 <-> Rigetti Quil <-> LLVM QIR <-> Native Basis)
  * paired with Quantum Hoare expectation monotonicity checks.

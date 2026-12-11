@@ -116,9 +116,19 @@ function parseQasm(qasmText: string): { numQubits: number; ops: ParsedOp[]; warn
     .filter((s) => s.length > 0 && !s.startsWith('//') && !s.startsWith('OPENQASM'));
 
   for (const stmt of statements) {
-    const declMatch = stmt.match(/^qubit\s*\[\s*(\d+)\s*\]/i);
+    const declMatch = stmt.match(/^(?:qubit|qreg)\s*\[\s*(\d+)\s*\]/i);
     if (declMatch) {
       maxQubit = Math.max(maxQubit, Math.min(10, parseInt(declMatch[1], 10)));
+      continue;
+    }
+
+    if (
+      /^include\s+/i.test(stmt) ||
+      /^(?:bit|creg)\s*(?:\[\s*\d+\s*\])?\s+/i.test(stmt) ||
+      /^barrier\b/i.test(stmt) ||
+      /^measure\b/i.test(stmt) ||
+      /=\s*measure\b/i.test(stmt)
+    ) {
       continue;
     }
 

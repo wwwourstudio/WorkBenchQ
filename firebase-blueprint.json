@@ -401,6 +401,74 @@
         "latencyReductionPct", "mitigatedFidelityPct", "expectationZ", "topBitstring",
         "shots", "guardrailPassed", "createdAt"
       ]
+    },
+    "WikiPaper": {
+      "title": "WikiPaper",
+      "description": "Lean 4 Tier-1 verified scientific paper, Q&A knowledge pairs, CEGIS auto-repair trace, and JEPA curriculum receipt.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 220 },
+        "domain": {
+          "type": "string",
+          "enum": ["q15_core", "quantum_control", "dynamical_physics", "robotics_control", "materials_lattice"],
+          "maxLength": 32
+        },
+        "abstract": { "type": "string", "minLength": 1, "maxLength": 2400 },
+        "methodology": { "type": "string", "minLength": 1, "maxLength": 2400 },
+        "empiricalTelemetry": { "type": "string", "minLength": 1, "maxLength": 1200 },
+        "summaryPoints": {
+          "type": "array",
+          "items": { "type": "string", "maxLength": 320 }
+        },
+        "theoremName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "leanSource": { "type": "string", "minLength": 1, "maxLength": 12000 },
+        "witnessSource": { "type": "string", "minLength": 1, "maxLength": 6000 },
+        "statementSha256": { "type": "string", "minLength": 16, "maxLength": 128 },
+        "axiomTier": { "type": "string", "enum": ["tier1"], "maxLength": 16 },
+        "compilerMode": { "type": "string", "enum": ["lean4_kernel", "hybrid_ast_verifier"], "maxLength": 32 },
+        "repairIterations": { "type": "integer" },
+        "repairLog": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "pass": { "type": "integer" },
+              "diagnostics": { "type": "array", "items": { "type": "string", "maxLength": 320 } },
+              "appliedFix": { "type": "string", "maxLength": 320 },
+              "passed": { "type": "boolean" }
+            }
+          }
+        },
+        "qaPairs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string", "maxLength": 80 },
+              "question": { "type": "string", "maxLength": 320 },
+              "answer": { "type": "string", "maxLength": 1400 },
+              "citedTheorem": { "type": "string", "maxLength": 120 }
+            }
+          }
+        },
+        "jepaTaught": { "type": "boolean" },
+        "jepaGeneration": { "type": "integer" },
+        "jepaOodBeforeQ15": { "type": "integer" },
+        "jepaOodAfterQ15": { "type": "integer" },
+        "freivaldsPassed": { "type": "boolean" },
+        "citationsCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "ownerId", "title", "domain", "abstract", "methodology", "empiricalTelemetry",
+        "summaryPoints", "theoremName", "leanSource", "witnessSource", "statementSha256",
+        "axiomTier", "compilerMode", "repairIterations", "repairLog", "qaPairs",
+        "jepaTaught", "jepaGeneration", "jepaOodBeforeQ15", "jepaOodAfterQ15",
+        "freivaldsPassed", "citationsCount", "createdAt", "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -443,6 +511,10 @@
     "/verifiedRuns/{runId}": {
       "schema": { "$ref": "#/entities/VerifiedQuantumRun" },
       "description": "Immutable verified quantum circuit runs and QIR compilation receipts powering AI Chat experience memory."
+    },
+    "/wikiPapers/{paperId}": {
+      "schema": { "$ref": "#/entities/WikiPaper" },
+      "description": "Self-evolving Lean 4 Tier-1 verified scientific papers, Q&A pairs, auto-repair logs, and JEPA curriculum receipts."
     }
   }
 }

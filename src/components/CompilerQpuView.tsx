@@ -3,6 +3,7 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
+  Code2,
   Copy,
   Cpu,
   Download,
@@ -37,10 +38,12 @@ import {
 } from '../engine/compilerAndQec';
 import {
   computeTwoQubitDensitySummary,
+  exportGateSequenceToOpenQasm3,
   gridToOpenQasm,
   parseQasmToGrid,
   synthesizeDragPulseEnvelope,
   transpileCircuitDialect,
+  triggerOpenQasm3Download,
 } from '../engine/transpiler';
 import {
   compileOpenQasmToQirArtifacts,
@@ -59,6 +62,8 @@ import {
 } from '../engine/formalMath';
 import { runFullNeuroQuantumAnalysis } from '../engine/neuralQuantumEngine';
 import { getWorkbenchSessionId } from '../lib/sessionId';
+
+import { OpenQasmExportModal } from './OpenQasmExportModal';
 
 const BlochSphereModal = lazy(() =>
   import('./BlochSphereModal').then((m) => ({ default: m.BlochSphereModal })),
@@ -202,6 +207,7 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
   const [codeDistance, setCodeDistance] = useState<3 | 5 | 7>(5);
   const [selectedQubitId, setSelectedQubitId] = useState<number>(0);
   const [blochModalOpen, setBlochModalOpen] = useState(false);
+  const [qasmExportModalOpen, setQasmExportModalOpen] = useState(false);
 
   // Live REST QPU Job Queue
   const [qpuJobs, setQpuJobs] = useState<QpuJobRecord[]>([]);
@@ -209,6 +215,12 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
   const [dispatchingFleet, setDispatchingFleet] = useState(false);
   const [jobMessage, setJobMessage] = useState<string | null>(null);
 
+  const activePresetName = useMemo(
+    () =>
+      QUANTUM_CIRCUIT_PRESETS.find((p) => p.id === selectedPresetId)?.name ??
+      selectedPresetId,
+    [selectedPresetId],
+  );
   const gridData = useMemo(() => parseQasmToGrid(qasmSource), [qasmSource]);
   const transpiled = useMemo(
     () => transpileCircuitDialect(qasmSource, dialect, modality),
@@ -698,6 +710,16 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
                   <Trash2 className="h-3.5 w-3.5" />
                   <span className="hidden sm:inline">Clear</span>
                 </button>
+
+                <button
+                  type="button"
+                  onClick={() => setQasmExportModalOpen(true)}
+                  title="Export selected gate sequence to OpenQASM 3.0 string or .qasm file"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#FF5516]/45 bg-[#1B120E] px-3 py-1.5 text-xs font-medium text-[#FF8C61] whitespace-nowrap transition-colors hover:border-[#FF5516] hover:bg-[#FF5516] hover:text-white"
+                >
+                  <Code2 className="h-3.5 w-3.5" />
+                  <span>Export QASM 3.0</span>
+                </button>
               </div>
             </div>
 
@@ -829,6 +851,22 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
                 </div>
 
                 <div className="flex items-center gap-1.5 font-mono text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const qasm3 = exportGateSequenceToOpenQasm3(
+                        gridData.numQubits,
+                        gridData.ops,
+                        { circuitName: activePresetName },
+                      );
+                      triggerOpenQasm3Download(qasm3, selectedPresetId);
+                    }}
+                    title="Download OpenQASM 3.0 (.qasm)"
+                    className="inline-flex items-center gap-1 rounded-md border border-[#FF5516]/35 bg-[#111319] px-2.5 py-1.5 sm:py-1 text-[#FF8C61] hover:border-[#FF5516] hover:text-white"
+                  >
+                    <Download className="h-3 w-3" />
+                    <span>.qasm</span>
+                  </button>
                   <button
                     type="button"
                     onClick={() => void handleExportQir('bc')}
@@ -1497,7 +1535,15 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
           </section>
 
           {/* QPU REST Job Queue & Fleet Dispatch */}
-          <section className="rounded-xl border border-white/[0.085] bg-[#181A21]/92 p-4 sm:p-5">
+          <section
+            className={`wb-telemetry-card rounded-xl border border-white/[0.085] bg-[#181A21]/92 p-4 sm:p-5 ${
+              submittingJob || dispatchingFleet
+                ? 'wb-telemetry-card--pinging'
+                : qpuJobs.some((j) => j.status === 'running' || j.status === 'queued')
+                ? 'wb-telemetry-card--measuring'
+                : ''
+            }`}
+          >
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div>
                 <div className="flex items-center gap-2">
@@ -1820,6 +1866,19 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
           />
         </Suspense>
       )}
+
+      <OpenQasmExportModal
+        open={qasmExportModalOpen}
+        onClose={() => setQasmExportModalOpen(false)}
+        circuitName={activePresetName}
+        presetId={selectedPresetId}
+        numQubits={gridData.numQubits}
+        ops={gridData.ops}
+        onApplyToEditor={(qasm) => {
+          onChangeQasm(qasm);
+          setDialect('openqasm3');
+        }}
+      />
     </div>
   );
 };
