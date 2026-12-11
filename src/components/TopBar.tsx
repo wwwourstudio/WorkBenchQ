@@ -135,22 +135,13 @@ export const TopBar: React.FC<TopBarProps> = ({
               </button>
             </div>
           ) : (
-            <div className="flex items-center gap-1.5 sm:gap-3">
-              <button
-                type="button"
-                onClick={() => onOpenAuth('signin')}
-                className="flex min-h-[40px] sm:min-h-0 items-center rounded-md px-2 sm:px-0 text-[12.5px] font-medium text-[#D4D4DC] whitespace-nowrap shrink-0 transition-colors duration-150 hover:text-white focus-visible:outline-2 focus-visible:outline-[#FF5516]"
-              >
-                Sign in
-              </button>
-              <button
-                type="button"
-                onClick={() => onOpenAuth('signup')}
-                className="flex min-h-[38px] sm:min-h-0 items-center rounded-lg bg-[#FF5516] px-3 sm:px-3.5 py-1.5 text-[12.5px] font-semibold text-white whitespace-nowrap shrink-0 transition-colors duration-150 hover:bg-[#FF6A33] focus-visible:outline-2 focus-visible:outline-[#FF5516]"
-              >
-                Sign up
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={() => onOpenAuth('signin')}
+              className="flex min-h-[38px] sm:min-h-0 items-center rounded-lg bg-[#FF5516] px-3.5 py-1.5 text-[12.5px] font-semibold text-white whitespace-nowrap shrink-0 transition-colors duration-150 hover:bg-[#FF6A33] focus-visible:outline-2 focus-visible:outline-[#FF5516]"
+            >
+              Sign in
+            </button>
           )}
         </div>
       </div>

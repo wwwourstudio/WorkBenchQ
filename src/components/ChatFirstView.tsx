@@ -167,11 +167,12 @@ const CONNECTED_SUGGESTIONS = [
 const DEPTH_OPTIONS: Array<{
   id: 'low' | 'medium' | 'high';
   shortLabel: string;
+  mobileLabel: string;
   costLabel: string;
 }> = [
-  { id: 'low', shortLabel: 'Fast', costLabel: '150t' },
-  { id: 'medium', shortLabel: 'Balanced', costLabel: '350t' },
-  { id: 'high', shortLabel: 'Deep', costLabel: '800t' },
+  { id: 'low', shortLabel: 'Fast', mobileLabel: 'Fast', costLabel: '150t' },
+  { id: 'medium', shortLabel: 'Balanced', mobileLabel: 'Bal', costLabel: '350t' },
+  { id: 'high', shortLabel: 'Deep', mobileLabel: 'Deep', costLabel: '800t' },
 ];
 
 function formatRelativeTime(ms?: number): string {
@@ -865,7 +866,9 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
     const el = inputRef.current;
     if (!el) return;
     el.style.height = 'auto';
-    el.style.height = `${Math.min(144, Math.max(28, el.scrollHeight))}px`;
+    const nextHeight = Math.min(136, Math.max(26, el.scrollHeight));
+    el.style.height = `${nextHeight}px`;
+    el.style.overflowY = el.scrollHeight > 136 ? 'auto' : 'hidden';
   }, [input]);
 
   const activeTier: SubscriptionTier = userProfile?.tier ?? 'free';
@@ -1487,10 +1490,10 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
   const renderUnifiedComposer = (variant: 'hero' | 'docked') => (
     <div className="w-full">
       <div
-        className={`rounded-2xl border border-white/[0.12] bg-[#181A22]/95 transition-colors duration-150 focus-within:border-[#FF5516]/65 ${
+        className={`rounded-xl sm:rounded-2xl border border-white/[0.12] bg-[#181A22]/95 transition-colors duration-150 focus-within:border-[#FF5516]/65 ${
           variant === 'hero'
-            ? 'p-3.5 shadow-[0_12px_36px_rgba(0,0,0,0.35)]'
-            : 'p-3'
+            ? 'px-2.5 py-2 sm:p-3.5 shadow-[0_12px_36px_rgba(0,0,0,0.35)]'
+            : 'px-2.5 py-2 sm:p-3'
         }`}
       >
         <textarea
@@ -1506,15 +1509,15 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
           }}
           placeholder={
             variant === 'hero'
-              ? 'Describe a circuit, Hamiltonian, or verification check...'
+              ? 'Ask anything or describe a circuit...'
               : 'Ask a follow-up...'
           }
-          className="max-h-36 w-full resize-none bg-transparent px-2 py-1 text-[15px] leading-relaxed text-white placeholder-[#7C8292] focus:outline-none"
+          className="block max-h-[136px] w-full resize-none overflow-hidden bg-transparent px-1.5 py-0.5 sm:px-2 sm:py-1 text-[15px] leading-snug sm:leading-relaxed text-white placeholder-[#7C8292] focus:outline-none"
         />
 
-        {/* Live Context Preview Strip when Context is ON */}
+        {/* Live Context Preview Strip on tablet/desktop (compact toggle indicator used on mobile) */}
         {includeTelemetry && (
-          <div className="mt-1.5 flex items-center justify-between gap-2 px-2 font-mono text-[10.5px] text-[#8C919F] tabular-nums">
+          <div className="mt-1 hidden sm:flex items-center justify-between gap-2 px-2 font-mono text-[10.5px] text-[#8C919F] tabular-nums">
             <span className="truncate">
               Attached: {contextSummary}
               {verifiedRuns.length > 0 ? ` · Memory: ${verifiedRuns.length} verified` : ''}
@@ -1522,13 +1525,13 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
           </div>
         )}
 
-        {/* Responsive Control Bar (wraps cleanly on narrow mobile viewports) */}
-        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.06] px-1 pt-2.5">
-          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+        {/* Single-Row Compact Control Bar (Context + Depth + Send always on ONE row on mobile) */}
+        <div className="mt-1.5 sm:mt-2.5 flex flex-nowrap items-center justify-between gap-1.5 sm:gap-2 border-t border-white/[0.06] pt-1.5 sm:px-1 sm:pt-2.5">
+          <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
             <button
               type="button"
               onClick={() => setIncludeTelemetry((t) => !t)}
-              className={`flex min-h-[40px] sm:min-h-[34px] items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11.5px] font-medium whitespace-nowrap transition-colors ${
+              className={`flex h-8 sm:h-[34px] shrink-0 items-center gap-1 sm:gap-1.5 rounded-lg border px-2 sm:px-2.5 text-[11px] sm:text-[11.5px] font-medium whitespace-nowrap transition-colors ${
                 includeTelemetry
                   ? 'border-[#FF5516]/45 bg-[#FF5516]/12 text-[#FF8C5A] hover:bg-[#FF5516]/20'
                   : 'border-white/[0.09] bg-[#111319] text-[#8C919F] hover:text-white'
@@ -1539,12 +1542,15 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
                   : 'Attach live circuit & GateEnvelope context'
               }
             >
-              <Sliders className="h-3.5 w-3.5 shrink-0" />
-              <span>{includeTelemetry ? 'Context ON' : 'Context OFF'}</span>
+              <Sliders className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0" />
+              <span className="sm:hidden">{includeTelemetry ? 'Ctx' : 'Off'}</span>
+              <span className="hidden sm:inline">
+                {includeTelemetry ? 'Context ON' : 'Context OFF'}
+              </span>
             </button>
 
             <div
-              className="inline-flex items-center rounded-lg border border-white/[0.09] bg-[#111319] p-0.5 font-mono text-[11px]"
+              className="inline-flex h-8 sm:h-[34px] shrink-0 items-center rounded-lg border border-white/[0.09] bg-[#111319] p-0.5 font-mono text-[10.5px] sm:text-[11px]"
               role="group"
               aria-label="Reasoning depth"
             >
@@ -1553,20 +1559,21 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
                   key={m.id}
                   type="button"
                   onClick={() => setThinkingMode(m.id)}
-                  className={`min-h-[36px] sm:min-h-[30px] rounded-md px-2.5 py-1 whitespace-nowrap transition-colors ${
+                  className={`flex h-full items-center rounded-md px-2 sm:px-2.5 whitespace-nowrap transition-colors ${
                     thinkingMode === m.id
                       ? 'bg-[#FF5516] text-white'
                       : 'text-[#8E8E98] hover:text-white'
                   }`}
                 >
-                  <span>{m.shortLabel}</span>
-                  <span className="hidden sm:inline opacity-80"> · {m.costLabel}</span>
+                  <span className="sm:hidden">{m.mobileLabel}</span>
+                  <span className="hidden sm:inline">{m.shortLabel}</span>
+                  <span className="hidden md:inline opacity-80"> · {m.costLabel}</span>
                 </button>
               ))}
             </div>
           </div>
 
-          <div className="ml-auto flex items-center gap-2.5">
+          <div className="flex shrink-0 items-center gap-2">
             <span className="hidden sm:inline font-mono text-[11px] text-[#8C919F] tabular-nums whitespace-nowrap">
               {formatTokenCount(availableTokens)} tok
             </span>
@@ -1577,9 +1584,9 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
                 onClick={onStopStreaming}
                 aria-label="Stop generating"
                 title="Stop generating"
-                className="flex h-11 w-11 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-lg bg-white text-[#050505] transition-colors hover:bg-[#E4E4EA]"
+                className="flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-lg bg-white text-[#050505] transition-colors hover:bg-[#E4E4EA]"
               >
-                <Square className="h-3.5 w-3.5 fill-current" />
+                <Square className="h-3 w-3 sm:h-3.5 sm:w-3.5 fill-current" />
               </button>
             ) : (
               <button
@@ -1588,7 +1595,7 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
                 onClick={() => void submitPrompt()}
                 aria-label="Send message"
                 title="Send message"
-                className="flex h-11 w-11 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-lg bg-[#FF5516] text-white transition-colors duration-150 hover:bg-[#FF6A33] disabled:bg-white/[0.08] disabled:text-[#6B6B76]"
+                className="flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-lg bg-[#FF5516] text-white transition-colors duration-150 hover:bg-[#FF6A33] disabled:bg-white/[0.08] disabled:text-[#6B6B76]"
               >
                 <ArrowUp className="h-4 w-4" />
               </button>
@@ -1598,8 +1605,12 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
       </div>
 
       {/* Quiet Token & Guest Status Line */}
-      <div className="mt-2 flex flex-wrap items-center justify-between gap-2 px-1 font-mono text-[11px] text-[#7D8291] tabular-nums">
-        <span>
+      <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 px-1 font-mono text-[10.5px] sm:text-[11px] text-[#7D8291] tabular-nums">
+        <span className="sm:hidden">
+          {formatTokenCount(availableTokens)} tok · {activeTurnFee}t/turn
+          {includeTelemetry ? ` · ${liveCtx.numQubits}Q` : ''}
+        </span>
+        <span className="hidden sm:inline">
           {userProfile
             ? `${tierDef.name}${trialDaysLeft > 0 ? ` (${trialDaysLeft}d trial)` : ''} · ${formatTokenCount(availableTokens)} tok left · ${activeTurnFee}t/turn`
             : `Guest · ${formatTokenCount(availableTokens)}/${formatTokenCount(guestTokenLimit)} free tok · ${activeTurnFee}t/turn`}
@@ -1608,9 +1619,9 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
           <button
             type="button"
             onClick={() => onOpenAuth('Sign in to unlock your full monthly token balance and save chat threads.')}
-            className="font-sans text-[11.5px] font-medium text-[#FF8C5A] hover:text-white"
+            className="font-sans text-[11px] font-medium text-[#FF8C5A] hover:text-white"
           >
-            Sign in for more tokens
+            Sign in for more
           </button>
         )}
       </div>
@@ -1759,16 +1770,6 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
               </button>
             )}
 
-            {!userProfile && (
-              <button
-                type="button"
-                onClick={() => onOpenAuth('Sign in to save threads and workspaces.')}
-                className="flex min-h-[40px] md:min-h-0 md:h-7 items-center rounded-md border border-white/[0.1] bg-[#161820] px-3 md:px-2.5 text-xs font-medium text-white whitespace-nowrap hover:border-[#FF5516]/60"
-              >
-                Sign in
-              </button>
-            )}
-
             <button
               type="button"
               onClick={onOpenCommandPalette}
@@ -1887,11 +1888,11 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
 
             {/* Floating Jump-to-Latest Button when Scrolled Up */}
             {showScrollToBottom && (
-              <div className="pointer-events-none absolute inset-x-0 bottom-[188px] sm:bottom-[164px] z-20 flex justify-center px-4">
+              <div className="pointer-events-none absolute inset-x-0 bottom-[132px] sm:bottom-[156px] z-20 flex justify-center px-4">
                 <button
                   type="button"
                   onClick={scrollToLatest}
-                  className="pointer-events-auto flex min-h-[40px] sm:min-h-0 items-center gap-1.5 rounded-full border border-white/[0.16] bg-[#14161D]/95 px-4 py-1.5 text-xs font-medium text-white shadow-lg backdrop-blur-sm transition-colors hover:border-[#FF5516] hover:bg-[#1B1E28]"
+                  className="pointer-events-auto flex min-h-[38px] sm:min-h-0 items-center gap-1.5 rounded-full border border-white/[0.16] bg-[#14161D]/95 px-4 py-1.5 text-xs font-medium text-white shadow-lg backdrop-blur-sm transition-colors hover:border-[#FF5516] hover:bg-[#1B1E28]"
                 >
                   <ArrowDown className="h-3.5 w-3.5 text-[#FF5516]" />
                   <span>Jump to latest</span>
@@ -1900,7 +1901,7 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
             )}
 
             {/* Bottom Docked Unified Composer */}
-            <div className="border-t border-white/[0.08] bg-[#14161B]/92 px-3 py-2.5 backdrop-blur-sm sm:px-5 sm:py-3">
+            <div className="border-t border-white/[0.08] bg-[#14161B]/92 px-3 py-2 backdrop-blur-sm sm:px-5 sm:py-3">
               <div className="mx-auto max-w-3xl">{renderUnifiedComposer('docked')}</div>
             </div>
           </>
