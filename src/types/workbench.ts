@@ -214,6 +214,13 @@ export interface QubitBlochState {
   blochRadius: number;
 }
 
+export interface BlochTraceStep {
+  stepIndex: number;
+  gateLabel: string;
+  targetQubits: number[];
+  qubitStates: QubitBlochState[];
+}
+
 export interface QuantumSolverResult {
   presetId: string;
   numQubits: number;
@@ -221,6 +228,7 @@ export interface QuantumSolverResult {
   depth: number;
   shots: number;
   expectationZ: number;
+  expectationZZ?: number;
   expectationQ15: number;
   topBitstrings: Array<{ bitstring: string; probability: number; shotCount: number }>;
   qubitStates: QubitBlochState[];
@@ -304,11 +312,19 @@ export interface UserProfileDoc {
   trialEndsAtMs?: number;
 }
 
+export type ChatModelId =
+  | 'workbench-jepa-q15-fast'
+  | 'workbench-jepa-q15-balanced'
+  | 'workbench-jepa-q15-deep'
+  | 'gemini-4-hydrogen'
+  | 'gemini-4-neon'
+  | 'gemini-4-carbon';
+
 export interface ChatThreadDoc {
   id: string;
   ownerId: string;
   title: string;
-  modelId: 'gemini-4-hydrogen' | 'gemini-4-neon' | 'gemini-4-carbon';
+  modelId: ChatModelId;
   messageCount: number;
   updatedAtMs: number;
 }
@@ -564,13 +580,27 @@ export type CircuitGateKind =
   | 'Y'
   | 'Z'
   | 'S'
+  | 'Sdg'
   | 'T'
+  | 'Tdg'
+  | 'SX'
+  | 'SXdg'
   | 'Rx'
   | 'Ry'
   | 'Rz'
+  | 'P'
+  | 'U1'
+  | 'U'
+  | 'U3'
   | 'CX'
   | 'CZ'
-  | 'SWAP';
+  | 'SWAP'
+  | 'CP'
+  | 'Rxx'
+  | 'Ryy'
+  | 'Rzz'
+  | 'CCX'
+  | 'CSWAP';
 
 export interface CircuitGateOp {
   id: string;
@@ -578,7 +608,9 @@ export interface CircuitGateOp {
   col: number;
   qubit: number;
   targetQubit?: number;
+  secondTargetQubit?: number;
   angleRad?: number;
+  params?: number[];
 }
 
 export type DialectKind = 'openqasm3' | 'cirq' | 'quil' | 'qir' | 'native';

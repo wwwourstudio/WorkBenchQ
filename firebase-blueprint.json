@@ -24,7 +24,8 @@
         },
         "photoUrl": {
           "type": "string",
-          "maxLength": 512
+          "maxLength": 512,
+          "pattern": "^https?://.*$"
         },
         "tier": {
           "type": "string",
@@ -108,7 +109,14 @@
         },
         "modelId": {
           "type": "string",
-          "enum": ["gemini-4-hydrogen", "gemini-4-neon", "gemini-4-carbon"],
+          "enum": [
+            "workbench-jepa-q15-fast",
+            "workbench-jepa-q15-balanced",
+            "workbench-jepa-q15-deep",
+            "gemini-4-hydrogen",
+            "gemini-4-neon",
+            "gemini-4-carbon"
+          ],
           "maxLength": 64
         },
         "messageCount": {
@@ -248,7 +256,7 @@
         "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "name": { "type": "string", "minLength": 1, "maxLength": 120 },
-        "joinCode": { "type": "string", "minLength": 4, "maxLength": 24, "pattern": "^[a-zA-Z0-9\\-]+$" },
+        "joinCode": { "type": "string", "minLength": 8, "maxLength": 24, "pattern": "^[a-zA-Z0-9\\-]+$" },
         "activePresetId": { "type": "string", "minLength": 1, "maxLength": 64 },
         "epsQ15": { "type": "integer" },
         "maxDeltaQ15": { "type": "integer" },
@@ -272,7 +280,7 @@
         "meshId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
         "role": { "type": "string", "enum": ["owner", "operator"], "maxLength": 16 },
-        "joinCode": { "type": "string", "minLength": 4, "maxLength": 24, "pattern": "^[a-zA-Z0-9\\-]+$" },
+        "joinCode": { "type": "string", "minLength": 8, "maxLength": 24, "pattern": "^[a-zA-Z0-9\\-]+$" },
         "joinedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "meshId", "displayName", "role", "joinCode", "joinedAt"]
@@ -298,7 +306,7 @@
         "backendId": { "type": "string", "minLength": 1, "maxLength": 80 },
         "modality": { "type": "string", "enum": ["superconducting_50q", "trapped_ion_32q", "neutral_atom_64q"], "maxLength": 32 },
         "transportMode": { "type": "string", "enum": ["browser_webgpu", "native_wgpu_daemon"], "maxLength": 32 },
-        "endpointUrl": { "type": "string", "minLength": 1, "maxLength": 256 },
+        "endpointUrl": { "type": "string", "minLength": 8, "maxLength": 256, "pattern": "^(https?|wgpu)://.*$" },
         "qubitCapacity": { "type": "integer" },
         "status": { "type": "string", "enum": ["synced", "calibrating", "degraded", "offline"], "maxLength": 24 },
         "wgpuVerified": { "type": "boolean" },
@@ -351,7 +359,7 @@
         "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "title": { "type": "string", "minLength": 1, "maxLength": 160 },
         "prompt": { "type": "string", "minLength": 1, "maxLength": 4000 },
-        "agent": { "type": "string", "enum": ["deep-research-preview-04-2026", "deep-research-max-preview-04-2026"], "maxLength": 64 },
+        "agent": { "type": "string", "enum": ["deep-research-preview-04-2026", "deep-research-max-preview-04-2026", "local-jepa-research-v2"], "maxLength": 64 },
         "interactionId": { "type": "string", "minLength": 1, "maxLength": 256 },
         "reportMarkdown": { "type": "string", "minLength": 1, "maxLength": 120000 },
         "citations": { "type": "array" },

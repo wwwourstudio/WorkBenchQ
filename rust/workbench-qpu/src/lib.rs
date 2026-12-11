@@ -488,3 +488,60 @@ pub extern "C" fn wb_gate_step_q15(
         0
     }
 }
+
+/// ZVM1 v2 batched Q15 tile gate matching `formalMath.ts::wb_batch_gate_q15`.
+#[no_mangle]
+pub unsafe extern "C" fn wb_batch_gate_q15(
+    actual_ptr: *const i32,
+    pred_ptr: *const i32,
+    ticks_ptr: *const u32,
+    out_delta_ptr: *mut i32,
+    count: i32,
+    eps_q15: i32,
+    max_delta_q15: i32,
+    max_resync_ticks: u32,
+) -> i32 {
+    if count <= 0 || actual_ptr.is_null() || pred_ptr.is_null() || ticks_ptr.is_null() || out_delta_ptr.is_null() {
+        return 0;
+    }
+    let n = count as usize;
+    let mut div_count = 0_i32;
+    let mut i = 0_usize;
+    while i < n {
+        let actual = *actual_ptr.add(i);
+        let pred = *pred_ptr.add(i);
+        let ticks = *ticks_ptr.add(i);
+        let diff = actual.saturating_sub(pred);
+        let abs_diff = if diff < 0 { diff.saturating_neg() } else { diff };
+        if abs_diff > eps_q15 || ticks >= max_resync_ticks {
+            *out_delta_ptr.add(i) = clamp_q15(diff, -max_delta_q15, max_delta_q15);
+            div_count += 1;
+        } else {
+            *out_delta_ptr.add(i) = 0;
+        }
+        i += 1;
+    }
+    div_count
+}
+
+/// ZVM1 v2 9->16->8->1 Q15 MLP risk evaluator matching `formalMath.ts::wb_neural_risk_q15`.
+#[no_mangle]
+pub unsafe extern "C" fn wb_neural_risk_q15(feat_ptr: *const i32, weights_ptr: *const i32) -> i32 {
+    if feat_ptr.is_null() || weights_ptr.is_null() {
+        return 0;
+    }
+    let mut features = [0_i32; 9];
+    let mut weights = [0_i16; 305];
+    let mut i = 0_usize;
+    while i < 9 {
+        features[i] = *feat_ptr.add(i);
+        i += 1;
+    }
+    let mut w_idx = 0_usize;
+    while w_idx < 305 {
+        weights[w_idx] = clamp_q15(*weights_ptr.add(w_idx), Q15_MIN, Q15_MAX) as i16;
+        w_idx += 1;
+    }
+    neural_dispatch_risk_q15(&features, &weights)
+}
+

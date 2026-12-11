@@ -13,6 +13,7 @@ import {
 import {
   BillingCycle,
   ChatAxiomVerificationReport,
+  ChatModelId,
   ChatThreadDoc,
   ChatToolTraceItem,
   ConnectedQpuNode,
@@ -34,6 +35,7 @@ import {
   WikiPaperDoc,
 } from './types/workbench';
 import { auth, googleProvider } from './lib/firebase';
+import { createSecureId, createSecureJoinCode } from './lib/cryptoRandom';
 import {
   appendChatTurnAtomic,
   cancelUserMembership,
@@ -174,7 +176,7 @@ function makeFallbackProfile(user: User): UserProfileDoc {
 }
 
 function makeId(prefix: string): string {
-  return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  return createSecureId(prefix);
 }
 
 function parseActionDirective(text: string): ParsedWorkBenchAction | null {
@@ -208,6 +210,7 @@ export default function App() {
   const [authModalMode, setAuthModalMode] = useState<'signin' | 'signup'>('signin');
   const [authReason, setAuthReason] = useState<string | null>(null);
   const [pricingOpen, setPricingOpen] = useState(false);
+  const [sandboxBillingMode, setSandboxBillingMode] = useState(false);
 
   // Chat Threads & Messages
   const [threads, setThreads] = useState<ChatThreadDoc[]>([]);
@@ -287,6 +290,7 @@ export default function App() {
         setActiveMesh(null);
         setMeshNodes([]);
         setCloudMeshOps([]);
+        setSandboxBillingMode(false);
         setWikiPapers(loadLocalWikiPapers());
         return;
       }
@@ -611,6 +615,7 @@ export default function App() {
   const handleSignOut = useCallback(async () => {
     await signOut(auth);
     setUserProfile(null);
+    setSandboxBillingMode(false);
     setActiveThreadId(null);
     setChatMessages([]);
     simulationStore.setActiveTab('chat');
@@ -650,7 +655,7 @@ export default function App() {
         return false;
       }
 
-      if (firebaseUser.emailVerified) {
+      if (firebaseUser.emailVerified && !sandboxBillingMode) {
         try {
           const updated = await consumeUserTokens(firebaseUser.uid, userProfile, fee);
           setUserProfile((prev) => (prev ? { ...prev, ...updated } : prev));
@@ -661,7 +666,7 @@ export default function App() {
         }
       }
 
-      // Unverified email local trial balance deduction
+      // Unverified email or Sandbox Preview balance deduction
       const fromPlan = Math.min(userProfile.tokenBalance, fee);
       const rem = fee - fromPlan;
       setUserProfile((prev) =>
@@ -676,13 +681,46 @@ export default function App() {
       );
       return true;
     },
-    [firebaseUser, guestTokensUsed, showToast, userProfile],
+    [firebaseUser, guestTokensUsed, sandboxBillingMode, showToast, userProfile],
   );
 
   useEffect(() => {
     simulationStore.setTokenBillingHandler(handleBillTokenAction);
     return () => simulationStore.setTokenBillingHandler(null);
   }, [handleBillTokenAction]);
+
+  const isAdminAccount = Boolean(
+    firebaseUser?.emailVerified &&
+      (firebaseUser.email === 'wwwourstudio@gmail.com' ||
+        firebaseUser.email === 'nathan@ourstudio.co'),
+  );
+
+  const callSandboxBilling = useCallback(
+    async (payload: Record<string, unknown>) => {
+      const resp = await fetch('/api/billing/sandbox-entitlement', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = (await resp.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+        entitlement?: {
+          tier?: SubscriptionTier;
+          billingCycle?: BillingCycle;
+          subscriptionStatus?: UserProfileDoc['subscriptionStatus'];
+          tokenBalance?: number;
+          paygTokenBalance?: number;
+          trialEndsAtMs?: number;
+        };
+      };
+      if (!resp.ok || !data.ok || !data.entitlement) {
+        throw new Error(data.error || 'Unable to compute sandbox billing entitlement.');
+      }
+      return data.entitlement;
+    },
+    [],
+  );
 
   const handleSelectPlan = useCallback(
     async (tier: SubscriptionTier, cycle: BillingCycle) => {
@@ -693,40 +731,90 @@ export default function App() {
       }
       try {
         if (tier === userProfile.tier && hasActiveMembership(userProfile)) {
-          await updateUserBillingCycle(firebaseUser.uid, cycle);
+          if (firebaseUser.emailVerified && !sandboxBillingMode) {
+            await updateUserBillingCycle(firebaseUser.uid, cycle);
+          } else {
+            await callSandboxBilling({
+              action: 'select_plan',
+              uid: firebaseUser.uid,
+              tier,
+              billingCycle: cycle,
+            });
+          }
           setUserProfile((prev) => (prev ? { ...prev, billingCycle: cycle } : prev));
-          showToast(`Updated billing cycle to ${cycle}`);
+          showToast(
+            sandboxBillingMode
+              ? `Updated Sandbox Preview billing cycle to ${cycle}`
+              : `Updated billing cycle to ${cycle}`,
+          );
           return;
         }
-        const res = await updateUserTier(firebaseUser.uid, tier, cycle);
+        if (isAdminAccount) {
+          const res = await updateUserTier(firebaseUser.uid, tier, cycle);
+          setSandboxBillingMode(false);
+          setUserProfile((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  tier: res.tier,
+                  billingCycle: res.billingCycle,
+                  subscriptionStatus: res.subscriptionStatus,
+                  tokenBalance: res.tokenBalance,
+                  trialEndsAtMs: res.trialEndsAtMs,
+                }
+              : prev,
+          );
+          showToast(
+            tier === 'free'
+              ? `Started 7-day free Starter trial (+${formatTokenCount(res.tokenBalance)} tokens)`
+              : `Activated ${TIER_DEFINITIONS[tier].name} (${cycle}) with ${formatTokenCount(res.tokenBalance)} tokens`,
+          );
+          return;
+        }
+
+        if (firebaseUser.emailVerified) {
+          void updateUserBillingCycle(firebaseUser.uid, cycle).catch(() => {});
+        }
+        const ent = await callSandboxBilling({
+          action: 'select_plan',
+          uid: firebaseUser.uid,
+          tier,
+          billingCycle: cycle,
+        });
+        setSandboxBillingMode(true);
+        const nextBalance = ent.tokenBalance ?? TIER_DEFINITIONS[tier].includedMonthlyTokens;
         setUserProfile((prev) =>
           prev
             ? {
                 ...prev,
-                tier: res.tier,
-                billingCycle: res.billingCycle,
-                subscriptionStatus: res.subscriptionStatus,
-                tokenBalance: res.tokenBalance,
-                trialEndsAtMs: res.trialEndsAtMs,
+                tier: ent.tier ?? tier,
+                billingCycle: ent.billingCycle ?? cycle,
+                subscriptionStatus: ent.subscriptionStatus ?? (tier === 'free' ? 'trialing' : 'active'),
+                tokenBalance: nextBalance,
+                trialEndsAtMs: ent.trialEndsAtMs,
               }
             : prev,
         );
         showToast(
-          tier === 'free'
-            ? `Started 7-day free Starter trial (+${formatTokenCount(res.tokenBalance)} tokens)`
-            : `Activated ${TIER_DEFINITIONS[tier].name} (${cycle}) with ${formatTokenCount(res.tokenBalance)} tokens`,
+          `Sandbox Preview: ${TIER_DEFINITIONS[tier].name} (${cycle}) with ${formatTokenCount(nextBalance)} tokens`,
         );
       } catch {
-        showToast('Unable to update membership right now. Verify your email or try again.');
+        showToast('Unable to update membership right now. Please try again.');
       }
     },
-    [firebaseUser, userProfile, showToast],
+    [callSandboxBilling, firebaseUser, isAdminAccount, sandboxBillingMode, showToast, userProfile],
   );
 
   const handleCancelMembership = useCallback(async () => {
     if (!firebaseUser || !userProfile) return;
     try {
-      await cancelUserMembership(firebaseUser.uid);
+      if (isAdminAccount) {
+        await cancelUserMembership(firebaseUser.uid);
+        setSandboxBillingMode(false);
+      } else {
+        await callSandboxBilling({ action: 'cancel', uid: firebaseUser.uid });
+        setSandboxBillingMode(true);
+      }
       setUserProfile((prev) =>
         prev
           ? {
@@ -739,11 +827,15 @@ export default function App() {
             }
           : prev,
       );
-      showToast('Membership canceled. PAYG top-ups are disabled until you resubscribe.');
+      showToast(
+        isAdminAccount
+          ? 'Membership canceled. PAYG top-ups are disabled until you resubscribe.'
+          : 'Sandbox Preview membership canceled. PAYG top-ups paused.',
+      );
     } catch {
       showToast('Unable to cancel membership right now.');
     }
-  }, [firebaseUser, showToast, userProfile]);
+  }, [callSandboxBilling, firebaseUser, isAdminAccount, showToast, userProfile]);
 
   const handleBuyPaygTokens = useCallback(
     async (pack: PaygTokenPack) => {
@@ -758,16 +850,31 @@ export default function App() {
         return;
       }
       try {
-        const res = await purchasePaygTokenPack(firebaseUser.uid, userProfile, pack.tokens);
+        if (isAdminAccount) {
+          const res = await purchasePaygTokenPack(firebaseUser.uid, userProfile, pack.tokens);
+          setUserProfile((prev) =>
+            prev ? { ...prev, paygTokenBalance: res.paygTokenBalance } : prev,
+          );
+          showToast(`Added +${formatTokenCount(pack.tokens)} PAYG tokens ($${pack.priceUsd})`);
+          return;
+        }
+        const ent = await callSandboxBilling({
+          action: 'buy_payg',
+          uid: firebaseUser.uid,
+          packId: pack.id,
+          currentPaygBalance: userProfile.paygTokenBalance,
+        });
+        setSandboxBillingMode(true);
+        const nextPayg = ent.paygTokenBalance ?? userProfile.paygTokenBalance + pack.tokens;
         setUserProfile((prev) =>
-          prev ? { ...prev, paygTokenBalance: res.paygTokenBalance } : prev,
+          prev ? { ...prev, paygTokenBalance: nextPayg } : prev,
         );
-        showToast(`Added +${formatTokenCount(pack.tokens)} PAYG tokens ($${pack.priceUsd})`);
+        showToast(`Sandbox Preview: +${formatTokenCount(pack.tokens)} PAYG tokens credited`);
       } catch {
-        showToast('PAYG token purchase blocked. Confirm an active membership and verified email.');
+        showToast('PAYG token purchase failed. Confirm an active membership and retry.');
       }
     },
-    [firebaseUser, showToast, userProfile],
+    [callSandboxBilling, firebaseUser, isAdminAccount, showToast, userProfile],
   );
 
   const handleSaveWorkspace = useCallback(
@@ -966,7 +1073,7 @@ export default function App() {
       try {
         const s = simulationStore.getState();
         const meshId = makeId('mesh');
-        const joinCode = `WB-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
+        const joinCode = createSecureJoinCode(8);
         const winHash = s.latestReport?.traceHash ?? '00000000deadbeef';
         const created = await createQuantumMesh(
           firebaseUser.uid,
@@ -1144,6 +1251,12 @@ export default function App() {
       },
     ) => {
       const tierMode = thinkingModeOverride ?? TIER_DEFINITIONS[userProfile?.tier ?? 'free'].thinkingMode;
+      const localModelId: ChatModelId =
+        tierMode === 'high'
+          ? 'workbench-jepa-q15-deep'
+          : tierMode === 'medium'
+          ? 'workbench-jepa-q15-balanced'
+          : 'workbench-jepa-q15-fast';
       const chatAction: TokenActionKey =
         tierMode === 'low' ? 'chat_low' : tierMode === 'high' ? 'chat_high' : 'chat_medium';
 
@@ -1239,7 +1352,7 @@ export default function App() {
           if (!threadId) {
             threadId = makeId('thr');
             setActiveThreadId(threadId);
-            await createChatThread(firebaseUser.uid, threadId, text.slice(0, 72), 'gemini-4-hydrogen');
+            await createChatThread(firebaseUser.uid, threadId, text.slice(0, 72), localModelId);
           }
           await appendChatTurnAtomic(
             firebaseUser.uid,
@@ -1247,7 +1360,7 @@ export default function App() {
             userMsgId,
             'user',
             text,
-            'gemini-4-hydrogen',
+            localModelId,
             turnBaseCount + 1,
             turnBaseCount === 0 ? text.slice(0, 72) : undefined,
           );
@@ -1411,7 +1524,7 @@ export default function App() {
             assistantMsgId,
             'assistant',
             accumulated,
-            'gemini-4-hydrogen',
+            localModelId,
             turnBaseCount + 2,
           );
         }
@@ -1433,7 +1546,7 @@ export default function App() {
               assistantMsgId,
               'assistant',
               stoppedContent,
-              'gemini-4-hydrogen',
+              localModelId,
               turnBaseCount + 2,
             ).catch(() => {});
           }
@@ -1717,6 +1830,7 @@ export default function App() {
                 onLoadWorkspace={simulationStore.loadWorkspace}
                 onBuyPaygTokens={handleBuyPaygTokens}
                 onCancelMembership={handleCancelMembership}
+                isSandboxBilling={sandboxBillingMode}
               />
             )}
 
@@ -1826,6 +1940,7 @@ export default function App() {
             onSelectPlan={handleSelectPlan}
             onCancelMembership={handleCancelMembership}
             onBuyPaygTokens={handleBuyPaygTokens}
+            isSandboxBilling={sandboxBillingMode}
           />
         </Suspense>
       )}
