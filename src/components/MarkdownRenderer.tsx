@@ -17,13 +17,20 @@ function isSafeHttpUrl(url: string): boolean {
 }
 
 export function renderInlineMarkdown(text: string): React.ReactNode[] {
-  const tokens = text.split(/(\[[^\]]+\]\([^)]+\)|`[^`]+`|\*\*[^*]+\*\*)/g);
+  const tokens = text.split(/(\[[^\]]+\]\([^)]+\)|`[^`]+`|\*\*[^*]+\*\*|\*[^*\n]+\*)/g);
   return tokens.map((tok, i) => {
     if (tok.startsWith('**') && tok.endsWith('**') && tok.length > 4) {
       return (
         <strong key={i} className="font-semibold text-white">
           {tok.slice(2, -2)}
         </strong>
+      );
+    }
+    if (tok.startsWith('*') && tok.endsWith('*') && !tok.startsWith('**') && tok.length > 2) {
+      return (
+        <em key={i} className="italic text-[#E4E6F0]">
+          {tok.slice(1, -1)}
+        </em>
       );
     }
     if (tok.startsWith('`') && tok.endsWith('`') && tok.length > 2) {
@@ -161,6 +168,13 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = memo(
             continue;
           }
 
+          // Horizontal rule
+          if (/^(-{3,}|\*{3,}|_{3,})$/.test(trimmed)) {
+            out.push(<hr key={keyIdx++} className="my-4 border-white/[0.08]" />);
+            i++;
+            continue;
+          }
+
           // Markdown Table
           if (
             trimmed.startsWith('|') &&
@@ -190,7 +204,7 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = memo(
             }
 
             out.push(
-              <div key={keyIdx++} className="my-3 overflow-x-auto rounded-lg border border-white/[0.08]">
+              <div key={keyIdx++} className="my-3.5 overflow-x-auto rounded-lg border border-white/[0.08]">
                 <table className="w-full border-collapse text-left text-xs">
                   <thead className="bg-[#111116] text-[#A1A1AA]">
                     <tr>
@@ -218,10 +232,32 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = memo(
             continue;
           }
 
+          const h5 = trimmed.match(/^#####\s+(.+)$/);
+          if (h5) {
+            out.push(
+              <h5 key={keyIdx++} className="mt-3 mb-1 text-[13.5px] font-semibold text-[#F1F2F6]">
+                {renderInlineMarkdown(h5[1])}
+              </h5>,
+            );
+            i++;
+            continue;
+          }
+
+          const h4 = trimmed.match(/^####\s+(.+)$/);
+          if (h4) {
+            out.push(
+              <h4 key={keyIdx++} className="mt-4 mb-1.5 font-display text-[14.5px] font-semibold text-white">
+                {renderInlineMarkdown(h4[1])}
+              </h4>,
+            );
+            i++;
+            continue;
+          }
+
           const h3 = trimmed.match(/^###\s+(.+)$/);
           if (h3) {
             out.push(
-              <h3 key={keyIdx++} className="mt-4 mb-1.5 font-display text-[15px] font-semibold text-white">
+              <h3 key={keyIdx++} className="mt-4 mb-1.5 font-display text-[15.5px] font-semibold text-white">
                 {renderInlineMarkdown(h3[1])}
               </h3>,
             );
@@ -232,7 +268,7 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = memo(
           const h2 = trimmed.match(/^##\s+(.+)$/);
           if (h2) {
             out.push(
-              <h2 key={keyIdx++} className="mt-5 mb-2 font-display text-base font-semibold text-white">
+              <h2 key={keyIdx++} className="mt-5 mb-2 font-display text-[17px] font-semibold tracking-tight text-white">
                 {renderInlineMarkdown(h2[1])}
               </h2>,
             );
@@ -243,7 +279,7 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = memo(
           const h1 = trimmed.match(/^#\s+(.+)$/);
           if (h1) {
             out.push(
-              <h1 key={keyIdx++} className="mt-5 mb-2 font-display text-lg font-semibold text-white">
+              <h1 key={keyIdx++} className="mt-5 mb-2 font-display text-[19px] font-semibold tracking-tight text-white">
                 {renderInlineMarkdown(h1[1])}
               </h1>,
             );

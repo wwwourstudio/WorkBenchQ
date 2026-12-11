@@ -932,6 +932,100 @@ class SimulationStore {
     this.patch({ tileCount: count, tiles: rebuilt, solverResult: updatedSolver });
   };
 
+  autoConfigureByJepa = (
+    config: {
+      modality?: ModalityKind;
+      tileCount?: number;
+      regime?: CouplingRegime;
+      epsQ15?: number;
+      maxDeltaQ15?: number;
+      maxResyncTicks?: number;
+      presetId?: string;
+      hardwareLabel?: string;
+    },
+    userProfile: UserProfileDoc | null,
+  ): void => {
+    const s = this.state;
+    const tier = userProfile?.tier ?? 'free';
+    const maxAllowedTiles = Math.max(128, TIER_DEFINITIONS[tier].maxTiles);
+    const nextModality: ModalityKind = config.modality ?? s.modality;
+    const nextRegime: CouplingRegime = config.regime ?? s.regime;
+    const requestedTiles =
+      typeof config.tileCount === 'number' && Number.isFinite(config.tileCount)
+        ? Math.round(config.tileCount)
+        : s.tileCount;
+    const nextTileCount = Math.min(maxAllowedTiles, Math.max(32, requestedTiles));
+
+    const nextEnv: GateEnvelope = {
+      ...s.envelope,
+      epsQ15: config.epsQ15 !== undefined ? clampEpsQ15(config.epsQ15) : s.envelope.epsQ15,
+      maxDeltaQ15:
+        config.maxDeltaQ15 !== undefined ? clampMaxDeltaQ15(config.maxDeltaQ15) : s.envelope.maxDeltaQ15,
+      maxResyncTicks:
+        config.maxResyncTicks !== undefined
+          ? clampMaxResyncTicks(config.maxResyncTicks)
+          : s.envelope.maxResyncTicks,
+    };
+    nextEnv.envelopeHash = computeEnvelopeHash(nextEnv);
+
+    let nextPresetId = s.selectedPresetId;
+    let nextQasm = s.qasmSource;
+    if (config.presetId) {
+      const foundPreset = QUANTUM_CIRCUIT_PRESETS.find((p) => p.id === config.presetId);
+      if (foundPreset) {
+        nextPresetId = foundPreset.id;
+        nextQasm = foundPreset.qasm;
+      }
+    }
+
+    const nextTiles =
+      nextTileCount !== s.tileCount || nextRegime !== s.regime
+        ? buildSyntheticTiles(
+            nextTileCount,
+            this.tickCounter,
+            nextEnv.maxResyncTicks,
+            nextRegime,
+            5000,
+          )
+        : s.tiles;
+
+    const updatedSolver = runQuantumCircuitSolver(nextPresetId, nextQasm, s.shots, nextTileCount);
+    this.rebuildAnchorCaches(updatedSolver);
+
+    const fleet = this.activeFleetCache.length > 0 ? this.activeFleetCache : s.localFleetNodes;
+    const syncedSuper = syncSupercomputerWithFleet(
+      s.superQpuState,
+      fleet,
+      updatedSolver,
+      nextQasm,
+      s.jepaState,
+      nextEnv,
+    );
+
+    const prevJournal = s.dispatchJournal;
+    const label = config.hardwareLabel || nextModality;
+    const journalEntry = createJournalEntry(
+      prevJournal[prevJournal.length - 1] ?? null,
+      'gate_envelope',
+      `JEPA auto-configured ${label} · ${nextTileCount} tiles · ${nextRegime} · eps=${nextEnv.epsQ15}`,
+      nextEnv.envelopeHash.slice(0, 16),
+    );
+
+    this.patch({
+      modality: nextModality,
+      regime: nextRegime,
+      tileCount: nextTileCount,
+      envelope: nextEnv,
+      selectedPresetId: nextPresetId,
+      qasmSource: nextQasm,
+      tiles: nextTiles,
+      solverResult: updatedSolver,
+      superQpuState: syncedSuper,
+      dispatchJournal: [...prevJournal.slice(-31), journalEntry],
+    });
+    void this.executeSingleTick(nextTiles, nextEnv);
+  };
+
   runSolver = (): void => {
     const { selectedPresetId, qasmSource, shots, tileCount, superQpuState, jepaState, envelope, localFleetNodes } =
       this.state;

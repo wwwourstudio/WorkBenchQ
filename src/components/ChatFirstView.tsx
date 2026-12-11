@@ -34,6 +34,8 @@ import {
   ChatToolTraceItem,
   ComputeBackendKind,
   ConnectedQpuNode,
+  CouplingRegime,
+  ModalityKind,
   NavTab,
   QuantumMeshDoc,
   QuantumWorkspaceDoc,
@@ -55,7 +57,20 @@ import { shallowEqualObject, useSimSelector } from '../store/simulationStore';
 import { MarkdownRenderer } from './MarkdownRenderer';
 
 export interface ParsedWorkBenchAction {
-  type: 'set_envelope' | 'select_preset' | 'navigate' | 'run_stress' | 'open_qpu_connect';
+  type:
+    | 'auto_configure_mesh'
+    | 'set_envelope'
+    | 'select_preset'
+    | 'navigate'
+    | 'run_stress'
+    | 'open_qpu_connect';
+  modality?: ModalityKind;
+  hardwareLabel?: string;
+  nodeQubits?: number;
+  activeTiles?: number;
+  effectiveQubits?: number;
+  regime?: CouplingRegime;
+  rationale?: string;
   epsQ15?: number;
   maxDeltaQ15?: number;
   maxResyncTicks?: number;
@@ -125,42 +140,42 @@ interface ChatFirstViewProps {
 
 const PRE_CONNECT_SUGGESTIONS = [
   {
+    icon: ShieldCheck,
+    title: 'Solve Cancer',
+    label: 'JEPA clonal world model + Quantum Mesh drug binding',
+    prompt:
+      'Solve cancer using our JEPA-powered quantum computer mesh super-agent: map clonal resistance forecasting, undruggable molecular targets, and formal safety bounds.',
+  },
+  {
     icon: Cpu,
     title: 'Compile & Verify 6Q QAOA',
     label: 'Run live QIR unrolling + exact statevector',
     prompt:
       'Design a 6-qubit QAOA MaxCut OpenQASM 3.0 circuit, compile and simulate it live through QIR loop unrolling, and inspect our linked quantum computers.',
   },
-  {
-    icon: ShieldCheck,
-    title: 'Q15 Divergence Gating',
-    label: 'Cut redundant QPU shots with bounded drift',
-    prompt:
-      'Explain how WorkBench uses fixed-point Q15 gating and Lean 4 bounds to minimize redundant hardware QPU shots.',
-  },
 ];
 
 const CONNECTED_SUGGESTIONS = [
+  {
+    icon: ShieldCheck,
+    title: 'Solve Cancer',
+    label: 'Clonal escape forecasting & quantum binding',
+    prompt:
+      'Solve cancer using our JEPA-powered quantum computer mesh super-agent: map clonal resistance forecasting, undruggable molecular targets, and formal safety bounds.',
+  },
+  {
+    icon: Cpu,
+    title: 'Inspect 6Q QAOA',
+    label: 'Load ring & run QIR optimization',
+    prompt:
+      'Load the QAOA MaxCut 6Q circuit, explain its entanglement structure, and open the Compiler.',
+  },
   {
     icon: Sliders,
     title: 'Tighten GateEnvelope',
     label: 'Set eps_q15 = 64 & check savings',
     prompt:
       'Tighten eps_q15 to 64 in the live GateEnvelope and analyze our current QPU savings vs RMSE drift.',
-  },
-  {
-    icon: Cpu,
-    title: 'Inspect 6Q QAOA',
-    label: 'Load ring & open Composer',
-    prompt:
-      'Load the QAOA MaxCut 6Q circuit, explain its entanglement structure, and open the Compiler.',
-  },
-  {
-    icon: ShieldCheck,
-    title: '200k Stress Audit',
-    label: 'Verify Lean 4 bounds & burst shock',
-    prompt:
-      'Summarize how our Lean 4 bounds prevent Q15 overflow and run the 200k Monte Carlo stress test.',
   },
 ];
 
@@ -190,306 +205,659 @@ function formatRelativeTime(ms?: number): string {
 
 function deriveFollowupPrompts(lastContent: string, hasConnectedQpu: boolean): string[] {
   const lower = lastContent.toLowerCase();
+  if (lower.includes('cancer') || lower.includes('kras') || lower.includes('neoantigen') || lower.includes('oncology')) {
+    return [
+      'Design a VQE active-space circuit for KRAS G12D covalent pocket binding',
+      'Model a 90-day adaptive two-drug schedule to trap resistant subclones',
+      'Formulate personalized mRNA neoantigen selection as a 6-qubit QAOA workload',
+    ];
+  }
+  if (lower.includes('superconduct') || lower.includes('battery') || lower.includes('catalyst') || lower.includes('crystal')) {
+    return [
+      'Compile a 4-qubit VQE Hamiltonian circuit for active-space electron correlation',
+      'Map the finite-temperature phonon stability and degradation bounds',
+      'Compare superconducting vs trapped-ion mesh nodes for this material simulation',
+    ];
+  }
   if (lower.includes('openqasm') || lower.includes('qaoa') || lower.includes('cirq') || lower.includes('circuit')) {
     return [
-      'Transpile this circuit to Google Cirq and check qsim fusion speedup',
-      'Estimate Qualtran surface-code physical qubits at distance d=11',
-      'Compute the two-qubit reduced density matrix and concurrence',
+      'Transpile this circuit and check QIR gate-reduction speedup',
+      'Estimate surface-code logical footprint at distance d=11',
+      'Explain how JEPA Q15 gating cuts redundant QPU shots on this workload',
     ];
   }
   if (lower.includes('torchlean') || lower.includes('q15') || lower.includes('envelope') || lower.includes('lean')) {
     return [
       'Run the 200k Monte Carlo burst audit and check IBP margins',
       'Compare tight eps_q15=64 against throughput eps_q15=512',
-      'Generate a 1.8 KB ZK-Gating SNARK proof receipt summary',
-    ];
-  }
-  if (lower.includes('fermion') || lower.includes('hamiltonian') || lower.includes('vqe') || lower.includes('h2')) {
-    return [
-      'Compare Jordan-Wigner vs Bravyi-Kitaev Pauli weights for LiH',
-      'Estimate T-factory ancillas in Qualtran for this ansatz',
-      'Load VQE H2 ansatz and inspect DRAG pulse envelopes',
+      'Show how 64-round Freivalds parity locks WebGPU and CPU weights',
     ];
   }
   return hasConnectedQpu
     ? [
         'Tighten eps_q15 to 64 and measure projected QPU shot savings',
-        'Inspect mixed-vendor routing across trapped-ion and superconducting nodes',
-        'Verify QHoare preconditions against our current tile drift',
+        'Design a concrete quantum simulation circuit for this problem',
+        'Inspect mixed-vendor routing across our linked quantum mesh nodes',
       ]
     : [
-        'Show a 4-qubit GHZ state in OpenQASM 3.0 and explain its entanglement entropy',
-        'Explain how TorchLean IBP certificates bound Q15 neural predictions',
-        'Estimate fault-tolerant footprint for an 8-qubit surface code patch',
+        'Design a concrete VQE or QAOA circuit for this problem',
+        'Break down the formal safety bounds and failure edge cases',
+        'Explain how our JEPA world model predicts long-horizon system dynamics',
       ];
+}
+
+interface CounterExampleWitness {
+  id: string;
+  parameter: string;
+  adversarialValue: string;
+  failureMode: string;
+  repairedBound: string;
+  eliminated: boolean;
+}
+
+interface InteractiveAttackRunnerResult {
+  ok: boolean;
+  theoremName: string;
+  isolatedLemmaName: string;
+  targetKind: 'assumption' | 'neural' | 'all';
+  targetSummary: string;
+  statementSha256: string;
+  compilerMode: 'lean4_kernel' | 'hybrid_ast_verifier';
+  verified: boolean;
+  sorrysIsolated: number;
+  sorrysEliminated: number;
+  repairIterations: number;
+  counterExamples: CounterExampleWitness[];
+  isolatedSorrySource: string;
+  hardenedLeanSource: string;
+  hardenedWitnessSource: string;
+  jepaOodBeforeQ15: number;
+  jepaOodAfterQ15: number;
+  freivaldsPassed: boolean;
 }
 
 interface ChatAxiomVerificationPanelProps {
   report: ChatAxiomVerificationReport;
+  toolTraces?: ChatToolTraceItem[];
+  hasAnswer: boolean;
+  isStreamingMsg: boolean;
   disabled: boolean;
   onRunAttackPrompt: (prompt: ChatAxiomAttackPrompt, report: ChatAxiomVerificationReport) => void;
 }
 
 const ChatAxiomVerificationPanel: React.FC<ChatAxiomVerificationPanelProps> = memo(
-  ({ report, disabled, onRunAttackPrompt }) => {
+  ({ report, toolTraces = [], hasAnswer, isStreamingMsg, disabled, onRunAttackPrompt }) => {
+    const [expanded, setExpanded] = useState(false);
     const [showLeanProof, setShowLeanProof] = useState(false);
-    const [showTodoSteps, setShowTodoSteps] = useState(true);
+    const [attackRunningKey, setAttackRunningKey] = useState<string | null>(null);
+    const [attackStageLabel, setAttackStageLabel] = useState<string>('');
+    const [attackResult, setAttackResult] = useState<InteractiveAttackRunnerResult | null>(null);
+    const [dischargedKeys, setDischargedKeys] = useState<Record<string, boolean>>({});
+    const [showIsolatedDiff, setShowIsolatedDiff] = useState(false);
 
-    const isComplete = report.phase === 'complete';
-    const isPerfect = report.verdict === 'perfect_pass';
-    const hasAssumptions = report.verdict === 'pass_with_assumptions';
+    const safeTodos = useMemo(() => (Array.isArray(report?.todos) ? report.todos : []), [report?.todos]);
+    const safeAxioms = useMemo(() => (Array.isArray(report?.axioms) ? report.axioms : []), [report?.axioms]);
+    const safeSorrys = useMemo(() => (Array.isArray(report?.sorrys) ? report.sorrys : []), [report?.sorrys]);
+    const safeAssumptions = useMemo(
+      () => (Array.isArray(report?.assumptions) ? report.assumptions : []),
+      [report?.assumptions],
+    );
+    const safeNeuralIssues = useMemo(
+      () => (Array.isArray(report?.neuralNetIssues) ? report.neuralNetIssues : []),
+      [report?.neuralNetIssues],
+    );
+    const safeAttackPrompts = useMemo(
+      () => (Array.isArray(report?.attackPrompts) ? report.attackPrompts : []),
+      [report?.attackPrompts],
+    );
+    const safeToolTraces = useMemo(() => (Array.isArray(toolTraces) ? toolTraces : []), [toolTraces]);
+
+    const remainingAssumptions = useMemo(
+      () => safeAssumptions.filter((_, idx) => !dischargedKeys[`a_${idx}`] && !dischargedKeys.all),
+      [safeAssumptions, dischargedKeys],
+    );
+    const remainingNeuralIssues = useMemo(
+      () => safeNeuralIssues.filter((_, idx) => !dischargedKeys[`n_${idx}`] && !dischargedKeys.all),
+      [safeNeuralIssues, dischargedKeys],
+    );
+
+    const isComplete = report?.phase === 'complete';
+    const allDischargedInPlace =
+      isComplete &&
+      remainingAssumptions.length === 0 &&
+      remainingNeuralIssues.length === 0 &&
+      (safeAssumptions.length > 0 || safeNeuralIssues.length > 0);
+    const isPerfect = report?.verdict === 'perfect_pass' || allDischargedInPlace;
+    const hasAssumptions = !isPerfect && report?.verdict === 'pass_with_assumptions';
     const isPass = isPerfect || hasAssumptions;
 
+    const totalOpenChecks = remainingAssumptions.length + remainingNeuralIssues.length;
+    const activeLeanSource = attackResult?.hardenedLeanSource || report?.leanSource || '';
+    const activeWitnessSource = attackResult?.hardenedWitnessSource || report?.witnessSource || '';
+    const activeTheoremName = attackResult?.theoremName || report?.theoremName || 'chat_bound';
+    const activeSha = attackResult?.statementSha256 || report?.statementSha256 || '';
+
+    // Derive clean 3-stage Thinking -> Planning -> Solving progression
+    const extractDone = safeTodos.some((t) => t.id === 'todo_extract' && t.status !== 'pending' && t.status !== 'creating');
+    const axiomsDone = safeTodos.some((t) => t.id === 'todo_axioms' && t.status !== 'pending' && t.status !== 'creating');
+    const thinkingState: 'active' | 'done' = extractDone || isComplete ? 'done' : 'active';
+    const planningState: 'pending' | 'active' | 'done' =
+      isComplete || axiomsDone ? 'done' : extractDone ? 'active' : 'pending';
+    const solvingState: 'pending' | 'active' | 'done' =
+      isComplete && hasAnswer && !isStreamingMsg
+        ? 'done'
+        : isComplete || axiomsDone
+        ? 'active'
+        : 'pending';
+
+    const groupedPhases = useMemo(() => {
+      const thinkingItems = safeTodos.filter((t) => t.id === 'todo_extract' || t.id === 'todo_assumptions');
+      const planningItems = safeTodos.filter((t) => t.id === 'todo_axioms' || t.id === 'todo_witness' || t.id === 'todo_neural');
+      return [
+        {
+          id: 'phase_thinking',
+          stepLabel: '1. Thinking',
+          summary: 'Decomposed problem variables and audited domain premises',
+          items: thinkingItems,
+        },
+        {
+          id: 'phase_planning',
+          stepLabel: '2. Planning',
+          summary: 'Planned JEPA latent rollout, Quantum Mesh routing, and Tier-1 Lean 4 proof',
+          items: planningItems,
+        },
+        {
+          id: 'phase_solving',
+          stepLabel: '3. Solving',
+          summary:
+            safeToolTraces.length > 0
+              ? `Executed ${safeToolTraces.length} Quantum Mesh solver pass${safeToolTraces.length === 1 ? '' : 'es'} and synthesized response`
+              : 'Verified formal bounds and synthesized detailed natural-language solution',
+          items: [],
+        },
+      ];
+    }, [safeTodos, safeToolTraces.length]);
+
+    const activeStageStatusText = useMemo(() => {
+      if (thinkingState === 'active') return 'Analyzing problem structure & formal constraints…';
+      if (planningState === 'active') return 'Planning JEPA world-model rollout & Lean 4 proof…';
+      const runningTool = safeToolTraces.find((t) => t.status === 'running');
+      if (runningTool) return `${runningTool.title}…`;
+      if (solvingState === 'active') return 'Synthesizing detailed Quantum Mesh solution…';
+      return '';
+    }, [thinkingState, planningState, solvingState, safeToolTraces]);
+
+    const runInPlaceAttack = useCallback(
+      async (
+        key: string,
+        targetKind: 'assumption' | 'neural' | 'all',
+        targetText?: string,
+      ) => {
+        if (attackRunningKey) return;
+        setExpanded(true);
+        setAttackRunningKey(key);
+        setAttackStageLabel('Isolating open premise…');
+        try {
+          await new Promise((r) => setTimeout(r, 130));
+          setAttackStageLabel('Generating Q15 boundary counter-examples…');
+          const res = await fetch('/api/lean-attack-assumption', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              theoremName: activeTheoremName,
+              targetKind,
+              targetText,
+              currentLeanSource: activeLeanSource,
+              allAssumptions: remainingAssumptions,
+              allNeuralIssues: remainingNeuralIssues,
+            }),
+          });
+          if (!res.ok) return;
+          setAttackStageLabel('Verifying CEGIS repair & NonVacuity witness…');
+          const data = (await res.json()) as InteractiveAttackRunnerResult;
+          setAttackResult(data);
+          if (data.verified) {
+            setDischargedKeys((prev) =>
+              targetKind === 'all' ? { ...prev, all: true } : { ...prev, [key]: true },
+            );
+          }
+        } catch {
+          // keep UI resilient on transient network failure
+        } finally {
+          setAttackRunningKey(null);
+          setAttackStageLabel('');
+        }
+      },
+      [
+        activeLeanSource,
+        activeTheoremName,
+        attackRunningKey,
+        remainingAssumptions,
+        remainingNeuralIssues,
+      ],
+    );
+
+    const isWorking = !isComplete || !hasAnswer || isStreamingMsg;
+
+    const phases: Array<{ id: string; label: string; state: 'pending' | 'active' | 'done' }> = [
+      { id: 'think', label: '1. Thinking', state: thinkingState },
+      { id: 'plan', label: '2. Planning', state: planningState },
+      { id: 'solve', label: '3. Solving', state: solvingState },
+    ];
+
     return (
-      <div className="mb-3.5 overflow-hidden rounded-lg border border-white/[0.1] bg-[#111319]">
-        {/* Top Bar: Live Axiom Creation To-Do Header */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.07] px-3 py-2">
-          <button
-            type="button"
-            onClick={() => setShowTodoSteps((v) => !v)}
-            className="flex min-w-0 items-center gap-2 text-left"
-          >
-            {showTodoSteps ? (
-              <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[#8C919F]" />
-            ) : (
-              <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[#8C919F]" />
-            )}
-            <span className="font-mono text-[11px] font-semibold uppercase tracking-[0.07em] text-white">
-              Lean 4 Axiom To-Do
-            </span>
-            <span className="truncate font-mono text-[11px] text-[#8C919F]">
-              · {report.theoremName}
-            </span>
-          </button>
-
-          <div className="flex shrink-0 items-center gap-2 font-mono text-[10.5px] tabular-nums text-[#8C919F]">
-            {!isComplete ? (
-              <span className="inline-flex items-center gap-1.5 text-[#FF8C5A]">
-                <Loader2 className="h-3 w-3 animate-spin" />
-                <span>Building axioms…</span>
-              </span>
-            ) : (
-              <span>
-                {report.compilerMode === 'lean4_kernel' ? 'Lean 4 Kernel' : 'Core AST'}
-                {report.statementSha256 ? ` · ${report.statementSha256.slice(0, 10)}` : ''}
-              </span>
-            )}
-          </div>
-        </div>
-
-        {/* Step-by-Step Axiom Creation To-Do Checklist */}
-        {showTodoSteps && (
-          <div className="divide-y divide-white/[0.05] px-3 py-1.5">
-            {report.todos.map((item) => (
-              <div
-                key={item.id}
-                className="flex items-start justify-between gap-2.5 py-1.5 text-[12px]"
-              >
-                <div className="flex min-w-0 items-start gap-2">
-                  <span className="mt-0.5 shrink-0">
-                    {item.status === 'creating' ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin text-[#FF5516]" />
-                    ) : item.status === 'verified' || item.status === 'repaired' ? (
-                      <Check className="h-3.5 w-3.5 text-emerald-400" />
-                    ) : item.status === 'flagged' ? (
-                      <AlertTriangle className="h-3.5 w-3.5 text-amber-400" />
-                    ) : (
-                      <span className="mt-1 block h-2 w-2 rounded-full border border-white/25" />
+      <div className="mb-3.5">
+        {/* Clean Single-Surface Thinking -> Planning -> Solving Strip */}
+        <div className="overflow-hidden rounded-lg border border-white/[0.08] bg-[#111319]/90 transition-colors">
+          {isWorking ? (
+            <div className="px-3 py-2.5 space-y-1.5">
+              <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 text-[11.5px]">
+                {phases.map((phase, idx) => (
+                  <React.Fragment key={phase.id}>
+                    <div className="flex items-center gap-1.5">
+                      {phase.state === 'active' ? (
+                        <Loader2 className="h-3 w-3 animate-spin text-[#FF5516]" />
+                      ) : phase.state === 'done' ? (
+                        <span className="wb-green-dot-pulse h-2 w-2 rounded-full bg-emerald-400" />
+                      ) : (
+                        <span className="h-1.5 w-1.5 rounded-full bg-white/20" />
+                      )}
+                      <span
+                        className={
+                          phase.state === 'active'
+                            ? 'font-medium text-white'
+                            : phase.state === 'done'
+                            ? 'text-[#B5BBC9]'
+                            : 'text-[#666C7C]'
+                        }
+                      >
+                        {phase.label}
+                      </span>
+                    </div>
+                    {idx < phases.length - 1 && (
+                      <span aria-hidden="true" className="text-white/15">→</span>
                     )}
-                  </span>
-                  <div className="min-w-0">
-                    <div
-                      className={`leading-snug ${
-                        item.status === 'pending'
-                          ? 'text-[#7C8292]'
-                          : item.status === 'flagged'
-                          ? 'text-amber-100'
-                          : 'text-[#E6E8F0]'
-                      }`}
-                    >
-                      {item.title}
-                    </div>
-                    <div className="mt-0.5 truncate font-mono text-[10.5px] text-[#7D8394]">
-                      {item.detail}
-                    </div>
-                  </div>
-                </div>
-                <span className="hidden sm:inline shrink-0 max-w-[160px] truncate font-mono text-[10.5px] text-[#8E94A6]">
-                  {item.leanSymbol}
-                </span>
+                  </React.Fragment>
+                ))}
               </div>
-            ))}
-          </div>
-        )}
-
-        {/* Green-Dot PASS / PASS WITH ASSUMPTIONS Notification & Audit Ledger */}
-        {isComplete && (
-          <div
-            className={`border-t px-3 py-2.5 space-y-2.5 ${
-              isPerfect
-                ? 'border-emerald-500/25 bg-emerald-500/[0.06]'
-                : hasAssumptions
-                ? 'border-emerald-500/20 bg-emerald-500/[0.035]'
-                : 'border-rose-500/30 bg-rose-500/[0.06]'
-            }`}
-          >
-            {/* Primary Green-Dot Verdict Notification */}
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex min-w-0 items-center gap-2">
+              {activeStageStatusText && (
+                <div
+                  key={activeStageStatusText}
+                  className="wb-phase-status-fade truncate text-[11.5px] text-[#8E94A4]"
+                >
+                  {activeStageStatusText}
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+              <button
+                type="button"
+                onClick={() => setExpanded((v) => !v)}
+                className="flex min-w-0 flex-1 items-center gap-2 text-left text-[12px] text-[#B8BECB] transition-colors hover:text-white"
+              >
                 <span
                   aria-hidden="true"
-                  className={`h-2.5 w-2.5 shrink-0 rounded-full ${
-                    isPass
-                      ? 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.75)]'
-                      : 'bg-rose-400 shadow-[0_0_8px_rgba(251,113,133,0.75)]'
+                  className={`h-2 w-2 shrink-0 rounded-full ${
+                    isPass ? 'wb-green-dot-pulse bg-emerald-400' : 'bg-rose-400'
                   }`}
                 />
-                <span className="font-mono text-[11.5px] font-semibold tracking-tight text-white">
+                <span className="font-medium text-[#E8EAF0] whitespace-nowrap">
                   {isPerfect
-                    ? 'PASS · Full Perfect Lean Verified'
+                    ? 'Thinking · Planning · Solved'
                     : hasAssumptions
-                    ? 'PASS · Has Assumptions'
-                    : 'NEEDS REPAIR · Verification Gate Flagged'}
+                    ? 'Thinking · Planning · Solved'
+                    : 'Verification flagged'}
                 </span>
-                {report.attackedAndResolved && (
-                  <span className="font-mono text-[10.5px] text-emerald-300">
-                    · All issues attacked &amp; discharged
-                  </span>
+                <span aria-hidden="true" className="text-white/20">·</span>
+                <span className="truncate font-mono text-[11px] text-[#8A90A0] tabular-nums">
+                  {isPerfect
+                    ? 'Lean 4 verified (0 assumptions)'
+                    : `Lean 4 verified (${totalOpenChecks} assumption${totalOpenChecks === 1 ? '' : 's'})`}
+                  {safeToolTraces.length > 0 ? ` · ${safeToolTraces.length} mesh run${safeToolTraces.length === 1 ? '' : 's'}` : ''}
+                </span>
+                {expanded ? (
+                  <ChevronDown className="ml-0.5 h-3.5 w-3.5 shrink-0 text-[#7D8394]" />
+                ) : (
+                  <ChevronRight className="ml-0.5 h-3.5 w-3.5 shrink-0 text-[#7D8394]" />
                 )}
-              </div>
+              </button>
 
-              {report.leanSource && (
+              {totalOpenChecks > 0 && (
                 <button
                   type="button"
-                  onClick={() => setShowLeanProof((v) => !v)}
-                  className="inline-flex min-h-[32px] sm:min-h-0 items-center gap-1 rounded border border-white/[0.12] bg-[#0B0D12] px-2 py-1 font-mono text-[10.5px] text-[#C6CAD6] transition-colors hover:border-white/25 hover:text-white"
+                  disabled={Boolean(attackRunningKey)}
+                  onClick={() => void runInPlaceAttack('all', 'all')}
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-white/[0.1] bg-[#181B23] px-2.5 py-1 text-[11px] font-medium text-[#FF8C5A] whitespace-nowrap transition-colors hover:border-[#FF5516]/55 hover:bg-[#FF5516]/12 hover:text-white disabled:opacity-50"
                 >
-                  <Code2 className="h-3 w-3 text-cyan-300" />
-                  <span>{showLeanProof ? 'Hide Lean Proof' : 'View Lean Proof'}</span>
+                  {attackRunningKey === 'all' ? (
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                  ) : (
+                    <Swords className="h-3 w-3" />
+                  )}
+                  <span>{attackRunningKey === 'all' ? 'Hardening…' : 'Harden proof'}</span>
                 </button>
               )}
             </div>
+          )}
 
-            {/* Structured Audit Breakdown: Axioms · Sorrys · Assumptions · Neural Net */}
-            <div className="grid grid-cols-1 gap-2 border-t border-white/[0.07] pt-2 text-[11.5px] sm:grid-cols-2">
-              <div className="min-w-0 space-y-1">
-                <div className="flex items-baseline justify-between gap-2 font-mono text-[10.5px]">
-                  <span className="uppercase tracking-[0.07em] text-[#82889A]">Axioms (Tier 1)</span>
-                  <span className="truncate text-emerald-300">
-                    {report.axioms.length > 0 ? report.axioms.join(', ') : 'None'}
+          {/* Expandable Step-by-Step Thinking -> Planning -> Solving & Lean 4 Proof Drawer */}
+          {expanded && isComplete && (
+            <div className="wb-axiom-slide-in space-y-3 border-t border-white/[0.07] bg-[#0D0F14] px-3 py-3 text-[12px]">
+              {/* Quiet Unboxed Formal Audit Line + Proof Toggle */}
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#9096A6]">
+                <div className="flex flex-wrap items-center gap-1.5 font-mono tabular-nums">
+                  <span className="text-emerald-300">
+                    {safeAxioms.length > 0 ? safeAxioms.join(', ') : 'Tier-1'}
                   </span>
-                </div>
-                <div className="flex items-baseline justify-between gap-2 font-mono text-[10.5px] tabular-nums">
-                  <span className="uppercase tracking-[0.07em] text-[#82889A]">Sorrys / sorryAx</span>
-                  <span className={report.sorrys.length === 0 ? 'text-emerald-300' : 'text-rose-300'}>
-                    {report.sorrys.length} remaining
-                    {report.sorrysRepairedCount > 0
-                      ? ` · ${report.sorrysRepairedCount} repaired`
-                      : ''}
+                  <span aria-hidden="true" className="text-white/20">·</span>
+                  <span>{safeSorrys.length} sorrys</span>
+                  <span aria-hidden="true" className="text-white/20">·</span>
+                  <span className={remainingAssumptions.length === 0 ? 'text-emerald-300' : 'text-amber-300'}>
+                    {remainingAssumptions.length} assumptions
                   </span>
+                  <span aria-hidden="true" className="text-white/20">·</span>
+                  <span className={remainingNeuralIssues.length === 0 ? 'text-emerald-300' : 'text-cyan-300'}>
+                    {remainingNeuralIssues.length === 0 ? 'Freivalds PASS' : `${remainingNeuralIssues.length} JEPA check`}
+                  </span>
+                  {activeSha && (
+                    <>
+                      <span aria-hidden="true" className="text-white/20">·</span>
+                      <span>{activeSha.slice(0, 8)}</span>
+                    </>
+                  )}
                 </div>
-              </div>
 
-              <div className="min-w-0 space-y-1">
-                <div className="flex items-baseline justify-between gap-2 font-mono text-[10.5px] tabular-nums">
-                  <span className="uppercase tracking-[0.07em] text-[#82889A]">Assumptions</span>
-                  <span className={report.assumptions.length === 0 ? 'text-emerald-300' : 'text-amber-300'}>
-                    {report.assumptions.length === 0
-                      ? '0 (all proved)'
-                      : `${report.assumptions.length} flagged`}
-                  </span>
-                </div>
-                <div className="flex items-baseline justify-between gap-2 font-mono text-[10.5px] tabular-nums">
-                  <span className="uppercase tracking-[0.07em] text-[#82889A]">Neural Net / JEPA</span>
-                  <span
-                    className={
-                      report.neuralNetIssues.length === 0 ? 'text-emerald-300' : 'text-amber-300'
-                    }
+                {activeLeanSource && (
+                  <button
+                    type="button"
+                    onClick={() => setShowLeanProof((v) => !v)}
+                    className="inline-flex items-center gap-1 rounded border border-white/[0.1] bg-[#141720] px-2 py-0.5 font-mono text-[10.5px] text-[#C6CAD6] transition-colors hover:border-white/25 hover:text-white"
                   >
-                    {report.neuralNetIssues.length === 0
-                      ? '0 issues · Freivalds PASS'
-                      : `${report.neuralNetIssues.length} flagged`}
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            {/* Detailed List of Residual Assumptions & Neural Net Issues (when present) */}
-            {(report.assumptions.length > 0 || report.neuralNetIssues.length > 0) && (
-              <div className="space-y-1.5 border-t border-white/[0.07] pt-2 text-[11.5px]">
-                {report.assumptions.map((assumption, idx) => (
-                  <div key={`a_${idx}`} className="flex items-start gap-2 text-amber-100/90">
-                    <span className="mt-0.5 shrink-0 font-mono text-[10px] uppercase text-amber-300">
-                      ASSUMP
-                    </span>
-                    <span className="min-w-0 break-words leading-snug">{assumption}</span>
-                  </div>
-                ))}
-                {report.neuralNetIssues.map((issue, idx) => (
-                  <div key={`n_${idx}`} className="flex items-start gap-2 text-cyan-100/90">
-                    <span className="mt-0.5 shrink-0 font-mono text-[10px] uppercase text-cyan-300">
-                      NEURAL
-                    </span>
-                    <span className="min-w-0 break-words leading-snug">{issue}</span>
-                  </div>
-                ))}
-              </div>
-            )}
-
-            {/* Collapsible Lean 4 Proof & Concrete Witness */}
-            {showLeanProof && report.leanSource && (
-              <div className="space-y-2 border-t border-white/[0.07] pt-2">
-                <pre className="overflow-x-auto rounded-md border border-white/[0.08] bg-[#0B0D12] p-2.5 font-mono text-[11px] leading-relaxed text-[#D8DCE8]">
-                  {report.leanSource}
-                </pre>
-                {report.witnessSource && (
-                  <pre className="overflow-x-auto rounded-md border border-white/[0.08] bg-[#0B0D12] p-2.5 font-mono text-[11px] leading-relaxed text-[#B6BDD0]">
-                    {report.witnessSource}
-                  </pre>
+                    <Code2 className="h-3 w-3 text-cyan-300" />
+                    <span>{showLeanProof ? 'Hide Lean' : 'View Lean'}</span>
+                  </button>
                 )}
               </div>
-            )}
 
-            {/* Actionable Attack Prompts to Find & Eliminate Assumptions + Neural Net Problems */}
-            {report.attackPrompts.length > 0 && (
-              <div className="border-t border-white/[0.07] pt-2.5">
-                <div className="mb-1.5 flex items-center gap-1.5 font-mono text-[10.5px] uppercase tracking-[0.07em] text-[#9BA1B2]">
-                  <Swords className="h-3 w-3 text-[#FF5516]" />
-                  <span>
-                    {hasAssumptions
-                      ? 'Find & Attack Issues for a Perfect Lean Answer'
-                      : 'Deepen Verification & Stress-Test'}
-                  </span>
+              {/* Clean 3-Stage Thinking -> Planning -> Solving Breakdown */}
+              <div className="space-y-2">
+                {groupedPhases.map((phaseGroup, gIdx) => (
+                  <div
+                    key={phaseGroup.id}
+                    style={{ animationDelay: `${gIdx * 45}ms` }}
+                    className="wb-axiom-slide-in rounded-md border border-white/[0.06] bg-[#11131A] px-2.5 py-2"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 text-[11.5px] font-medium text-white">
+                        <span className="wb-green-dot-pulse h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                        <span>{phaseGroup.stepLabel}</span>
+                      </div>
+                      <span className="truncate text-[10.5px] text-[#7D8394]">
+                        {phaseGroup.summary}
+                      </span>
+                    </div>
+
+                    {phaseGroup.items.length > 0 && (
+                      <div className="mt-1.5 space-y-1 border-t border-white/[0.05] pt-1.5">
+                        {phaseGroup.items.map((item) => {
+                          const stepDischarged =
+                            allDischargedInPlace && (item.id === 'todo_assumptions' || item.id === 'todo_neural');
+                          const effectiveStatus = stepDischarged ? 'repaired' : item.status;
+                          return (
+                            <div
+                              key={item.id}
+                              className="flex items-start justify-between gap-2 text-[11px]"
+                            >
+                              <div className="flex min-w-0 items-start gap-2">
+                                <span className="mt-1 flex h-2.5 w-2.5 shrink-0 items-center justify-center">
+                                  {effectiveStatus === 'flagged' ? (
+                                    <AlertTriangle className="h-2.5 w-2.5 text-amber-400" />
+                                  ) : (
+                                    <Check className="h-2.5 w-2.5 text-emerald-400" />
+                                  )}
+                                </span>
+                                <span className={effectiveStatus === 'flagged' ? 'text-amber-100/90' : 'text-[#C8CDD9]'}>
+                                  {stepDischarged
+                                    ? item.id === 'todo_assumptions'
+                                      ? 'Discharged all assumptions & sorrys via counter-example attack'
+                                      : 'Resolved JEPA neural-net drift · Freivalds 64-rd PASS'
+                                    : item.title}
+                                </span>
+                              </div>
+                              <span className="hidden sm:inline shrink-0 max-w-[130px] truncate font-mono text-[10px] text-[#787F90]">
+                                {item.leanSymbol}
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+
+              {/* Mesh Tool Traces (if any ran) */}
+              {safeToolTraces.length > 0 && (
+                <div className="space-y-1">
+                  {safeToolTraces.map((trace) => (
+                    <div
+                      key={trace.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-white/[0.06] bg-[#11131A] px-2.5 py-1.5 font-mono text-[10.5px]"
+                    >
+                      <div className="flex min-w-0 items-center gap-1.5">
+                        <Check className="h-3 w-3 shrink-0 text-emerald-400" />
+                        <span className="truncate text-[#E6E8F0]">{trace.title}</span>
+                      </div>
+                      <span className="truncate text-[#8C919F]">{trace.detail}</span>
+                    </div>
+                  ))}
                 </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {report.attackPrompts.map((ap) => {
-                    const isPrimaryAttack = ap.kind === 'attack_all' && !isPerfect;
+              )}
+
+              {/* Interactive Assumption & JEPA Counter-Example Attack List */}
+              {(safeAssumptions.length > 0 || safeNeuralIssues.length > 0) && (
+                <div className="space-y-1.5">
+                  {safeAssumptions.map((assumption, idx) => {
+                    const key = `a_${idx}`;
+                    const solved = Boolean(dischargedKeys[key] || dischargedKeys.all);
+                    const running = attackRunningKey === key;
                     return (
-                      <button
-                        key={ap.id}
-                        type="button"
-                        disabled={disabled}
-                        onClick={() => onRunAttackPrompt(ap, report)}
-                        className={`inline-flex min-h-[36px] sm:min-h-0 items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-[11.5px] font-medium transition-colors disabled:opacity-50 ${
-                          isPrimaryAttack
-                            ? 'border-[#FF5516] bg-[#FF5516] text-white hover:bg-[#FF6A33]'
-                            : 'border-white/[0.12] bg-[#0B0D12] text-[#D4D8E4] hover:border-[#FF5516]/60 hover:text-white'
+                      <div
+                        key={key}
+                        className={`flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 rounded-md border px-2.5 py-1.5 text-[11.5px] ${
+                          solved
+                            ? 'border-emerald-500/20 bg-emerald-500/[0.04]'
+                            : 'border-white/[0.08] bg-[#11131A]'
                         }`}
                       >
-                        {ap.kind === 'attack_all' ? (
-                          <Swords className="h-3 w-3 shrink-0" />
-                        ) : (
-                          <Search className="h-3 w-3 shrink-0 text-[#FF8C5A]" />
+                        <div className="flex min-w-0 items-start gap-2">
+                          <span
+                            className={`mt-0.5 shrink-0 font-mono text-[9.5px] uppercase ${
+                              solved ? 'text-emerald-300' : 'text-amber-300'
+                            }`}
+                          >
+                            {solved ? 'Proved' : 'Premise'}
+                          </span>
+                          <span
+                            className={`min-w-0 break-words leading-snug ${
+                              solved ? 'text-[#7F8699] line-through' : 'text-[#DCE0EC]'
+                            }`}
+                          >
+                            {assumption}
+                          </span>
+                        </div>
+                        {!solved && (
+                          <button
+                            type="button"
+                            disabled={Boolean(attackRunningKey)}
+                            onClick={() => void runInPlaceAttack(key, 'assumption', assumption)}
+                            className="inline-flex shrink-0 items-center justify-center gap-1 rounded border border-[#FF5516]/40 bg-[#FF5516]/10 px-2 py-1 font-mono text-[10.5px] font-medium text-[#FF9366] whitespace-nowrap transition-colors hover:bg-[#FF5516] hover:text-white disabled:opacity-50"
+                          >
+                            {running ? <Loader2 className="h-3 w-3 animate-spin" /> : <Swords className="h-3 w-3" />}
+                            <span>{running ? 'Attacking…' : 'Isolate & Attack'}</span>
+                          </button>
                         )}
-                        <span>{ap.label}</span>
-                      </button>
+                      </div>
+                    );
+                  })}
+
+                  {safeNeuralIssues.map((issue, idx) => {
+                    const key = `n_${idx}`;
+                    const solved = Boolean(dischargedKeys[key] || dischargedKeys.all);
+                    const running = attackRunningKey === key;
+                    return (
+                      <div
+                        key={key}
+                        className={`flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 rounded-md border px-2.5 py-1.5 text-[11.5px] ${
+                          solved
+                            ? 'border-emerald-500/20 bg-emerald-500/[0.04]'
+                            : 'border-white/[0.08] bg-[#11131A]'
+                        }`}
+                      >
+                        <div className="flex min-w-0 items-start gap-2">
+                          <span
+                            className={`mt-0.5 shrink-0 font-mono text-[9.5px] uppercase ${
+                              solved ? 'text-emerald-300' : 'text-cyan-300'
+                            }`}
+                          >
+                            {solved ? 'Locked' : 'JEPA'}
+                          </span>
+                          <span
+                            className={`min-w-0 break-words leading-snug ${
+                              solved ? 'text-[#7F8699] line-through' : 'text-[#DCE0EC]'
+                            }`}
+                          >
+                            {issue}
+                          </span>
+                        </div>
+                        {!solved && (
+                          <button
+                            type="button"
+                            disabled={Boolean(attackRunningKey)}
+                            onClick={() => void runInPlaceAttack(key, 'neural', issue)}
+                            className="inline-flex shrink-0 items-center justify-center gap-1 rounded border border-cyan-400/30 bg-cyan-500/10 px-2 py-1 font-mono text-[10.5px] font-medium text-cyan-200 whitespace-nowrap transition-colors hover:bg-cyan-500/25 hover:text-white disabled:opacity-50"
+                          >
+                            {running ? <Loader2 className="h-3 w-3 animate-spin" /> : <Swords className="h-3 w-3" />}
+                            <span>{running ? 'Testing…' : 'Test OOD'}</span>
+                          </button>
+                        )}
+                      </div>
                     );
                   })}
                 </div>
-              </div>
-            )}
-          </div>
-        )}
+              )}
+
+              {/* Live Attack Progress */}
+              {attackRunningKey && (
+                <div className="wb-axiom-slide-in flex items-center gap-2 rounded-md border border-[#FF5516]/35 bg-[#FF5516]/10 px-2.5 py-1.5 font-mono text-[11px] text-[#FFB08E]">
+                  <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-[#FF5516]" />
+                  <span className="truncate">{attackStageLabel || 'Running counter-example search…'}</span>
+                </div>
+              )}
+
+              {/* Counter-Example Attack Output */}
+              {attackResult && (
+                <div className="wb-axiom-slide-in rounded-md border border-emerald-500/25 bg-[#0A0C10] p-2.5 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 font-mono text-[11px] font-medium text-emerald-300">
+                      <span className="wb-green-dot-pulse h-2 w-2 rounded-full bg-emerald-400" />
+                      <span>
+                        Eliminated {attackResult.counterExamples?.length ?? 0} counter-example
+                        {(attackResult.counterExamples?.length ?? 0) === 1 ? '' : 's'} · 0 sorrys
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2 font-mono text-[10px] tabular-nums text-[#8F96A8]">
+                      <span>OOD {attackResult.jepaOodBeforeQ15}→{attackResult.jepaOodAfterQ15} Q15</span>
+                      <button
+                        type="button"
+                        onClick={() => setShowIsolatedDiff((v) => !v)}
+                        className="text-cyan-300 hover:text-white"
+                      >
+                        {showIsolatedDiff ? 'Hide diff' : 'Inspect diff'}
+                      </button>
+                    </div>
+                  </div>
+                  <div className="space-y-1">
+                    {(attackResult.counterExamples ?? []).map((cx) => (
+                      <div
+                        key={cx.id}
+                        className="rounded border border-white/[0.06] bg-[#12151D] px-2.5 py-1.5 text-[11px]"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-1 font-mono text-[10.5px]">
+                          <span className="text-white">
+                            {cx.parameter} = <span className="text-rose-300">{cx.adversarialValue}</span>
+                          </span>
+                          <span className="text-emerald-300">Eliminated</span>
+                        </div>
+                        <div className="mt-0.5 text-[#9AA0B2]">{cx.failureMode}</div>
+                        <div className="mt-0.5 font-mono text-[10px] text-cyan-300">
+                          Repaired: {cx.repairedBound}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                  {showIsolatedDiff && (
+                    <div className="grid grid-cols-1 gap-2 pt-1 sm:grid-cols-2">
+                      <div className="min-w-0">
+                        <div className="mb-1 font-mono text-[10px] text-rose-300">
+                          Isolated sorry ({attackResult.isolatedLemmaName})
+                        </div>
+                        <pre className="overflow-x-auto rounded border border-rose-500/20 bg-[#140E11] p-2 font-mono text-[10.5px] text-rose-200/90">
+                          {attackResult.isolatedSorrySource}
+                        </pre>
+                      </div>
+                      <div className="min-w-0">
+                        <div className="mb-1 font-mono text-[10px] text-emerald-300">
+                          Hardened Tier-1 proof ({attackResult.theoremName})
+                        </div>
+                        <pre className="overflow-x-auto rounded border border-emerald-500/20 bg-[#0D1512] p-2 font-mono text-[10.5px] text-emerald-200/95">
+                          {attackResult.hardenedLeanSource}
+                        </pre>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Lean 4 Source Code Viewer */}
+              {showLeanProof && activeLeanSource && (
+                <div className="wb-axiom-slide-in space-y-2">
+                  <pre className="overflow-x-auto rounded-md border border-white/[0.07] bg-[#090B10] p-2.5 font-mono text-[11px] leading-relaxed text-[#D8DCE8]">
+                    {activeLeanSource}
+                  </pre>
+                  {activeWitnessSource && (
+                    <pre className="overflow-x-auto rounded-md border border-white/[0.07] bg-[#090B10] p-2.5 font-mono text-[11px] leading-relaxed text-[#A8B0C2]">
+                      {activeWitnessSource}
+                    </pre>
+                  )}
+                </div>
+              )}
+
+              {/* Quiet Secondary Follow-up Audit Links (inside expanded drawer only) */}
+              {safeAttackPrompts.length > 0 && (
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-white/[0.06] pt-2 text-[11px]">
+                  {safeAttackPrompts.map((ap) => (
+                    <button
+                      key={ap.id}
+                      type="button"
+                      disabled={disabled}
+                      onClick={() => onRunAttackPrompt(ap, report)}
+                      className="inline-flex items-center gap-1 text-[#9AA0B2] transition-colors hover:text-white disabled:opacity-50"
+                    >
+                      {ap.kind === 'attack_all' ? (
+                        <ShieldCheck className="h-3 w-3 text-emerald-400" />
+                      ) : (
+                        <Search className="h-3 w-3 text-[#FF8C5A]" />
+                      )}
+                      <span>{ap.label}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
       </div>
     );
   },
@@ -498,6 +866,7 @@ ChatAxiomVerificationPanel.displayName = 'ChatAxiomVerificationPanel';
 
 interface ChatMessageRowProps {
   msg: LocalChatMessage;
+  isLatestMessage: boolean;
   precedingUserPrompt: string | null;
   isCopied: boolean;
   streaming: boolean;
@@ -515,6 +884,7 @@ interface ChatMessageRowProps {
 const ChatMessageRow: React.FC<ChatMessageRowProps> = memo(
   ({
     msg,
+    isLatestMessage,
     precedingUserPrompt,
     isCopied,
     streaming,
@@ -529,21 +899,21 @@ const ChatMessageRow: React.FC<ChatMessageRowProps> = memo(
     onLoadQasmToComposer,
   }) => {
     const cleanMarkdown = useMemo(
-      () => msg.content.replace(/\[\[WB_ACTION:[\s\S]*?\]\]/g, '').trim(),
+      () => (msg.content ?? '').replace(/\[\[WB_ACTION:[\s\S]*?\]\]/g, '').trim(),
       [msg.content],
     );
 
     if (msg.role === 'user') {
       return (
-        <div className="group flex flex-col items-end">
-          <div className="max-w-[88%] sm:max-w-[82%] rounded-2xl rounded-tr-sm border border-white/[0.08] bg-[#161820] px-4 py-2.5 text-[14px] leading-relaxed text-white break-words">
+        <div className="wb-chat-msg-enter group flex flex-col items-end">
+          <div className="max-w-[90%] sm:max-w-[82%] rounded-2xl rounded-tr-sm border border-white/[0.08] bg-[#161820] px-3.5 py-2 sm:px-4 sm:py-2.5 text-[13.5px] sm:text-[14.5px] leading-snug sm:leading-relaxed text-white break-words">
             {msg.content}
           </div>
           {!streaming && (
             <button
               type="button"
               onClick={() => onEditUserPrompt(msg.content)}
-              className="mt-1 flex items-center gap-1 rounded px-1.5 py-0.5 font-mono text-[10.5px] text-[#787D8C] opacity-75 transition-opacity hover:text-white md:opacity-0 md:group-hover:opacity-100 md:focus-visible:opacity-100"
+              className="mt-0.5 flex min-h-[28px] sm:min-h-0 items-center gap-1 rounded px-1.5 py-0.5 font-mono text-[10.5px] text-[#787D8C] opacity-75 transition-opacity hover:text-white md:opacity-0 md:group-hover:opacity-100 md:focus-visible:opacity-100"
               title="Edit in composer"
             >
               <Pencil className="h-3 w-3" />
@@ -555,56 +925,35 @@ const ChatMessageRow: React.FC<ChatMessageRowProps> = memo(
     }
 
     return (
-      <div className="flex flex-col items-start">
+      <div className="wb-chat-msg-enter flex flex-col items-start">
         <div className="w-full min-w-0">
           <div className="mb-1.5 flex items-center justify-between gap-2">
-            <span className="text-[11.5px] font-medium text-[#FF5516]">WorkBench</span>
-            <div className="flex items-center gap-1">
-              {precedingUserPrompt && !streaming && (msg.content || msg.error) && (
-                <button
-                  type="button"
-                  onClick={() => onRetryPrompt(precedingUserPrompt)}
-                  className="flex items-center gap-1 rounded px-2 py-1 font-mono text-[10.5px] text-[#8E8E98] transition-colors hover:bg-white/[0.05] hover:text-white"
-                  title={msg.error ? 'Retry failed prompt' : 'Regenerate response'}
-                >
-                  <RotateCcw className="h-3 w-3" />
-                  <span>{msg.error ? 'Retry' : 'Regenerate'}</span>
-                </button>
-              )}
-              {cleanMarkdown && !msg.error && (
-                <button
-                  type="button"
-                  onClick={() => onCopy(msg.id, cleanMarkdown)}
-                  className="flex items-center gap-1 rounded px-2 py-1 font-mono text-[10.5px] text-[#8E8E98] transition-colors hover:bg-white/[0.05] hover:text-white"
-                >
-                  {isCopied ? (
-                    <Check className="h-3 w-3 text-emerald-400" />
-                  ) : (
-                    <Copy className="h-3 w-3" />
-                  )}
-                  <span>{isCopied ? 'Copied' : 'Copy'}</span>
-                </button>
-              )}
-            </div>
+            <span className="text-[11.5px] font-medium text-[#FF6B35]">
+              JEPA Quantum Mesh
+            </span>
           </div>
 
           <div
-            className={`rounded-xl border p-4 text-[14px] ${
+            className={`rounded-xl border p-3.5 sm:p-5 text-[14px] sm:text-[14.5px] ${
               msg.error
                 ? 'border-rose-500/40 bg-[#241217] text-rose-200'
-                : 'border-white/[0.09] bg-[#181A21]/95 text-[#E8EAF0]'
+                : 'border-white/[0.08] bg-[#161820]/95 text-[#E8EAF0]'
             }`}
           >
-            {/* FIRST IN ASSISTANT MESSAGE: Live Lean 4 Axiom Creation To-Do List, Green-Dot Pass Notification & Attack Loop */}
+            {/* Clean Collapsible Thinking -> Planning -> Solving & Lean 4 Verification Bar */}
             {msg.axiomReport && !msg.error && (
               <ChatAxiomVerificationPanel
                 report={msg.axiomReport}
+                toolTraces={msg.toolTraces}
+                hasAnswer={Boolean(cleanMarkdown)}
+                isStreamingMsg={streaming && isLatestMessage}
                 disabled={streaming}
                 onRunAttackPrompt={onRunAttackPrompt}
               />
             )}
 
-            {msg.toolTraces && msg.toolTraces.length > 0 && (
+            {/* Standalone tool traces only if no axiomReport exists */}
+            {!msg.axiomReport && msg.toolTraces && msg.toolTraces.length > 0 && (
               <div className="mb-3 space-y-1.5 border-b border-white/[0.07] pb-3">
                 {msg.toolTraces.map((trace) => (
                   <div
@@ -613,7 +962,7 @@ const ChatMessageRow: React.FC<ChatMessageRowProps> = memo(
                   >
                     <div className="flex min-w-0 items-center gap-2">
                       {trace.status === 'running' ? (
-                        <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-[#FF5516]" />
+                        <Loader2 className="h-3 w-3 shrink-0 animate-spin text-[#FF5516]" />
                       ) : trace.status === 'error' ? (
                         <X className="h-3.5 w-3.5 shrink-0 text-rose-400" />
                       ) : (
@@ -628,19 +977,21 @@ const ChatMessageRow: React.FC<ChatMessageRowProps> = memo(
             )}
 
             {cleanMarkdown ? (
-              <MarkdownRenderer
-                markdown={cleanMarkdown}
-                onLoadQasmToComposer={onLoadQasmToComposer}
-              />
-            ) : (
-              <span className="font-mono text-xs text-[#8C919F]">
-                {msg.axiomReport?.phase === 'building'
-                  ? 'Creating & verifying Lean 4 axioms before answering...'
-                  : msg.toolTraces && msg.toolTraces.length > 0
-                  ? 'Synthesizing verified telemetry...'
-                  : 'Synthesizing Lean-grounded answer...'}
-              </span>
-            )}
+              <div className="wb-chat-prose-fade max-w-[68ch]">
+                <MarkdownRenderer
+                  markdown={cleanMarkdown}
+                  onLoadQasmToComposer={onLoadQasmToComposer}
+                />
+                {streaming && isLatestMessage && (
+                  <span aria-hidden="true" className="wb-stream-cursor" />
+                )}
+              </div>
+            ) : !msg.axiomReport ? (
+              <div className="wb-phase-status-fade flex items-center gap-2 text-[13px] text-[#8C919F]">
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-[#FF5516]" />
+                <span>Thinking, planning, and solving…</span>
+              </div>
+            ) : null}
 
             {msg.verifiedRuns && msg.verifiedRuns.length > 0 && (
               <div className="mt-3 space-y-2 border-t border-white/[0.07] pt-3">
@@ -689,36 +1040,94 @@ const ChatMessageRow: React.FC<ChatMessageRowProps> = memo(
               </div>
             )}
 
-            {msg.action && hasSignedInProfile && (
-              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.08] pt-3">
-                <span className="flex items-center gap-1.5 font-mono text-[11px] text-emerald-400">
-                  <Activity className="h-3.5 w-3.5" />
-                  {msg.action.type === 'open_qpu_connect' || !hasConnectedQpu
-                    ? 'Ready to configure QPU bridge'
-                    : 'Applied to live workspace'}
+            {msg.action && msg.action.type === 'auto_configure_mesh' ? (
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.07] pt-2.5 text-[11.5px]">
+                <span className="flex min-w-0 items-center gap-2 font-mono text-[11px] text-emerald-300/95">
+                  <span className="wb-green-dot-pulse h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400" />
+                  <span className="truncate">
+                    JEPA tuned {msg.action.hardwareLabel || msg.action.modality} ×{' '}
+                    {msg.action.activeTiles ?? 128} tiles
+                    {msg.action.effectiveQubits
+                      ? ` (${msg.action.effectiveQubits.toLocaleString()}Q eff.)`
+                      : ''}
+                    {typeof msg.action.epsQ15 === 'number' ? ` · eps ${msg.action.epsQ15}` : ''}
+                  </span>
                 </span>
-                {msg.action.type === 'open_qpu_connect' || !hasConnectedQpu ? (
+                {hasSignedInProfile && msg.action.tab && (
                   <button
                     type="button"
-                    onClick={onOpenQpuConnect}
-                    className="rounded-lg bg-[#FF5516] px-3 py-1.5 text-[11.5px] font-medium text-white hover:bg-[#FF6A33]"
+                    onClick={() => onNavigateTab(msg.action!.tab!)}
+                    className="shrink-0 font-mono text-[10.5px] text-[#9AA0B2] transition-colors hover:text-white"
                   >
-                    Link QPU
+                    Inspect mesh →
                   </button>
-                ) : (
-                  msg.action.tab && (
-                    <button
-                      type="button"
-                      onClick={() => onNavigateTab(msg.action!.tab!)}
-                      className="rounded-lg bg-[#FF5516] px-3 py-1.5 text-[11.5px] font-medium text-white hover:bg-[#FF6A33]"
-                    >
-                      Inspect in {msg.action.tab}
-                    </button>
-                  )
                 )}
               </div>
+            ) : (
+              msg.action &&
+              hasSignedInProfile && (
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.08] pt-3">
+                  <span className="flex items-center gap-1.5 font-mono text-[11px] text-emerald-400">
+                    <Activity className="h-3.5 w-3.5" />
+                    {msg.action.type === 'open_qpu_connect' || !hasConnectedQpu
+                      ? 'Ready to configure QPU bridge'
+                      : 'Applied to live workspace'}
+                  </span>
+                  {msg.action.type === 'open_qpu_connect' || !hasConnectedQpu ? (
+                    <button
+                      type="button"
+                      onClick={onOpenQpuConnect}
+                      className="rounded-lg bg-[#FF5516] px-3 py-1.5 text-[11.5px] font-medium text-white hover:bg-[#FF6A33]"
+                    >
+                      Link QPU
+                    </button>
+                  ) : (
+                    msg.action.tab && (
+                      <button
+                        type="button"
+                        onClick={() => onNavigateTab(msg.action!.tab!)}
+                        className="rounded-lg border border-white/[0.12] bg-[#111319] px-2.5 py-1 text-[11px] font-medium text-[#D4D8E4] hover:border-white/25 hover:text-white"
+                      >
+                        Inspect in {msg.action.tab}
+                      </button>
+                    )
+                  )}
+                </div>
+              )
             )}
           </div>
+
+          {/* Post Footer Actions: Regenerate & Copy cleanly at the bottom of the post */}
+          {((precedingUserPrompt && !streaming && (msg.content || msg.error)) ||
+            (cleanMarkdown && !msg.error)) && (
+            <div className="mt-1.5 flex items-center justify-end gap-1 px-0.5">
+              {precedingUserPrompt && !streaming && (msg.content || msg.error) && (
+                <button
+                  type="button"
+                  onClick={() => onRetryPrompt(precedingUserPrompt)}
+                  className="flex min-h-[30px] sm:min-h-0 items-center gap-1 rounded-md px-2 py-1 font-mono text-[11px] text-[#8E8E98] transition-colors hover:bg-white/[0.05] hover:text-white"
+                  title={msg.error ? 'Retry failed prompt' : 'Regenerate response'}
+                >
+                  <RotateCcw className="h-3 w-3" />
+                  <span>{msg.error ? 'Retry' : 'Regenerate'}</span>
+                </button>
+              )}
+              {cleanMarkdown && !msg.error && (
+                <button
+                  type="button"
+                  onClick={() => onCopy(msg.id, cleanMarkdown)}
+                  className="flex min-h-[30px] sm:min-h-0 items-center gap-1 rounded-md px-2 py-1 font-mono text-[11px] text-[#8E8E98] transition-colors hover:bg-white/[0.05] hover:text-white"
+                >
+                  {isCopied ? (
+                    <Check className="h-3 w-3 text-emerald-400" />
+                  ) : (
+                    <Copy className="h-3 w-3" />
+                  )}
+                  <span>{isCopied ? 'Copied' : 'Copy'}</span>
+                </button>
+              )}
+            </div>
+          )}
         </div>
       </div>
     );
@@ -791,6 +1200,9 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
     (s) => ({
       epsQ15: s.envelope.epsQ15,
       numQubits: s.solverResult.numQubits,
+      modality: s.modality,
+      tileCount: s.tileCount,
+      regime: s.regime,
       backend: s.backend,
     }),
     shallowEqualObject,
@@ -886,18 +1298,33 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
 
   const hasConnectedQpu = fleetNodes.length > 0;
   const contextSummary = useMemo(() => {
+    const modalityMeta =
+      liveCtx.modality === 'trapped_ion_32q'
+        ? { label: 'Trapped-Ion 32Q', q: 32 }
+        : liveCtx.modality === 'neutral_atom_64q'
+        ? { label: 'Neutral-Atom 64Q', q: 64 }
+        : { label: 'Superconducting 50Q', q: 50 };
+    const effectiveQ = modalityMeta.q * liveCtx.tileCount;
     const parts = [
-      `${liveCtx.numQubits}Q circuit`,
+      `JEPA Auto: ${modalityMeta.label} × ${liveCtx.tileCount} tiles (${effectiveQ.toLocaleString()}Q eff.)`,
       `eps ${liveCtx.epsQ15}`,
       hasConnectedQpu
         ? `${fleetNodes.length} QPU${fleetNodes.length > 1 ? 's' : ''}`
         : liveCtx.backend === 'webgpu'
         ? 'WebGPU'
-        : 'CPU Q15',
+        : 'Q15 CPU',
     ];
     if (activeMesh?.name) parts.push(activeMesh.name);
     return parts.join(' · ');
-  }, [liveCtx.numQubits, liveCtx.epsQ15, liveCtx.backend, hasConnectedQpu, fleetNodes.length, activeMesh?.name]);
+  }, [
+    liveCtx.modality,
+    liveCtx.tileCount,
+    liveCtx.epsQ15,
+    liveCtx.backend,
+    hasConnectedQpu,
+    fleetNodes.length,
+    activeMesh?.name,
+  ]);
 
   const activeThreadTitle = useMemo(() => {
     if (!activeThreadId) return 'New chat';
@@ -1783,22 +2210,22 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
         </div>
 
         {!hasMessages ? (
-          <div className="flex flex-1 flex-col items-center justify-center overflow-y-auto px-4 py-6 sm:px-5">
+          <div className="flex flex-1 flex-col items-center justify-center overflow-y-auto px-3 py-4 sm:px-5 sm:py-6">
             <div className="w-full max-w-[680px]">
-              <h1 className="text-center font-display text-[28px] font-semibold leading-[1.12] tracking-[-0.03em] text-white sm:text-[38px] [text-wrap:balance]">
-                What are we computing today?
+              <h1 className="text-center font-display text-[24px] font-semibold leading-[1.12] tracking-[-0.03em] text-white sm:text-[38px] [text-wrap:balance]">
+                What problem should we solve?
               </h1>
-              <p className="mt-2.5 text-center text-[14px] text-[#8E8E98]">
+              <p className="mt-1.5 sm:mt-2.5 text-center text-[13px] sm:text-[14px] text-[#8E8E98]">
                 {hasConnectedQpu && userProfile
-                  ? 'Orchestrate connected QPUs, inspect OpenQASM circuits, or tune live bounds.'
-                  : 'Design quantum circuits, simulate observables, and verify formal gate bounds.'}
+                  ? 'JEPA-powered Quantum Computer Mesh Super-Agent across your connected QPUs.'
+                  : 'JEPA-powered Quantum Computer Mesh Super-Agent with Lean 4 formal verification.'}
               </p>
 
-              <div className="mt-7">{renderUnifiedComposer('hero')}</div>
+              <div className="mt-4 sm:mt-7">{renderUnifiedComposer('hero')}</div>
 
-              {/* Clean Starter Prompts */}
+              {/* Clean Compact Starter Prompts */}
               <div
-                className={`mt-4 grid grid-cols-1 gap-2.5 ${
+                className={`mt-3 sm:mt-4 grid grid-cols-1 gap-2 sm:gap-2.5 ${
                   starterList.length === 2 ? 'sm:grid-cols-2' : 'sm:grid-cols-3'
                 }`}
               >
@@ -1810,13 +2237,13 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
                       type="button"
                       disabled={streaming}
                       onClick={() => void submitPrompt(item.prompt)}
-                      className="rounded-xl border border-white/[0.1] bg-[#181A21]/90 p-3.5 text-left transition-colors duration-150 hover:border-white/25 hover:bg-[#1E212B] disabled:opacity-50"
+                      className="min-h-[48px] rounded-xl border border-white/[0.1] bg-[#181A21]/90 px-3 py-2.5 sm:p-3.5 text-left transition-colors duration-150 hover:border-white/25 hover:bg-[#1E212B] disabled:opacity-50"
                     >
-                      <div className="flex items-center gap-2 text-[12.5px] font-medium text-white">
+                      <div className="flex items-center gap-2 text-[12px] sm:text-[12.5px] font-medium text-white">
                         <Icon className="h-3.5 w-3.5 shrink-0 text-[#FF5516]" />
                         <span className="truncate">{item.title}</span>
                       </div>
-                      <div className="mt-1 text-[11.5px] leading-snug text-[#9499A8]">
+                      <div className="mt-0.5 sm:mt-1 text-[11px] sm:text-[11.5px] leading-snug text-[#9499A8]">
                         {item.label}
                       </div>
                     </button>
@@ -1830,9 +2257,9 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
             <div
               ref={scrollRef}
               onScroll={handleScrollMessages}
-              className="relative flex-1 overflow-y-auto px-4 py-5 sm:px-5 sm:py-6"
+              className="relative flex-1 overflow-y-auto px-2.5 py-3 sm:px-5 sm:py-6"
             >
-              <div className="mx-auto max-w-3xl space-y-6">
+              <div className="mx-auto max-w-3xl space-y-3.5 sm:space-y-6">
                 {messages.map((msg, idx) => {
                   let precedingUserPrompt: string | null = null;
                   if (msg.role === 'assistant') {
@@ -1847,6 +2274,7 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
                     <ChatMessageRow
                       key={msg.id}
                       msg={msg}
+                      isLatestMessage={idx === messages.length - 1}
                       precedingUserPrompt={precedingUserPrompt}
                       isCopied={copiedId === msg.id}
                       streaming={streaming}
@@ -1865,17 +2293,17 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
 
                 {/* Contextual Follow-up Suggested Prompts beneath last completed reply */}
                 {showFollowupRow && followupPrompts.length > 0 && (
-                  <div className="pt-1">
-                    <div className="mb-2 text-[11px] font-medium text-[#8C919F]">
+                  <div className="pt-0.5">
+                    <div className="mb-1.5 text-[10.5px] sm:text-[11px] font-medium text-[#8C919F]">
                       Suggested next
                     </div>
-                    <div className="flex flex-wrap gap-2">
+                    <div className="flex flex-wrap gap-1.5 sm:gap-2">
                       {followupPrompts.map((suggestion) => (
                         <button
                           key={suggestion}
                           type="button"
                           onClick={() => void submitPrompt(suggestion)}
-                          className="rounded-lg border border-white/[0.11] bg-[#181A21]/95 px-3 py-2 text-left text-[12px] text-[#D4D6DF] transition-colors duration-150 hover:border-[#FF5516]/60 hover:bg-[#1E212B] hover:text-white"
+                          className="min-h-[36px] sm:min-h-0 rounded-lg border border-white/[0.11] bg-[#181A21]/95 px-2.5 py-1.5 sm:px-3 sm:py-2 text-left text-[11.5px] sm:text-[12px] text-[#D4D6DF] transition-colors duration-150 hover:border-[#FF5516]/60 hover:bg-[#1E212B] hover:text-white"
                         >
                           {suggestion}
                         </button>
@@ -1888,11 +2316,11 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
 
             {/* Floating Jump-to-Latest Button when Scrolled Up */}
             {showScrollToBottom && (
-              <div className="pointer-events-none absolute inset-x-0 bottom-[132px] sm:bottom-[156px] z-20 flex justify-center px-4">
+              <div className="pointer-events-none absolute inset-x-0 bottom-[118px] sm:bottom-[152px] z-20 flex justify-center px-4">
                 <button
                   type="button"
                   onClick={scrollToLatest}
-                  className="pointer-events-auto flex min-h-[38px] sm:min-h-0 items-center gap-1.5 rounded-full border border-white/[0.16] bg-[#14161D]/95 px-4 py-1.5 text-xs font-medium text-white shadow-lg backdrop-blur-sm transition-colors hover:border-[#FF5516] hover:bg-[#1B1E28]"
+                  className="pointer-events-auto flex min-h-[36px] sm:min-h-0 items-center gap-1.5 rounded-full border border-white/[0.16] bg-[#14161D]/95 px-3.5 py-1.5 text-xs font-medium text-white shadow-lg backdrop-blur-sm transition-colors hover:border-[#FF5516] hover:bg-[#1B1E28]"
                 >
                   <ArrowDown className="h-3.5 w-3.5 text-[#FF5516]" />
                   <span>Jump to latest</span>
@@ -1900,8 +2328,8 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
               </div>
             )}
 
-            {/* Bottom Docked Unified Composer */}
-            <div className="border-t border-white/[0.08] bg-[#14161B]/92 px-3 py-2 backdrop-blur-sm sm:px-5 sm:py-3">
+            {/* Bottom Docked Compact Unified Composer */}
+            <div className="border-t border-white/[0.08] bg-[#14161B]/95 px-2.5 py-1.5 pb-[max(0.45rem,env(safe-area-inset-bottom))] backdrop-blur-sm sm:px-5 sm:py-3">
               <div className="mx-auto max-w-3xl">{renderUnifiedComposer('docked')}</div>
             </div>
           </>

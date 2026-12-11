@@ -896,7 +896,21 @@ export default function App() {
 
   const applyChatAction = useCallback(
     (action: ParsedWorkBenchAction) => {
-      if (action.type === 'set_envelope') {
+      if (action.type === 'auto_configure_mesh') {
+        simulationStore.autoConfigureByJepa(
+          {
+            modality: action.modality,
+            tileCount: action.activeTiles,
+            regime: action.regime,
+            epsQ15: action.epsQ15,
+            maxDeltaQ15: action.maxDeltaQ15,
+            maxResyncTicks: action.maxResyncTicks,
+            presetId: action.presetId,
+            hardwareLabel: action.hardwareLabel,
+          },
+          userProfile,
+        );
+      } else if (action.type === 'set_envelope') {
         simulationStore.updateEnvelope({
           ...(typeof action.epsQ15 === 'number' ? { epsQ15: action.epsQ15 } : {}),
           ...(typeof action.maxDeltaQ15 === 'number' ? { maxDeltaQ15: action.maxDeltaQ15 } : {}),

@@ -127,7 +127,21 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [onSelectTab]);
 
+  const [activeTooltip, setActiveTooltip] = useState<string | null>(null);
   const mobileItemRefs = useRef<Partial<Record<NavTab, HTMLButtonElement | null>>>({});
+
+  // Dismiss any open sidebar tooltip whenever route changes, sidebar expands, or Escape is pressed
+  useEffect(() => {
+    setActiveTooltip(null);
+  }, [activeTab, expanded]);
+
+  useEffect(() => {
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setActiveTooltip(null);
+    };
+    window.addEventListener('keydown', onEsc);
+    return () => window.removeEventListener('keydown', onEsc);
+  }, []);
 
   useEffect(() => {
     const activeEl = mobileItemRefs.current[activeTab];
@@ -146,11 +160,29 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
     return null;
   };
 
+  const tooltipBind = (id: string) => ({
+    onMouseEnter: () => {
+      if (!expanded) setActiveTooltip(id);
+    },
+    onMouseLeave: () => {
+      setActiveTooltip((curr) => (curr === id ? null : curr));
+    },
+    onFocus: (e: React.FocusEvent<HTMLButtonElement>) => {
+      if (!expanded && e.currentTarget.matches(':focus-visible')) {
+        setActiveTooltip(id);
+      }
+    },
+    onBlur: () => {
+      setActiveTooltip((curr) => (curr === id ? null : curr));
+    },
+  });
+
   return (
     <>
       {/* Desktop expandable grouped navigation rail — sticky z-40 lifts above Mesh/WebGL canvases */}
       <aside
         aria-label="Workspace navigation"
+        onMouseLeave={() => setActiveTooltip(null)}
         className={`hidden md:flex sticky top-[58px] z-40 h-[calc(100vh-58px)] shrink-0 flex-col justify-between border-r border-white/[0.08] bg-[#13151A]/95 py-2.5 backdrop-blur-md transition-[width] duration-150 ${
           expanded ? 'w-[232px] px-2.5' : 'w-14 items-center px-2'
         }`}
@@ -163,10 +195,15 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                 Navigation
               </span>
             )}
-            <div className="group relative flex items-center">
+            <div className="relative flex items-center">
               <button
                 type="button"
-                onClick={() => setExpanded((v) => !v)}
+                {...tooltipBind('toggle_sidebar')}
+                onClick={(e) => {
+                  setActiveTooltip(null);
+                  e.currentTarget.blur();
+                  setExpanded((v) => !v);
+                }}
                 aria-label={expanded ? 'Collapse sidebar ([)' : 'Expand sidebar ([)'}
                 aria-expanded={expanded}
                 className="flex h-8 w-8 items-center justify-center rounded-lg text-[#8C919F] transition-colors duration-150 hover:bg-white/[0.07] hover:text-white focus-visible:outline-2 focus-visible:outline-[#FF5516]"
@@ -177,10 +214,10 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                   <PanelLeftOpen className="h-4 w-4" />
                 )}
               </button>
-              {!expanded && (
+              {!expanded && activeTooltip === 'toggle_sidebar' && (
                 <span
                   role="tooltip"
-                  className="pointer-events-none invisible absolute left-[50px] z-50 flex items-center gap-2 whitespace-nowrap rounded-md border border-white/[0.14] bg-[#181B23] px-2.5 py-1.5 text-[11.5px] font-medium text-white opacity-0 shadow-2xl transition-opacity duration-150 group-hover:visible group-hover:opacity-100 group-focus-within:visible group-focus-within:opacity-100"
+                  className="pointer-events-none absolute left-[50px] z-50 flex items-center gap-2 whitespace-nowrap rounded-md border border-white/[0.14] bg-[#181B23] px-2.5 py-1.5 text-[11.5px] font-medium text-white shadow-2xl"
                 >
                   <span>Expand sidebar</span>
                   <span className="font-mono text-[10px] text-[#8C919F]">[</span>
@@ -215,7 +252,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                     return (
                       <div
                         key={item.id}
-                        className={`group relative flex items-center ${expanded ? 'w-full' : 'justify-center'}`}
+                        className={`relative flex items-center ${expanded ? 'w-full' : 'justify-center'}`}
                       >
                         {active && (
                           <span
@@ -227,7 +264,12 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                         )}
                         <button
                           type="button"
-                          onClick={() => onSelectTab(item.id)}
+                          {...tooltipBind(item.id)}
+                          onClick={(e) => {
+                            setActiveTooltip(null);
+                            e.currentTarget.blur();
+                            onSelectTab(item.id);
+                          }}
                           aria-label={`${item.label} (Alt+${item.shortcutDigit})`}
                           aria-current={active ? 'page' : undefined}
                           className={`flex items-center rounded-lg transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-[#FF5516] ${
@@ -265,10 +307,10 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                           )}
                         </button>
 
-                        {!expanded && (
+                        {!expanded && activeTooltip === item.id && (
                           <span
                             role="tooltip"
-                            className="pointer-events-none invisible absolute left-[50px] z-50 flex items-center gap-2 whitespace-nowrap rounded-md border border-white/[0.14] bg-[#181B23] px-2.5 py-1.5 text-[11.5px] font-medium text-white opacity-0 shadow-2xl transition-opacity duration-150 group-hover:visible group-hover:opacity-100 group-focus-within:visible group-focus-within:opacity-100"
+                            className="pointer-events-none absolute left-[50px] z-50 flex items-center gap-2 whitespace-nowrap rounded-md border border-white/[0.14] bg-[#181B23] px-2.5 py-1.5 text-[11.5px] font-medium text-white shadow-2xl"
                           >
                             <span>{item.label}</span>
                             {numericCue !== null && (
@@ -298,7 +340,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
         >
           {isSignedIn ? (
             <>
-              <div className={`group relative flex items-center ${expanded ? 'w-full' : 'justify-center'}`}>
+              <div className={`relative flex items-center ${expanded ? 'w-full' : 'justify-center'}`}>
                 {activeTab === 'account' && (
                   <span
                     className={`absolute h-5 w-[2.5px] rounded-r bg-[#FF5516] ${
@@ -309,7 +351,12 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                 )}
                 <button
                   type="button"
-                  onClick={() => onSelectTab('account')}
+                  {...tooltipBind('account')}
+                  onClick={(e) => {
+                    setActiveTooltip(null);
+                    e.currentTarget.blur();
+                    onSelectTab('account');
+                  }}
                   aria-label="Account, Systems & Settings"
                   aria-current={activeTab === 'account' ? 'page' : undefined}
                   className={`flex items-center rounded-lg transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-[#FF5516] ${
@@ -333,20 +380,25 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                     </span>
                   )}
                 </button>
-                {!expanded && (
+                {!expanded && activeTooltip === 'account' && (
                   <span
                     role="tooltip"
-                    className="pointer-events-none invisible absolute left-[50px] z-50 whitespace-nowrap rounded-md border border-white/[0.14] bg-[#181B23] px-2.5 py-1.5 text-[11.5px] font-medium text-white opacity-0 shadow-2xl transition-opacity duration-150 group-hover:visible group-hover:opacity-100 group-focus-within:visible group-focus-within:opacity-100"
+                    className="pointer-events-none absolute left-[50px] z-50 whitespace-nowrap rounded-md border border-white/[0.14] bg-[#181B23] px-2.5 py-1.5 text-[11.5px] font-medium text-white shadow-2xl"
                   >
                     Account &amp; Systems
                   </span>
                 )}
               </div>
 
-              <div className={`group relative flex items-center ${expanded ? 'w-full' : 'justify-center'}`}>
+              <div className={`relative flex items-center ${expanded ? 'w-full' : 'justify-center'}`}>
                 <button
                   type="button"
-                  onClick={onSignOut}
+                  {...tooltipBind('signout')}
+                  onClick={(e) => {
+                    setActiveTooltip(null);
+                    e.currentTarget.blur();
+                    onSignOut();
+                  }}
                   aria-label="Sign out"
                   className={`flex items-center rounded-lg text-[#8C919F] transition-colors duration-150 hover:bg-white/[0.06] hover:text-rose-300 focus-visible:outline-2 focus-visible:outline-[#FF5516] ${
                     expanded
@@ -361,10 +413,10 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                     </span>
                   )}
                 </button>
-                {!expanded && (
+                {!expanded && activeTooltip === 'signout' && (
                   <span
                     role="tooltip"
-                    className="pointer-events-none invisible absolute left-[50px] z-50 whitespace-nowrap rounded-md border border-white/[0.14] bg-[#181B23] px-2.5 py-1.5 text-[11.5px] font-medium text-white opacity-0 shadow-2xl transition-opacity duration-150 group-hover:visible group-hover:opacity-100 group-focus-within:visible group-focus-within:opacity-100"
+                    className="pointer-events-none absolute left-[50px] z-50 whitespace-nowrap rounded-md border border-white/[0.14] bg-[#181B23] px-2.5 py-1.5 text-[11.5px] font-medium text-white shadow-2xl"
                   >
                     Sign out
                   </span>
@@ -372,10 +424,15 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
               </div>
             </>
           ) : (
-            <div className={`group relative flex items-center ${expanded ? 'w-full' : 'justify-center'}`}>
+            <div className={`relative flex items-center ${expanded ? 'w-full' : 'justify-center'}`}>
               <button
                 type="button"
-                onClick={onOpenAuth}
+                {...tooltipBind('signin')}
+                onClick={(e) => {
+                  setActiveTooltip(null);
+                  e.currentTarget.blur();
+                  onOpenAuth();
+                }}
                 aria-label="Sign in for cloud mesh & wiki sync"
                 className={`flex items-center rounded-lg text-cyan-300 transition-colors duration-150 hover:bg-white/[0.06] hover:text-white focus-visible:outline-2 focus-visible:outline-[#FF5516] ${
                   expanded
@@ -390,10 +447,10 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                   </span>
                 )}
               </button>
-              {!expanded && (
+              {!expanded && activeTooltip === 'signin' && (
                 <span
                   role="tooltip"
-                  className="pointer-events-none invisible absolute left-[50px] z-50 whitespace-nowrap rounded-md border border-white/[0.14] bg-[#181B23] px-2.5 py-1.5 text-[11.5px] font-medium text-white opacity-0 shadow-2xl transition-opacity duration-150 group-hover:visible group-hover:opacity-100 group-focus-within:visible group-focus-within:opacity-100"
+                  className="pointer-events-none absolute left-[50px] z-50 whitespace-nowrap rounded-md border border-white/[0.14] bg-[#181B23] px-2.5 py-1.5 text-[11.5px] font-medium text-white shadow-2xl"
                 >
                   Sign in
                 </span>

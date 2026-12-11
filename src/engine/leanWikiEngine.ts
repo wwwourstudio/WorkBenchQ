@@ -767,6 +767,31 @@ const AUTO_RESEARCH_THEMES: Array<{ domain: WikiDomainId; focus: string; questio
     focus: 'Bit-Exact Causal Statechain Anchoring with Strict Non-Vacuous Shard Envelopes',
     questionHook: 'What guarantees identical Q15 hashes across WebGPU, CPU, and Python verifiers?',
   },
+  {
+    domain: 'quantum_control',
+    focus: 'Dynamical Decoupling & Zero-Noise Extrapolation Fidelity Bounds on 64Q Neutral-Atom Arrays',
+    questionHook: 'How does DD+ZNE mitigate coherent phase drift inside QIR-unrolled neutral-atom schedules?',
+  },
+  {
+    domain: 'dynamical_physics',
+    focus: 'VICReg Variance-Floor Invariants Against Latent World-Model Collapse under Shock Forcing',
+    questionHook: 'What formal margin guarantees JEPA latent covariance never collapses under shock forcing?',
+  },
+  {
+    domain: 'robotics_control',
+    focus: 'Contact-Force Impulse Clamping via Certified Piecewise-Linear Q15 Control Barrier Functions',
+    questionHook: 'How does saturating Q15 barrier clamping prevent actuator overshoot during rigid impacts?',
+  },
+  {
+    domain: 'materials_lattice',
+    focus: 'Regge Curvature Stability & Phonon Strain Bounds in Quenched 4D Crystal Lattices',
+    questionHook: 'How do verified Q15 strain ceilings keep lattice surrogate trajectories non-divergent?',
+  },
+  {
+    domain: 'q15_core',
+    focus: 'Freivalds 64-Round Algebraic Matmul Soundness for Deterministic Shadow-Weight Promotion',
+    questionHook: 'Why does 64-round Freivalds verification guarantee 2^-64 soundness for JEPA weight updates?',
+  },
 ];
 
 export function synthesizeCandidateDraft(params: {
@@ -894,7 +919,11 @@ export async function draftVerifyAndTeachPaper(params: {
   latestReport: StepBatchReport | null;
   exerciseAutoRepair?: boolean;
   onTeachJepa: (domain: UniversalDomainId, repairedLean: string) => JepaTeachResult;
-}): Promise<{ paper: WikiPaperDoc | null; compileResult: LeanCompileRepairResponse }> {
+}): Promise<{
+  paper: WikiPaperDoc | null;
+  compileResult: LeanCompileRepairResponse;
+  teachResult?: JepaTeachResult;
+}> {
   const draft = synthesizeCandidateDraft(params);
   const compileResult = await compileAndRepairLeanApi({
     theoremName: draft.theoremName,
@@ -943,7 +972,7 @@ export async function draftVerifyAndTeachPaper(params: {
     updatedAtMs: now,
   };
 
-  return { paper, compileResult };
+  return { paper, compileResult, teachResult };
 }
 
 export function sortWikiPapers(papers: WikiPaperDoc[], mode: WikiSortMode): WikiPaperDoc[] {
@@ -1196,3 +1225,73 @@ export function processLocalWikiChat(params: {
     citedPaperIds: params.papers.slice(0, 2).map((p) => p.id),
   };
 }
+
+export function generateArticleQaEntry(paper: WikiPaperDoc, rawQuestion: string): WikiQaPair {
+  const question = rawQuestion.trim().endsWith('?')
+    ? rawQuestion.trim()
+    : `${rawQuestion.trim()}?`;
+  const lower = question.toLowerCase();
+  const domainLabel = WIKI_DOMAIN_META[paper.domain].label;
+
+  let answer: string;
+  if (/overflow|q15|int|clamp|bound/.test(lower)) {
+    answer = `Within \`${paper.theoremName}\` (${domainLabel}), all state transitions remain strictly inside saturating signed Q15 arithmetic (\`[-32768, 32767]\`) verified under Tier-1 axioms (\`propext\`, \`Quot.sound\`, SHA \`${paper.statementSha256.slice(0, 12)}\`).`;
+  } else if (/jepa|train|agent|ood|mse|freivalds/.test(lower)) {
+    answer = `Our AGI Agent Army distilled \`${paper.theoremName}\` into Q15 JEPA Generation ${paper.jepaGeneration}, driving out-of-distribution MSE from ${paper.jepaOodBeforeQ15} → ${paper.jepaOodAfterQ15} Q15 with 64-round Freivalds verification ${paper.freivaldsPassed ? 'PASS' : 'GUARDED'}.`;
+  } else if (/witness|vacuous|sorry|axiom/.test(lower)) {
+    answer = `Non-vacuity is guaranteed by the attached concrete witness theorem verifying an explicit admissible \`ShardEnvelope\`. Zero \`sorry\`, \`native_decide\`, or raw \`axiom\` tokens are permitted (${paper.repairIterations} CEGIS repair pass${paper.repairIterations === 1 ? '' : 'es'}).`;
+  } else {
+    answer = `Grounded in \`${paper.theoremName}\` (${domainLabel}, SHA \`${paper.statementSha256.slice(0, 12)}\`): ${paper.summaryPoints[0] ?? paper.abstract} Empirical baseline: ${paper.empiricalTelemetry}`;
+  }
+
+  return {
+    id: `qa_user_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
+    question,
+    answer,
+    citedTheorem: paper.theoremName,
+  };
+}
+
+export function formatPaperBibTeX(paper: WikiPaperDoc): string {
+  const year = new Date(paper.createdAtMs).getFullYear();
+  const key = paper.theoremName.replace(/[^a-zA-Z0-9_]/g, '_');
+  return [
+    `@article{workbench_${key}_${year},`,
+    `  title     = {${paper.title}},`,
+    `  author    = {{WorkBench AGI Agent Army} and {Lean 4 CEGIS Verifier}},`,
+    `  journal   = {Lean Scientific Wiki (${WIKI_DOMAIN_META[paper.domain].label})},`,
+    `  year      = {${year}},`,
+    `  note      = {Tier-1 Lean 4 Verified; Theorem: ${paper.theoremName}; SHA-256: ${paper.statementSha256.slice(0, 16)}; JEPA Gen-${paper.jepaGeneration}}`,
+    `}`,
+  ].join('\n');
+}
+
+export function formatPaperMarkdown(paper: WikiPaperDoc): string {
+  return [
+    `# ${paper.title}`,
+    '',
+    `> **Domain:** ${WIKI_DOMAIN_META[paper.domain].label} · **Theorem:** \`${paper.theoremName}\` · **SHA-256:** \`${paper.statementSha256.slice(0, 16)}\` · **JEPA:** Gen-${paper.jepaGeneration} (OOD ${paper.jepaOodBeforeQ15} → ${paper.jepaOodAfterQ15} Q15)`,
+    '',
+    '## Abstract',
+    paper.abstract,
+    '',
+    '## Key Findings',
+    ...paper.summaryPoints.map((pt) => `- ${pt}`),
+    '',
+    '## Methodology & Telemetry',
+    paper.methodology,
+    '',
+    paper.empiricalTelemetry,
+    '',
+    '## Formal Lean 4 Proof',
+    '```lean',
+    paper.leanSource,
+    '```',
+    '',
+    '## Concrete NonVacuityAudit Witness',
+    '```lean',
+    paper.witnessSource,
+    '```',
+  ].join('\n');
+}
+

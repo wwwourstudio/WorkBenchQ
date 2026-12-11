@@ -84,15 +84,30 @@ function extractDomainSpec(question: string, telemetryContext = ''): ExtractedDo
 
   const isQec = /\b(qec|surface|code|stabilizer|syndrome|crosstalk|error|fault|decoder|logical)\b/.test(q);
   const isCircuit = /\b(qaoa|vqe|ghz|grover|circuit|qasm|qubit|gate|fidelity|transpil|qpu|hardware)\b/.test(q);
+  const isBio = /\b(cancer|tumor|oncology|protein|drug|alzheimer|aging|disease|therapy|crispr|mrna|cell|biology|medicine|vaccine|kras|tp53)\b/.test(q);
+  const isMaterials = /\b(superconduct|battery|electrolyte|catalyst|nitrogen|femoco|material|graphene|solar|carbon|capture|solid.?state|alloy|chemistry|molecule)\b/.test(q);
+  const isPhysics = /\b(fusion|plasma|tokamak|navier|turbulence|climate|weather|gravity|relativity|cosmology|rocket|propulsion|fluid|aerospace|energy)\b/.test(q);
   const isJepa = /\b(jepa|neural|model|agent|ood|mse|weight|train|distill|freivalds|latent|predict)\b/.test(q);
   const isPureFormalMath =
     /\b(q15_min|q15_max|mulq15|clampq15|envelopevalid|propext|quot\.sound|pure lean)\b/.test(q) &&
     !isCircuit &&
-    !isJepa;
+    !isJepa &&
+    !isBio &&
+    !isMaterials &&
+    !isPhysics;
 
   let domain = 'q15_core';
-  let topicLabel = 'Q15 Formal Verification Bound';
-  if (isQec) {
+  let topicLabel = 'Quantum Mesh Super-Agent Verification';
+  if (isBio) {
+    domain = 'molecular_biology';
+    topicLabel = 'Biomedical & Molecular Binding Safety Envelope';
+  } else if (isMaterials) {
+    domain = 'quantum_materials';
+    topicLabel = 'Strongly Correlated Materials & Active-Space Bound';
+  } else if (isPhysics) {
+    domain = 'dynamical_physics';
+    topicLabel = 'Physical Stability & Control Envelope';
+  } else if (isQec) {
     domain = 'quantum_control';
     topicLabel = 'Surface-Code QEC & Drift Suppression';
   } else if (isCircuit) {
@@ -107,7 +122,31 @@ function extractDomainSpec(question: string, telemetryContext = ''): ExtractedDo
   const neuralIssues: string[] = [];
 
   if (!isPureFormalMath) {
-    if (isQec) {
+    if (isBio) {
+      assumptions.push(
+        'Binding free-energy active-space truncation preserves selectivity against healthy somatic tissue pathways',
+        'Adaptive multi-agent dosing remains inside the formal organ-toxicity safety margin across clonal resistance shifts',
+      );
+      neuralIssues.push(
+        'JEPA cellular-state rollout horizon requires bounded OOD residual checks for rare resistant subclones',
+      );
+    } else if (isMaterials) {
+      assumptions.push(
+        'Active-space electronic Hamiltonian captures dominant electron-phonon and strong-correlation interactions',
+        'Candidate crystal lattice remains dynamically stable under finite-temperature operating strain',
+      );
+      neuralIssues.push(
+        'JEPA crystal-property surrogate requires Q15 clamping near out-of-distribution phase transitions',
+      );
+    } else if (isPhysics) {
+      assumptions.push(
+        'Reduced-order surrogate dynamics preserve physical conservation laws across nonlinear turbulence regimes',
+        'Closed-loop actuator latency stays strictly below the instability growth timescale',
+      );
+      neuralIssues.push(
+        'JEPA temporal rollout requires Freivalds parity and Lipschitz contraction checks during extreme transients',
+      );
+    } else if (isQec) {
       assumptions.push(
         'Physical depolarizing noise p remains below threshold p_th across correlated 2Q crosstalk cycles',
         'Syndrome readout latency fits within the maxResyncTicks resynchronization window',
@@ -134,11 +173,11 @@ function extractDomainSpec(question: string, telemetryContext = ''): ExtractedDo
       );
     } else {
       assumptions.push(
-        'Problem premises assume bounded discrete state transitions within the Q15 admissible envelope',
-        'Unstated boundary conditions require an explicit NonVacuityAudit concrete witness',
+        'System dynamics remain bounded within the verified discrete-time operational envelope',
+        'Critical boundary conditions require an explicit NonVacuityAudit concrete witness',
       );
       neuralIssues.push(
-        'Local JEPA latent estimator requires OOD error bound verification before grounding final claims',
+        'JEPA latent world-model forecasts require OOD residual verification across unseen regimes',
       );
     }
   }
@@ -340,11 +379,11 @@ export async function runChatAxiomPipeline(
     });
   };
 
-  // Emit Step 1 immediately so the To-Do list is the VERY FIRST thing visible in chat
+  // Emit Step 1 (Thinking) immediately so the user sees Thinking -> Planning -> Solving unfold clearly
   emit({}, baseTodos);
 
-  // Brief micro-yield so SSE flushes cleanly before compile step
-  await new Promise((r) => setTimeout(r, 25));
+  // Deliberate cadence so the Thinking phase reads smoothly before advancing to Planning
+  await new Promise((r) => setTimeout(r, 560));
 
   const { leanSource: draftLean, witnessSource: draftWitness } = buildCandidateLean(
     theoremName,
@@ -352,7 +391,7 @@ export async function runChatAxiomPipeline(
     attackMode, // In attack mode, actively exercise the CEGIS self-repair pass to prove repairability
   );
 
-  // Step 2: Compile & repair through the real Lean 4 Core AST + optional lake hook
+  // Step 2 (Planning): Compile & repair through the real Lean 4 Core AST + optional lake hook
   const todosStep2: ChatAxiomTodoItem[] = baseTodos.map((t) =>
     t.id === 'todo_extract'
       ? { ...t, status: 'verified', detail: `Synthesized ${theoremName} (${spec.domain})` }
@@ -369,6 +408,9 @@ export async function runChatAxiomPipeline(
     maxIterations: 5,
     domain: spec.domain,
   });
+
+  // Deliberate cadence so the Planning & Lean verification phase settles smoothly before Solving begins
+  await new Promise((r) => setTimeout(r, 640));
 
   const sorrysRepairedCount = compileRes.repairLog.filter((step) =>
     step.diagnostics.some((d) => /sorry/i.test(d)),

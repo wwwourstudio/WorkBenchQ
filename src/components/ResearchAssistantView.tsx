@@ -4,6 +4,8 @@ import {
   BookOpen,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   Code2,
   Compass,
   Copy,
@@ -15,9 +17,11 @@ import {
   Loader2,
   MessageSquare,
   Play,
+  Plus,
   RefreshCw,
   Save,
   Search,
+  SlidersHorizontal,
   Sparkles,
   Square,
   Terminal,
@@ -103,6 +107,100 @@ function safeParseCitationDomain(url?: string): string {
   }
 }
 
+function normalizeResearchSnapshot(
+  raw: Partial<ResearchInteractionSnapshot> | null | undefined,
+  fallback: {
+    interactionId: string;
+    agent: ResearchAgentModel;
+    collaborativePlanning: boolean;
+  },
+): ResearchInteractionSnapshot {
+  const rawThoughts = Array.isArray(raw?.thoughts) ? raw.thoughts : [];
+  const thoughts = rawThoughts
+    .filter((item): item is NonNullable<typeof item> => item !== null && item !== undefined)
+    .map((item, idx) => {
+      if (typeof item === 'string') {
+        return { id: `thought_${idx}`, text: item };
+      }
+      return {
+        id: typeof item.id === 'string' && item.id ? item.id : `thought_${idx}`,
+        text: typeof item.text === 'string' ? item.text : '',
+      };
+    })
+    .filter((item) => item.text.length > 0);
+
+  const rawSearchSteps = Array.isArray(raw?.searchSteps) ? raw.searchSteps : [];
+  const searchSteps = rawSearchSteps
+    .filter((item): item is NonNullable<typeof item> => item !== null && item !== undefined)
+    .map((item, idx) => {
+      if (typeof item === 'string') {
+        return { id: `search_${idx}`, queries: [item] };
+      }
+      const queries = Array.isArray(item.queries)
+        ? item.queries.filter((q): q is string => typeof q === 'string' && q.length > 0)
+        : [];
+      return {
+        id: typeof item.id === 'string' && item.id ? item.id : `search_${idx}`,
+        queries,
+      };
+    })
+    .filter((step) => step.queries.length > 0);
+
+  const rawVisited = Array.isArray(raw?.visitedUrls) ? raw.visitedUrls : [];
+  const visitedUrls = rawVisited.filter((u): u is string => typeof u === 'string' && u.length > 0);
+
+  const rawCitations = Array.isArray(raw?.citations) ? raw.citations : [];
+  const citations = rawCitations
+    .filter((c): c is NonNullable<typeof c> => Boolean(c) && typeof c === 'object')
+    .map((c, idx) => ({
+      title:
+        typeof c.title === 'string' && c.title.trim()
+          ? c.title
+          : safeParseCitationDomain(typeof c.url === 'string' ? c.url : undefined) ||
+            `Source ${idx + 1}`,
+      url: typeof c.url === 'string' ? c.url : '',
+      snippet: typeof c.snippet === 'string' ? c.snippet : undefined,
+    }));
+
+  const rawCodeSteps = Array.isArray(raw?.codeSteps) ? raw.codeSteps : [];
+  const codeSteps = rawCodeSteps
+    .filter((c): c is NonNullable<typeof c> => Boolean(c) && typeof c === 'object')
+    .map((c, idx) => ({
+      id: typeof c.id === 'string' && c.id ? c.id : `code_${idx}`,
+      language: typeof c.language === 'string' ? c.language : undefined,
+      code: typeof c.code === 'string' ? c.code : undefined,
+      output: typeof c.output === 'string' ? c.output : undefined,
+    }));
+
+  const rawImages = Array.isArray(raw?.images) ? raw.images : [];
+  const images = rawImages
+    .filter((img): img is NonNullable<typeof img> => Boolean(img) && typeof img === 'object')
+    .map((img, idx) => ({
+      id: typeof img.id === 'string' && img.id ? img.id : `img_${idx}`,
+      mimeType: typeof img.mimeType === 'string' && img.mimeType ? img.mimeType : 'image/png',
+      data: typeof img.data === 'string' ? img.data : undefined,
+      uri: typeof img.uri === 'string' ? img.uri : undefined,
+    }));
+
+  return {
+    interactionId:
+      typeof raw?.interactionId === 'string' && raw.interactionId
+        ? raw.interactionId
+        : fallback.interactionId,
+    status: typeof raw?.status === 'string' && raw.status ? raw.status : 'in_progress',
+    agent: fallback.agent,
+    collaborativePlanning: fallback.collaborativePlanning,
+    reportMarkdown: typeof raw?.reportMarkdown === 'string' ? raw.reportMarkdown : '',
+    thoughts,
+    searchSteps,
+    visitedUrls,
+    citations,
+    codeSteps,
+    images,
+    error: typeof raw?.error === 'string' ? raw.error : undefined,
+  };
+}
+
 const ElapsedTimerText: React.FC<{ active: boolean; startedAtMs: number; prefix?: string }> = memo(
   ({ active, startedAtMs, prefix = '' }) => {
     const [elapsedSec, setElapsedSec] = useState(0);
@@ -157,6 +255,12 @@ export const ResearchAssistantView: React.FC<ResearchAssistantViewProps> = ({
   const [followupBusy, setFollowupBusy] = useState(false);
   const [followups, setFollowups] = useState<ResearchFollowupTurn[]>([]);
   const [lastFollowupInteractionId, setLastFollowupInteractionId] = useState<string | null>(null);
+
+  // Progressive disclosure states for a calm, uncluttered layout
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [libraryOpen, setLibraryOpen] = useState(false);
+  const [traceOpen, setTraceOpen] = useState(false);
+  const [traceTab, setTraceTab] = useState<'reasoning' | 'queries' | 'sources'>('reasoning');
 
   const pollTimerRef = useRef<number | null>(null);
   const activePollIdRef = useRef<string | null>(null);
@@ -217,20 +321,11 @@ export const ResearchAssistantView: React.FC<ResearchAssistantViewProps> = ({
           throw new Error(data.error || `Research status check failed (${res.status}).`);
         }
 
-        const snapshot: ResearchInteractionSnapshot = {
-          interactionId: data.interactionId || interactionId,
-          status: data.status || 'in_progress',
+        const snapshot = normalizeResearchSnapshot(data, {
+          interactionId,
           agent: usedAgent,
           collaborativePlanning: isCollabPlan,
-          reportMarkdown: data.reportMarkdown || '',
-          thoughts: Array.isArray(data.thoughts) ? data.thoughts : [],
-          searchSteps: Array.isArray(data.searchSteps) ? data.searchSteps : [],
-          visitedUrls: Array.isArray(data.visitedUrls) ? data.visitedUrls : [],
-          citations: Array.isArray(data.citations) ? data.citations : [],
-          codeSteps: Array.isArray(data.codeSteps) ? data.codeSteps : [],
-          images: Array.isArray(data.images) ? data.images : [],
-          error: data.error,
-        };
+        });
 
         setSession(snapshot);
 
@@ -307,20 +402,11 @@ export const ResearchAssistantView: React.FC<ResearchAssistantViewProps> = ({
         throw new Error(data.error || `Failed to start Deep Research (${res.status}).`);
       }
 
-      const initialSnapshot: ResearchInteractionSnapshot = {
+      const initialSnapshot = normalizeResearchSnapshot(data, {
         interactionId: data.interactionId,
-        status: data.status || 'in_progress',
         agent: agentModel,
         collaborativePlanning,
-        reportMarkdown: data.reportMarkdown || '',
-        thoughts: data.thoughts ?? [],
-        searchSteps: data.searchSteps ?? [],
-        visitedUrls: data.visitedUrls ?? [],
-        citations: data.citations ?? [],
-        codeSteps: data.codeSteps ?? [],
-        images: data.images ?? [],
-        error: data.error,
-      };
+      });
       setSession(initialSnapshot);
 
       const targetMode = collaborativePlanning ? 'plan' : 'report';
@@ -366,20 +452,11 @@ export const ResearchAssistantView: React.FC<ResearchAssistantViewProps> = ({
       }
 
       // Critical: always update active interactionId to newly returned child ID
-      const nextSnapshot: ResearchInteractionSnapshot = {
+      const nextSnapshot = normalizeResearchSnapshot(data, {
         interactionId: data.interactionId,
-        status: data.status || 'in_progress',
         agent: agentModel,
         collaborativePlanning: !approveAndRun,
-        reportMarkdown: data.reportMarkdown || '',
-        thoughts: data.thoughts ?? [],
-        searchSteps: data.searchSteps ?? [],
-        visitedUrls: data.visitedUrls ?? [],
-        citations: data.citations ?? [],
-        codeSteps: data.codeSteps ?? [],
-        images: data.images ?? [],
-        error: data.error,
-      };
+      });
       setSession(nextSnapshot);
       if (!approveAndRun) setPlanFeedback('');
 
@@ -459,50 +536,73 @@ export const ResearchAssistantView: React.FC<ResearchAssistantViewProps> = ({
     }
   };
 
+  const safeSavedReports = Array.isArray(savedReports)
+    ? savedReports.filter((rep): rep is SavedResearchReport => Boolean(rep) && typeof rep === 'object')
+    : [];
+  const safeThoughts = Array.isArray(session?.thoughts) ? session.thoughts.filter(Boolean) : [];
+  const safeSearchSteps = Array.isArray(session?.searchSteps) ? session.searchSteps.filter(Boolean) : [];
+  const safeCitations = Array.isArray(session?.citations) ? session.citations.filter(Boolean) : [];
+  const safeCodeSteps = Array.isArray(session?.codeSteps) ? session.codeSteps.filter(Boolean) : [];
+  const safeImages = Array.isArray(session?.images) ? session.images.filter(Boolean) : [];
+  const safeFollowups = Array.isArray(followups) ? followups.filter(Boolean) : [];
+  const safeInteractionId = typeof session?.interactionId === 'string' ? session.interactionId : '';
+  const safeReportMarkdown =
+    typeof session?.reportMarkdown === 'string' ? session.reportMarkdown : '';
+  const totalSearchQueries = (safeSearchSteps ?? []).reduce(
+    (acc, step) =>
+      acc +
+      (Array.isArray(step?.queries)
+        ? step.queries?.length ?? 0
+        : typeof step === 'string'
+        ? 1
+        : 0),
+    0,
+  );
+
   const handleCopyMarkdown = () => {
-    if (!session?.reportMarkdown) return;
-    navigator.clipboard?.writeText(session.reportMarkdown).catch(() => {});
+    if (!safeReportMarkdown) return;
+    navigator.clipboard?.writeText(safeReportMarkdown).catch(() => {});
     setCopiedReport(true);
     setTimeout(() => setCopiedReport(false), 1500);
   };
 
   const handleDownloadMarkdown = () => {
-    if (!session?.reportMarkdown) return;
+    if (!safeReportMarkdown) return;
     const sourcesBlock =
-      session.citations.length > 0
-        ? `\n\n---\n\n## Verified Sources\n\n${session.citations
-            .map((c, idx) => `${idx + 1}. [${c.title}](${c.url})`)
+      safeCitations.length > 0
+        ? `\n\n---\n\n## Verified Sources\n\n${safeCitations
+            .map((c, idx) => `${idx + 1}. [${c?.title ?? `Source ${idx + 1}`}](${c?.url ?? ''})`)
             .join('\n')}`
         : '';
-    const content = `${session.reportMarkdown}${sourcesBlock}`;
+    const content = `${safeReportMarkdown}${sourcesBlock}`;
     const blob = new Blob([content], { type: 'text/markdown;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `workbench_research_${session.interactionId.slice(0, 12)}.md`;
+    a.download = `workbench_research_${(safeInteractionId || 'report').slice(0, 12)}.md`;
     a.click();
     URL.revokeObjectURL(url);
     onShowToast?.('Exported research report (.md)');
   };
 
   const handleSaveCloudReport = async () => {
-    if (!session?.reportMarkdown) return;
+    if (!session || !safeReportMarkdown) return;
     if (!userProfile || !onSaveReport) {
       onShowToast?.('Sign in with a verified account to save reports to Firestore Cloud Library.');
       return;
     }
     setSavingToCloud(true);
     try {
-      const firstHeading = session.reportMarkdown.match(/^#\s+(.+)$/m)?.[1]?.trim();
+      const firstHeading = safeReportMarkdown.match(/^#\s+(.+)$/m)?.[1]?.trim();
       const derivedTitle = firstHeading || question.trim().slice(0, 96) || 'Deep Research Report';
       await onSaveReport({
         id: `rep_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
         title: derivedTitle.slice(0, 160),
         prompt: question.trim() || derivedTitle,
         agent: session.agent,
-        interactionId: session.interactionId,
-        reportMarkdown: session.reportMarkdown,
-        citations: session.citations.slice(0, 50),
+        interactionId: safeInteractionId,
+        reportMarkdown: safeReportMarkdown,
+        citations: safeCitations.slice(0, 50),
       });
     } finally {
       setSavingToCloud(false);
@@ -512,25 +612,35 @@ export const ResearchAssistantView: React.FC<ResearchAssistantViewProps> = ({
   const handleLoadSavedReport = (rep: SavedResearchReport) => {
     stopPolling();
     setErrorBanner(null);
-    setQuestion(rep.prompt);
-    setAgentModel(rep.agent);
+    const repCitations = Array.isArray(rep?.citations) ? rep.citations : [];
+    const repInteractionId = typeof rep?.interactionId === 'string' ? rep.interactionId : rep?.id ?? '';
+    const repAgent = rep?.agent ?? 'deep-research-preview-04-2026';
+    setQuestion(typeof rep?.prompt === 'string' ? rep.prompt : '');
+    setAgentModel(repAgent);
     setFollowups([]);
-    setLastFollowupInteractionId(rep.interactionId);
-    setSession({
-      interactionId: rep.interactionId,
-      status: 'completed',
-      agent: rep.agent,
-      collaborativePlanning: false,
-      reportMarkdown: rep.reportMarkdown,
-      thoughts: [],
-      searchSteps: [],
-      visitedUrls: rep.citations.map((c) => c.url),
-      citations: rep.citations,
-      codeSteps: [],
-      images: [],
-    });
+    setLastFollowupInteractionId(repInteractionId || null);
+    setSession(
+      normalizeResearchSnapshot(
+        {
+          interactionId: repInteractionId,
+          status: 'completed',
+          reportMarkdown: typeof rep?.reportMarkdown === 'string' ? rep.reportMarkdown : '',
+          thoughts: [],
+          searchSteps: [],
+          visitedUrls: repCitations.map((c) => c?.url ?? '').filter(Boolean),
+          citations: repCitations,
+          codeSteps: [],
+          images: [],
+        },
+        {
+          interactionId: repInteractionId,
+          agent: repAgent,
+          collaborativePlanning: false,
+        },
+      ),
+    );
     setPhase('completed');
-    onShowToast?.(`Loaded saved report "${rep.title}"`);
+    onShowToast?.(`Loaded saved report "${rep?.title || 'Untitled Report'}"`);
   };
 
   const isRunning = phase === 'starting' || phase === 'polling_plan' || phase === 'polling_report';
@@ -543,15 +653,15 @@ export const ResearchAssistantView: React.FC<ResearchAssistantViewProps> = ({
         ? 'done'
         : 'idle',
     search:
-      (phase === 'polling_report' && (session?.searchSteps.length ?? 0) > 0)
+      (phase === 'polling_report' && safeSearchSteps.length > 0)
         ? 'active'
-        : phase === 'completed' || (session?.citations.length ?? 0) > 0
+        : phase === 'completed' || safeCitations.length > 0
         ? 'done'
         : phase === 'polling_report'
         ? 'active'
         : 'idle',
     verify:
-      (phase === 'polling_report' && (session?.codeSteps.length ?? 0) > 0)
+      (phase === 'polling_report' && safeCodeSteps.length > 0)
         ? 'active'
         : phase === 'completed'
         ? 'done'
@@ -559,130 +669,261 @@ export const ResearchAssistantView: React.FC<ResearchAssistantViewProps> = ({
     report: phase === 'completed' ? 'done' : phase === 'polling_report' ? 'active' : 'idle',
   } as const;
 
+  const activeTemplateLabel =
+    REPORT_TEMPLATES.find((t) => t.id === templateId)?.label ?? 'Executive Brief';
+  const activeDepthLabel =
+    agentModel === 'deep-research-max-preview-04-2026' ? 'Max Depth' : 'Fast';
+  const activeToolLabel =
+    toolScope === 'all' ? 'All Tools' : toolScope === 'web_only' ? 'Web Only' : 'Code Only';
+
+  const handleResetSession = () => {
+    stopPolling();
+    setSession(null);
+    setPhase('idle');
+    setErrorBanner(null);
+    setFollowups([]);
+    setLastFollowupInteractionId(null);
+    setTraceOpen(false);
+  };
+
   return (
-    <div className="mx-auto max-w-[1440px] space-y-5 sm:space-y-6 px-4 py-4 sm:px-6 sm:py-7">
-      {/* Header Row */}
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-white/[0.08] pb-4 sm:pb-5">
-        <div>
-          <div className="flex items-center gap-2 font-mono text-[11px] text-[#FF5516]">
-            <Compass className="h-3.5 w-3.5" />
-            <span>Autonomous Deep Research</span>
+    <div className="mx-auto max-w-[920px] space-y-5 px-4 py-5 sm:px-6 sm:py-7">
+      {/* Calm Single-Row Header */}
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] pb-4">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <Compass className="h-4 w-4 shrink-0 text-[#FF5516]" />
+            <h1 className="font-display text-lg sm:text-xl font-semibold tracking-tight text-white">
+              Deep Research
+            </h1>
           </div>
-          <h1 className="mt-1.5 font-display text-xl sm:text-2xl font-semibold tracking-tight text-white">
-            Multi-Step Web Investigation &amp; Cited Reports
-          </h1>
-          <p className="mt-1 text-xs text-[#8E8E98]">
-            Plans multi-query web searches, inspects primary technical sources, executes quantitative checks, and compiles structured reports.
+          <p className="mt-0.5 text-xs text-[#8E94A6]">
+            Local JEPA + Lean 4 synthesis. Configure depth or load saved briefs anytime.
           </p>
         </div>
 
-        <div className="flex w-full sm:w-auto flex-wrap items-center gap-2">
-          <div className="flex flex-1 sm:flex-none items-center rounded-lg border border-white/[0.08] bg-[#0B0B0F] p-1 text-xs">
+        <div className="flex items-center gap-2 shrink-0">
+          {safeSavedReports.length > 0 && (
             <button
               type="button"
-              disabled={isRunning}
-              onClick={() => setAgentModel('deep-research-preview-04-2026')}
-              className={`min-h-[38px] sm:min-h-0 flex-1 sm:flex-none rounded-md px-3 py-1.5 font-medium transition-colors ${
-                agentModel === 'deep-research-preview-04-2026'
-                  ? 'bg-[#FF5516] text-white'
-                  : 'text-[#8E8E98] hover:text-white'
+              onClick={() => setLibraryOpen((v) => !v)}
+              className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition-colors ${
+                libraryOpen
+                  ? 'border-[#FF5516]/50 bg-[#FF5516]/12 text-white'
+                  : 'border-white/[0.1] bg-[#14161D] text-[#C8CDD9] hover:border-white/25 hover:text-white'
               }`}
             >
-              Interactive Fast
+              <FolderOpen className="h-3.5 w-3.5 text-[#FF5516]" />
+              <span>Library ({safeSavedReports.length})</span>
             </button>
-            <button
-              type="button"
-              disabled={isRunning}
-              onClick={() => setAgentModel('deep-research-max-preview-04-2026')}
-              className={`min-h-[38px] sm:min-h-0 flex-1 sm:flex-none rounded-md px-3 py-1.5 font-medium transition-colors ${
-                agentModel === 'deep-research-max-preview-04-2026'
-                  ? 'bg-[#FF5516] text-white'
-                  : 'text-[#8E8E98] hover:text-white'
-              }`}
-            >
-              Max Depth
-            </button>
-          </div>
+          )}
 
           <button
             type="button"
-            disabled={isRunning}
-            onClick={() => setCollaborativePlanning((c) => !c)}
-            className={`min-h-[40px] sm:min-h-0 w-full sm:w-auto rounded-lg border px-3 py-2 text-xs font-medium transition-colors ${
-              collaborativePlanning
-                ? 'border-[#FF5516]/60 bg-[#FF5516]/12 text-white'
-                : 'border-white/[0.08] bg-[#0B0B0F] text-[#8E8E98] hover:text-white'
+            onClick={() => setSettingsOpen((v) => !v)}
+            className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition-colors ${
+              settingsOpen
+                ? 'border-[#FF5516]/50 bg-[#FF5516]/12 text-white'
+                : 'border-white/[0.1] bg-[#14161D] text-[#C8CDD9] hover:border-white/25 hover:text-white'
             }`}
           >
-            {collaborativePlanning ? 'Plan Review: On' : 'Plan Review: Auto-Run'}
+            <SlidersHorizontal className="h-3.5 w-3.5" />
+            <span>Options</span>
           </button>
-        </div>
-      </div>
 
-      {/* Research Question Composer */}
-      <div className="rounded-xl border border-white/[0.09] bg-[#181A21]/92 p-4 sm:p-5">
-        <div className="flex flex-wrap items-center justify-between gap-3 pb-3">
-          <div className="flex flex-wrap items-center gap-2 text-xs">
-            <span className="text-[#8E8E98]">Tools:</span>
-            {(
-              [
-                { id: 'all', label: 'Search + URLs + Code' },
-                { id: 'web_only', label: 'Web Search + URLs' },
-                { id: 'code_only', label: 'Code Analysis Only' },
-              ] as const
-            ).map((opt) => (
+          {session && (
+            <button
+              type="button"
+              onClick={handleResetSession}
+              className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-white/[0.1] bg-[#14161D] px-3 text-xs font-medium text-[#C8CDD9] hover:border-white/25 hover:text-white"
+            >
+              <Plus className="h-3.5 w-3.5 text-[#FF5516]" />
+              <span>New</span>
+            </button>
+          )}
+        </div>
+      </header>
+
+      {/* Collapsible Options Drawer (All Agent Depth, Plan Review, Tool Scope & Output Structure controls) */}
+      {settingsOpen && (
+        <div className="wb-axiom-slide-in rounded-xl border border-white/[0.09] bg-[#14161D] p-4 space-y-3.5">
+          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+            <div>
+              <div className="mb-1.5 text-[11px] font-medium text-[#8E94A6]">Research Depth</div>
+              <div className="grid grid-cols-2 gap-1 rounded-lg border border-white/[0.08] bg-[#0B0D12] p-1 text-xs">
+                <button
+                  type="button"
+                  disabled={isRunning}
+                  onClick={() => setAgentModel('deep-research-preview-04-2026')}
+                  className={`min-h-[34px] rounded-md px-2.5 font-medium transition-colors ${
+                    agentModel === 'deep-research-preview-04-2026'
+                      ? 'bg-[#FF5516] text-white'
+                      : 'text-[#8E94A6] hover:text-white'
+                  }`}
+                >
+                  Interactive Fast
+                </button>
+                <button
+                  type="button"
+                  disabled={isRunning}
+                  onClick={() => setAgentModel('deep-research-max-preview-04-2026')}
+                  className={`min-h-[34px] rounded-md px-2.5 font-medium transition-colors ${
+                    agentModel === 'deep-research-max-preview-04-2026'
+                      ? 'bg-[#FF5516] text-white'
+                      : 'text-[#8E94A6] hover:text-white'
+                  }`}
+                >
+                  Max Depth
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <div className="mb-1.5 text-[11px] font-medium text-[#8E94A6]">Execution Flow</div>
               <button
-                key={opt.id}
                 type="button"
                 disabled={isRunning}
-                onClick={() => setToolScope(opt.id)}
-                className={`rounded-md border px-2.5 py-1 text-[11.5px] transition-colors ${
-                  toolScope === opt.id
-                    ? 'border-white/25 bg-white/[0.08] text-white'
-                    : 'border-white/[0.07] text-[#8E8E98] hover:text-white'
+                onClick={() => setCollaborativePlanning((c) => !c)}
+                className={`flex min-h-[42px] w-full items-center justify-between rounded-lg border px-3 text-xs font-medium transition-colors ${
+                  collaborativePlanning
+                    ? 'border-[#FF5516]/45 bg-[#FF5516]/10 text-white'
+                    : 'border-white/[0.08] bg-[#0B0D12] text-[#9EA4B5] hover:text-white'
                 }`}
               >
-                {opt.label}
+                <span>Plan Review Before Running</span>
+                <span className="font-mono text-[11px]">
+                  {collaborativePlanning ? 'ON' : 'AUTO-RUN'}
+                </span>
               </button>
-            ))}
+            </div>
           </div>
 
-          <div className="flex items-center gap-2 text-xs">
-            <span className="text-[#8E8E98]">Output Structure:</span>
-            <select
-              value={templateId}
-              disabled={isRunning}
-              onChange={(e) => setTemplateId(e.target.value)}
-              className="rounded-md border border-white/[0.1] bg-[#111116] px-2.5 py-1 text-xs text-white focus:border-[#FF5516] focus:outline-none"
-            >
-              {REPORT_TEMPLATES.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.label}
-                </option>
-              ))}
-            </select>
+          <div className="grid grid-cols-1 gap-3.5 border-t border-white/[0.06] pt-3.5 sm:grid-cols-2">
+            <div>
+              <div className="mb-1.5 text-[11px] font-medium text-[#8E94A6]">Tool Scope</div>
+              <div className="flex flex-wrap gap-1.5">
+                {(
+                  [
+                    { id: 'all', label: 'Search + URLs + Code' },
+                    { id: 'web_only', label: 'Web Only' },
+                    { id: 'code_only', label: 'Code Only' },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    disabled={isRunning}
+                    onClick={() => setToolScope(opt.id)}
+                    className={`min-h-[34px] rounded-md border px-2.5 text-[11.5px] transition-colors ${
+                      toolScope === opt.id
+                        ? 'border-white/25 bg-white/[0.08] text-white'
+                        : 'border-white/[0.07] bg-[#0B0D12] text-[#8E94A6] hover:text-white'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <label
+                htmlFor="research-template-select"
+                className="mb-1.5 block text-[11px] font-medium text-[#8E94A6]"
+              >
+                Output Structure
+              </label>
+              <select
+                id="research-template-select"
+                value={templateId}
+                disabled={isRunning}
+                onChange={(e) => setTemplateId(e.target.value)}
+                className="min-h-[34px] w-full rounded-md border border-white/[0.1] bg-[#0B0D12] px-2.5 py-1.5 text-xs text-white focus:border-[#FF5516] focus:outline-none"
+              >
+                {REPORT_TEMPLATES.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.label}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
         </div>
+      )}
 
+      {/* Collapsible Cloud Library Drawer */}
+      {libraryOpen && safeSavedReports.length > 0 && (
+        <div className="wb-axiom-slide-in rounded-xl border border-white/[0.09] bg-[#14161D] p-4">
+          <div className="mb-2.5 flex items-center justify-between">
+            <span className="text-xs font-semibold text-white">
+              Saved Reports ({safeSavedReports.length})
+            </span>
+            <span className="font-mono text-[10.5px] text-[#7D8394]">Cloud Synced</span>
+          </div>
+          <div className="divide-y divide-white/[0.06]">
+            {safeSavedReports.map((rep, rIdx) => (
+              <div
+                key={rep?.id || `saved_rep_${rIdx}`}
+                className="flex items-center justify-between gap-3 py-2.5 first:pt-1 last:pb-0"
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    handleLoadSavedReport(rep);
+                    setLibraryOpen(false);
+                  }}
+                  className="min-w-0 flex-1 text-left"
+                >
+                  <div className="truncate text-[13px] font-medium text-white hover:text-[#FF8C5A]">
+                    {rep?.title || 'Untitled Research Report'}
+                  </div>
+                  <div className="mt-0.5 font-mono text-[10.5px] text-[#7D8394] tabular-nums">
+                    {rep?.citations?.length ?? 0} sources ·{' '}
+                    {rep?.updatedAtMs ? new Date(rep.updatedAtMs).toLocaleDateString() : 'Saved'}
+                  </div>
+                </button>
+                {onDeleteReport && rep?.id && (
+                  <button
+                    type="button"
+                    onClick={() => void onDeleteReport(rep.id)}
+                    className="rounded p-1.5 text-[#6B7182] hover:text-rose-400"
+                    title="Delete saved report"
+                    aria-label="Delete saved report"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Clean Unified Prompt Composer */}
+      <div className="rounded-2xl border border-white/[0.11] bg-[#161820]/95 p-3.5 sm:p-4">
         <textarea
-          rows={3}
+          rows={session ? 2 : 3}
           value={question}
           onChange={(e) => setQuestion(e.target.value)}
-          placeholder="Ask a complex research question (e.g., compare quantum processor error rates, investigate real-time QEC decoder latency, or synthesize primary research across the web)..."
-          className="w-full resize-none rounded-lg border border-white/[0.09] bg-[#111319] p-3.5 text-[14px] leading-relaxed text-white placeholder-[#6B6B76] focus:border-[#FF5516] focus:outline-none"
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && question.trim() && !isRunning) {
+              e.preventDefault();
+              void handleLaunchResearch();
+            }
+          }}
+          placeholder="What would you like to investigate in depth?"
+          className="w-full resize-none bg-transparent px-1 py-0.5 text-[14.5px] leading-relaxed text-white placeholder-[#747A8C] focus:outline-none"
         />
 
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-          <div className="font-mono text-[11px] text-[#6B6B76] tabular-nums">
-            {session?.interactionId ? (
-              <span>
-                Session {session.interactionId.slice(0, 18)}... · Status: {session.status}
-                <ElapsedTimerText active={isRunning} startedAtMs={runStartedAtMs} prefix=" · " />
-              </span>
-            ) : (
-              <span>Background execution · Multi-step web &amp; code verification</span>
-            )}
-          </div>
+        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.06] pt-2.5">
+          <button
+            type="button"
+            onClick={() => setSettingsOpen((v) => !v)}
+            className="font-mono text-[11px] text-[#858B9D] transition-colors hover:text-white tabular-nums"
+            title="Click to adjust research options"
+          >
+            {activeDepthLabel} · {collaborativePlanning ? 'Plan review' : 'Auto-run'} · {activeToolLabel} · {activeTemplateLabel}
+          </button>
 
           <div className="flex items-center gap-2">
             {isRunning && (
@@ -692,17 +933,17 @@ export const ResearchAssistantView: React.FC<ResearchAssistantViewProps> = ({
                   stopPolling();
                   setPhase('idle');
                 }}
-                className="flex items-center gap-1.5 rounded-lg border border-white/[0.12] bg-[#141418] px-3.5 py-2 text-xs font-medium text-[#D4D4DC] hover:text-white"
+                className="flex min-h-[36px] items-center gap-1.5 rounded-lg border border-white/[0.12] bg-[#111319] px-3 text-xs font-medium text-[#D4D4DC] hover:text-white"
               >
                 <Square className="h-3 w-3 fill-current" />
-                <span>Stop Polling</span>
+                <span>Stop</span>
               </button>
             )}
             <button
               type="button"
               disabled={!question.trim() || isRunning}
               onClick={() => void handleLaunchResearch()}
-              className="flex items-center gap-2 rounded-lg bg-[#FF5516] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#FF6A33] disabled:bg-white/[0.08] disabled:text-[#6B6B76]"
+              className="flex min-h-[36px] items-center gap-2 rounded-lg bg-[#FF5516] px-4 text-xs font-semibold text-white transition-colors hover:bg-[#FF6A33] disabled:bg-white/[0.08] disabled:text-[#6B6B76]"
             >
               {isRunning ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -711,7 +952,7 @@ export const ResearchAssistantView: React.FC<ResearchAssistantViewProps> = ({
               )}
               <span>
                 {isRunning
-                  ? 'Investigating...'
+                  ? 'Investigating…'
                   : `Start Research · ${TOKEN_FEE_SCHEDULE.research_launch.tokens.toLocaleString('en-US')} tok`}
               </span>
             </button>
@@ -719,10 +960,11 @@ export const ResearchAssistantView: React.FC<ResearchAssistantViewProps> = ({
         </div>
       </div>
 
-      {/* Starter Prompt Grid + Cloud Report Library (before first run) */}
+      {/* Quiet Starter Prompts (Only when idle & no active session) */}
       {phase === 'idle' && !session && (
-        <div className="space-y-4">
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-4">
+        <div className="space-y-2">
+          <div className="px-1 text-[11px] font-medium text-[#7D8394]">Suggested topics</div>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             {RESEARCH_PRESETS.map((preset) => (
               <button
                 key={preset.title}
@@ -731,61 +973,16 @@ export const ResearchAssistantView: React.FC<ResearchAssistantViewProps> = ({
                   setQuestion(preset.prompt);
                   void handleLaunchResearch(preset.prompt);
                 }}
-                className="rounded-xl border border-white/[0.085] bg-[#181A21]/92 p-4 text-left transition-colors hover:border-[#FF5516]/60 hover:bg-[#1E212B]"
+                className="rounded-xl border border-white/[0.08] bg-[#14161D]/85 px-3.5 py-3 text-left transition-colors hover:border-white/[0.2] hover:bg-[#191C25]"
               >
-                <div className="flex items-center gap-2 text-xs font-semibold text-white">
+                <div className="flex items-center gap-2 text-[12.5px] font-medium text-white">
                   <Search className="h-3.5 w-3.5 shrink-0 text-[#FF5516]" />
-                  <span>{preset.title}</span>
+                  <span className="truncate">{preset.title}</span>
                 </div>
-                <p className="mt-1.5 text-[11.5px] leading-relaxed text-[#8E8E98]">
-                  {preset.subtitle}
-                </p>
+                <p className="mt-1 line-clamp-1 text-[11.5px] text-[#8B91A3]">{preset.subtitle}</p>
               </button>
             ))}
           </div>
-
-          {savedReports.length > 0 && (
-            <div className="rounded-xl border border-white/[0.085] bg-[#181A21]/92 p-4">
-              <div className="mb-3 flex items-center justify-between">
-                <div className="flex items-center gap-2 text-xs font-semibold text-white">
-                  <FolderOpen className="h-3.5 w-3.5 text-[#FF5516]" />
-                  <span>Cloud Research Library ({savedReports.length})</span>
-                </div>
-                <span className="font-mono text-[10.5px] text-[#8E8E98]">Synced via Firestore</span>
-              </div>
-              <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2 lg:grid-cols-3">
-                {savedReports.map((rep) => (
-                  <div
-                    key={rep.id}
-                    className="flex items-start justify-between gap-2 rounded-lg border border-white/[0.07] bg-[#111319] p-3"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => handleLoadSavedReport(rep)}
-                      className="min-w-0 flex-1 text-left"
-                    >
-                      <div className="truncate text-xs font-medium text-white hover:text-[#FF8C5A]">
-                        {rep.title}
-                      </div>
-                      <div className="mt-1 font-mono text-[10px] text-[#6B6B76] tabular-nums">
-                        {rep.citations.length} citations · {new Date(rep.updatedAtMs).toLocaleDateString()}
-                      </div>
-                    </button>
-                    {onDeleteReport && (
-                      <button
-                        type="button"
-                        onClick={() => void onDeleteReport(rep.id)}
-                        className="rounded p-1 text-[#6B6B76] hover:text-rose-400"
-                        title="Delete saved report"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    )}
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
         </div>
       )}
 
@@ -804,209 +1001,393 @@ export const ResearchAssistantView: React.FC<ResearchAssistantViewProps> = ({
         </div>
       )}
 
-      {/* Main Split Workspace: Live Proof-of-Work Telemetry + Report / Plan */}
+      {/* Active Single-Column Investigation & Report Workspace */}
       {session && (
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-          {/* Left Column: Live Sub-Steps, Reasoning, Searches & Citations */}
-          <div className="space-y-4 lg:col-span-4">
-            {/* 4-Stage Research Pipeline & Live Progress Card */}
-            <div className="rounded-xl border border-white/[0.08] bg-[#181A21]/92 p-4">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-white">Investigation Telemetry</span>
+        <div className="space-y-4">
+          {/* Calm Collapsible Investigation Progress Bar (Replaces 5-card cluttered sidebar!) */}
+          <div className="rounded-xl border border-white/[0.08] bg-[#14161D]">
+            <button
+              type="button"
+              onClick={() => setTraceOpen((v) => !v)}
+              className="flex w-full flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-left transition-colors hover:bg-white/[0.02]"
+            >
+              <div className="flex min-w-0 items-center gap-2.5">
+                {traceOpen ? (
+                  <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[#8B91A3]" />
+                ) : (
+                  <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[#8B91A3]" />
+                )}
                 <span
-                  className={`font-mono text-[11px] tabular-nums ${
+                  aria-hidden="true"
+                  className={`h-2 w-2 shrink-0 rounded-full ${
                     phase === 'completed'
-                      ? 'text-emerald-400'
+                      ? 'wb-green-dot-pulse bg-emerald-400'
                       : phase === 'failed'
-                      ? 'text-rose-400'
+                      ? 'bg-rose-400'
                       : phase === 'awaiting_plan_approval'
-                      ? 'text-amber-400'
-                      : 'text-[#FF5516]'
+                      ? 'bg-amber-400'
+                      : 'wb-green-dot-pulse bg-[#FF5516]'
                   }`}
-                >
+                />
+                <span className="text-[12.5px] font-medium text-white">
                   {isRunning ? (
                     <>
-                      Running · <ElapsedTimerText active={isRunning} startedAtMs={runStartedAtMs} />
+                      {phase === 'polling_plan' ? '1. Planning' : 'Investigating'}
+                      <ElapsedTimerText active={isRunning} startedAtMs={runStartedAtMs} prefix=" · " />
                     </>
                   ) : phase === 'awaiting_plan_approval' ? (
-                    'Awaiting Plan Approval'
+                    'Plan ready for approval'
+                  ) : phase === 'completed' ? (
+                    'Investigation verified'
                   ) : (
                     session.status
                   )}
                 </span>
+
+                {/* Compact Inline Pipeline Steps */}
+                <span className="hidden sm:inline-flex items-center gap-1.5 font-mono text-[10.5px] text-[#7D8394]">
+                  {(
+                    [
+                      { key: 'plan', label: 'Plan', state: stageStatus.plan },
+                      { key: 'search', label: 'Search', state: stageStatus.search },
+                      { key: 'verify', label: 'Verify', state: stageStatus.verify },
+                      { key: 'report', label: 'Report', state: stageStatus.report },
+                    ] as const
+                  ).map((st, idx) => (
+                    <React.Fragment key={st.key}>
+                      {idx > 0 && <span className="text-white/20">→</span>}
+                      <span
+                        className={
+                          st.state === 'done'
+                            ? 'text-emerald-300'
+                            : st.state === 'active'
+                            ? 'text-[#FF8C5A]'
+                            : 'text-[#686E80]'
+                        }
+                      >
+                        {st.label}
+                      </span>
+                    </React.Fragment>
+                  ))}
+                </span>
               </div>
 
-              <div className="mt-3 grid grid-cols-2 sm:grid-cols-4 gap-1.5 sm:gap-1 font-mono text-[10.5px] sm:text-[10px]">
-                {(
-                  [
-                    { key: 'plan', label: '1. Plan', state: stageStatus.plan },
-                    { key: 'search', label: '2. Search', state: stageStatus.search },
-                    { key: 'verify', label: '3. Verify', state: stageStatus.verify },
-                    { key: 'report', label: '4. Report', state: stageStatus.report },
-                  ] as const
-                ).map((st) => (
-                  <div
-                    key={st.key}
-                    className={`rounded border px-1.5 py-1 text-center ${
-                      st.state === 'done'
-                        ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
-                        : st.state === 'active'
-                        ? 'border-[#FF5516]/60 bg-[#FF5516]/15 text-white'
-                        : 'border-white/[0.06] bg-[#111319] text-[#6B6B76]'
-                    }`}
-                  >
-                    {st.label}
-                  </div>
-                ))}
-              </div>
+              <span className="font-mono text-[11px] text-[#8E94A6] tabular-nums">
+                {totalSearchQueries} queries · {safeCitations.length} sources · {safeThoughts.length} steps
+              </span>
+            </button>
 
-              <div className="mt-3 grid grid-cols-3 gap-2 font-mono text-[11px] tabular-nums">
-                <div className="rounded-lg border border-white/[0.06] bg-[#111319] p-2.5">
-                  <div className="text-[#6B6B76]">Searches</div>
-                  <div className="mt-0.5 text-sm font-semibold text-white">
-                    {session.searchSteps.reduce((acc, s) => acc + s.queries.length, 0)}
-                  </div>
+            {traceOpen && (
+              <div className="wb-axiom-slide-in border-t border-white/[0.07] px-4 py-3 space-y-3">
+                <div className="flex flex-wrap items-center gap-4 border-b border-white/[0.06] pb-2 text-xs">
+                  {(
+                    [
+                      { id: 'reasoning', label: `Reasoning (${safeThoughts.length})`, icon: Sparkles },
+                      {
+                        id: 'queries',
+                        label: `Queries & Code (${totalSearchQueries + safeCodeSteps.length})`,
+                        icon: Globe,
+                      },
+                      { id: 'sources', label: `Sources (${safeCitations.length})`, icon: BookOpen },
+                    ] as const
+                  ).map((tab) => {
+                    const Icon = tab.icon;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => setTraceTab(tab.id)}
+                        className={`inline-flex items-center gap-1.5 pb-1 font-medium transition-colors ${
+                          traceTab === tab.id
+                            ? 'text-white underline decoration-[#FF5516] decoration-2 underline-offset-8'
+                            : 'text-[#8B91A3] hover:text-white'
+                        }`}
+                      >
+                        <Icon className="h-3.5 w-3.5" />
+                        <span>{tab.label}</span>
+                      </button>
+                    );
+                  })}
                 </div>
-                <div className="rounded-lg border border-white/[0.06] bg-[#111319] p-2.5">
-                  <div className="text-[#6B6B76]">Sources</div>
-                  <div className="mt-0.5 text-sm font-semibold text-white">
-                    {session.citations.length}
+
+                {traceTab === 'reasoning' && (
+                  <div className="max-h-60 space-y-2 overflow-y-auto text-xs leading-relaxed text-[#B6BCCB]">
+                    {safeThoughts.length === 0 ? (
+                      <p className="text-[#7D8394]">No reasoning trace recorded yet.</p>
+                    ) : (
+                      safeThoughts.map((th, idx) => (
+                        <div
+                          key={typeof th === 'string' ? `th_${idx}` : th?.id || `th_${idx}`}
+                          className="rounded-lg border border-white/[0.05] bg-[#0E1016] px-3 py-2"
+                        >
+                          {typeof th === 'string' ? th : th?.text ?? ''}
+                        </div>
+                      ))
+                    )}
                   </div>
-                </div>
-                <div className="rounded-lg border border-white/[0.06] bg-[#111319] p-2.5">
-                  <div className="text-[#6B6B76]">Thoughts</div>
-                  <div className="mt-0.5 text-sm font-semibold text-white">
-                    {session.thoughts.length}
+                )}
+
+                {traceTab === 'queries' && (
+                  <div className="max-h-64 space-y-2.5 overflow-y-auto font-mono text-[11px]">
+                    {safeSearchSteps.length === 0 && safeCodeSteps.length === 0 ? (
+                      <p className="font-sans text-xs text-[#7D8394]">
+                        No queries or code verification steps recorded yet.
+                      </p>
+                    ) : (
+                      <>
+                        {safeSearchSteps.flatMap((step, sIdx) => {
+                          const queries = Array.isArray(step?.queries)
+                            ? step.queries
+                            : typeof step === 'string'
+                            ? [step]
+                            : [];
+                          const stepId =
+                            typeof step === 'string' ? `step_${sIdx}` : step?.id || `step_${sIdx}`;
+                          return queries.map((q, idx) => (
+                            <div
+                              key={`${stepId}_${idx}`}
+                              className="rounded border border-white/[0.06] bg-[#0E1016] px-2.5 py-1.5 text-[#D4D8E4]"
+                            >
+                              {q}
+                            </div>
+                          ));
+                        })}
+                        {safeCodeSteps.map((cs, cIdx) => (
+                          <div
+                            key={cs?.id || `code_step_${cIdx}`}
+                            className="rounded border border-white/[0.06] bg-[#090B10] p-2.5 text-[#D4D8E4]"
+                          >
+                            {cs?.code && (
+                              <pre className="overflow-x-auto text-[10.5px] text-[#A1A8BA]">
+                                <code>{cs.code}</code>
+                              </pre>
+                            )}
+                            {cs?.output && (
+                              <div className="mt-1.5 flex items-start gap-1.5 border-t border-white/[0.06] pt-1.5 text-emerald-300">
+                                <Code2 className="mt-0.5 h-3 w-3 shrink-0" />
+                                <span>{cs.output}</span>
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                      </>
+                    )}
                   </div>
+                )}
+
+                {traceTab === 'sources' && (
+                  <div className="max-h-64 divide-y divide-white/[0.06] overflow-y-auto">
+                    {safeCitations.length === 0 ? (
+                      <p className="text-xs text-[#7D8394]">No cited sources recorded yet.</p>
+                    ) : (
+                      safeCitations.map((src, idx) => {
+                        const srcUrl = typeof src?.url === 'string' ? src.url : '';
+                        const srcTitle =
+                          typeof src?.title === 'string' && src.title.trim()
+                            ? src.title
+                            : safeParseCitationDomain(srcUrl) || `Source ${idx + 1}`;
+                        let safeHref: string | null = null;
+                        try {
+                          const parsed = new URL(srcUrl);
+                          if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+                            safeHref = parsed.toString();
+                          }
+                        } catch {
+                          safeHref = null;
+                        }
+                        return safeHref ? (
+                          <a
+                            key={`${safeHref}-${idx}`}
+                            href={safeHref}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="flex items-start justify-between gap-2 py-2 text-xs hover:text-[#FF8C5A]"
+                          >
+                            <div className="min-w-0">
+                              <div className="font-medium text-white line-clamp-1">
+                                {idx + 1}. {srcTitle}
+                              </div>
+                              <div className="truncate font-mono text-[10.5px] text-[#7D8394]">
+                                {safeHref}
+                              </div>
+                            </div>
+                            <ExternalLink className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#7D8394]" />
+                          </a>
+                        ) : (
+                          <div key={`${srcUrl}-${idx}`} className="py-2 text-xs">
+                            <div className="font-medium text-white">
+                              {idx + 1}. {srcTitle}
+                            </div>
+                            {srcUrl && (
+                              <div className="truncate font-mono text-[10.5px] text-[#7D8394]">
+                                {srcUrl}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Plan Review Banner (Only when awaiting approval) */}
+          {phase === 'awaiting_plan_approval' && (
+            <div className="rounded-xl border border-amber-500/35 bg-[#151109] p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs font-semibold text-amber-300">
+                  <Terminal className="h-4 w-4" />
+                  <span>Review Proposed Plan</span>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => void handleContinuePlan(true)}
+                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-[#FF5516] px-4 text-xs font-semibold text-white hover:bg-[#FF6A33]"
+                >
+                  <Play className="h-3.5 w-3.5" />
+                  <span>Approve &amp; Compile Report</span>
+                </button>
+              </div>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={planFeedback}
+                  onChange={(e) => setPlanFeedback(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && planFeedback.trim()) {
+                      e.preventDefault();
+                      void handleContinuePlan(false);
+                    }
+                  }}
+                  placeholder="Optional: adjust scope or add sub-questions…"
+                  className="min-w-0 flex-1 rounded-lg border border-white/[0.1] bg-[#0B0D12] px-3 py-2 text-xs text-white placeholder-[#6B7182] focus:border-[#FF5516] focus:outline-none"
+                />
+                <button
+                  type="button"
+                  disabled={!planFeedback.trim()}
+                  onClick={() => void handleContinuePlan(false)}
+                  className="rounded-lg border border-white/[0.12] bg-[#14161D] px-3.5 py-2 text-xs font-medium text-white hover:border-white/30 disabled:opacity-40"
+                >
+                  Refine
+                </button>
               </div>
             </div>
+          )}
 
-            {/* Thought Summaries */}
-            {session.thoughts.length > 0 && (
-              <div className="rounded-xl border border-white/[0.08] bg-[#181A21]/92 p-4">
-                <div className="mb-2.5 flex items-center gap-2 text-xs font-semibold text-white">
-                  <Sparkles className="h-3.5 w-3.5 text-[#FF5516]" />
-                  <span>Agent Reasoning Trace</span>
-                </div>
-                <div className="max-h-56 space-y-2 overflow-y-auto pr-1 text-xs leading-relaxed text-[#A1A1AA]">
-                  {session.thoughts.map((th) => (
-                    <div
-                      key={th.id}
-                      className="rounded-lg border border-white/[0.06] bg-[#111319] p-2.5"
+          {/* Clean Full-Width Compiled Report Surface */}
+          <div className="rounded-2xl border border-white/[0.08] bg-[#161820]/95 p-5 sm:p-7">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.07] pb-3.5">
+              <div className="flex items-center gap-2">
+                {phase === 'completed' ? (
+                  <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+                ) : (
+                  <FileText className="h-4 w-4 text-[#FF5516]" />
+                )}
+                <h2 className="font-display text-base font-semibold text-white">
+                  {phase === 'awaiting_plan_approval'
+                    ? 'Proposed Investigation Plan'
+                    : 'Research Report'}
+                </h2>
+              </div>
+
+              {safeReportMarkdown && (
+                <div className="flex flex-wrap items-center gap-2">
+                  {phase === 'completed' && onDiscussInChat && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const excerpt = safeReportMarkdown.slice(0, 1400);
+                        onDiscussInChat(
+                          `Solve and auto-configure the quantum computer mesh based on this Deep Research report:\n\nQuestion: ${question}\n\nSummary Excerpt:\n${excerpt}`,
+                        );
+                      }}
+                      className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg bg-[#FF5516] px-3 text-xs font-medium text-white hover:bg-[#FF6A33]"
                     >
-                      {th.text}
-                    </div>
-                  ))}
+                      <MessageSquare className="h-3.5 w-3.5" />
+                      <span>Continue in Chat</span>
+                    </button>
+                  )}
+                  {phase === 'completed' && onSaveReport && (
+                    <button
+                      type="button"
+                      disabled={savingToCloud}
+                      onClick={() => void handleSaveCloudReport()}
+                      className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#111319] px-3 text-xs text-emerald-300 hover:border-emerald-400/40 disabled:opacity-50"
+                    >
+                      <Save className="h-3.5 w-3.5" />
+                      <span>{savingToCloud ? 'Saving…' : 'Save'}</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={handleCopyMarkdown}
+                    className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#111319] px-2.5 text-xs text-[#C8CDD9] hover:text-white"
+                  >
+                    {copiedReport ? (
+                      <Check className="h-3.5 w-3.5 text-emerald-400" />
+                    ) : (
+                      <Copy className="h-3.5 w-3.5" />
+                    )}
+                    <span>{copiedReport ? 'Copied' : 'Copy'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleDownloadMarkdown}
+                    className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#111319] px-2.5 text-xs text-[#C8CDD9] hover:text-white"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    <span>.md</span>
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {safeReportMarkdown ? (
+              <article className="mt-5 max-w-[68ch]">
+                <MarkdownRenderer
+                  markdown={safeReportMarkdown}
+                  onLoadQasmToComposer={onLoadQasmToComposer}
+                />
+              </article>
+            ) : (
+              <div className="flex flex-col items-center justify-center py-14 text-center">
+                <Loader2 className="h-5 w-5 animate-spin text-[#FF5516]" />
+                <div className="mt-3 text-sm font-medium text-white">
+                  {phase === 'polling_plan'
+                    ? 'Drafting research plan…'
+                    : 'Synthesizing & verifying report…'}
+                </div>
+                <div className="mt-1 font-mono text-xs text-[#7D8394] tabular-nums">
+                  <ElapsedTimerText active={isRunning} startedAtMs={runStartedAtMs} />
                 </div>
               </div>
             )}
 
-            {/* Search Queries & Code Steps */}
-            {(session.searchSteps.length > 0 || session.codeSteps.length > 0) && (
-              <div className="rounded-xl border border-white/[0.08] bg-[#181A21]/92 p-4 space-y-3">
-                {session.searchSteps.length > 0 && (
-                  <div>
-                    <div className="mb-2 flex items-center gap-2 text-xs font-semibold text-white">
-                      <Globe className="h-3.5 w-3.5 text-emerald-400" />
-                      <span>Web Search Queries</span>
-                    </div>
-                    <div className="max-h-40 space-y-1.5 overflow-y-auto font-mono text-[11px] text-[#D4D4DC]">
-                      {session.searchSteps.flatMap((step) =>
-                        step.queries.map((q, idx) => (
-                          <div
-                            key={`${step.id}_${idx}`}
-                            className="rounded border border-white/[0.06] bg-[#111319] px-2.5 py-1.5"
-                          >
-                            {q}
-                          </div>
-                        )),
-                      )}
-                    </div>
-                  </div>
-                )}
-
-                {session.codeSteps.length > 0 && (
-                  <div>
-                    <div className="mb-2 flex items-center gap-2 text-xs font-semibold text-white">
-                      <Code2 className="h-3.5 w-3.5 text-amber-400" />
-                      <span>Code Execution Verification</span>
-                    </div>
-                    <div className="max-h-48 space-y-2 overflow-y-auto font-mono text-[11px]">
-                      {session.codeSteps.map((cs) => (
-                        <div
-                          key={cs.id}
-                          className="rounded border border-white/[0.06] bg-[#050507] p-2.5 text-[#D4D4DC]"
-                        >
-                          {cs.code && (
-                            <pre className="overflow-x-auto text-[10.5px] text-[#A1A1AA]">
-                              <code>{cs.code}</code>
-                            </pre>
-                          )}
-                          {cs.output && (
-                            <div className="mt-1.5 border-t border-white/[0.06] pt-1.5 text-emerald-300">
-                              {cs.output}
-                            </div>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* Cited Sources Panel */}
-            {session.citations.length > 0 && (
-              <div className="rounded-xl border border-white/[0.08] bg-[#181A21]/92 p-4">
-                <div className="mb-2.5 flex items-center gap-2 text-xs font-semibold text-white">
-                  <BookOpen className="h-3.5 w-3.5 text-[#FF5516]" />
-                  <span>Cited Sources ({session.citations.length})</span>
+            {safeImages.length > 0 && (
+              <div className="mt-6 space-y-3 border-t border-white/[0.08] pt-5">
+                <div className="text-xs font-semibold text-white">
+                  Figures ({safeImages.length})
                 </div>
-                <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
-                  {session.citations.map((src, idx) => {
-                    let safeHref: string | null = null;
-                    try {
-                      const parsed = new URL(src.url);
-                      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
-                        safeHref = parsed.toString();
-                      }
-                    } catch {
-                      safeHref = null;
-                    }
-                    if (!safeHref) {
-                      return (
-                        <div
-                          key={`${src.url}-${idx}`}
-                          className="block rounded-lg border border-white/[0.06] bg-[#111319] p-2.5"
-                        >
-                          <div className="text-xs font-medium text-white line-clamp-2">
-                            {idx + 1}. {src.title}
-                          </div>
-                          <div className="mt-1 truncate font-mono text-[10.5px] text-[#6B6B76]">
-                            {src.url}
-                          </div>
-                        </div>
-                      );
-                    }
+                <div className="grid grid-cols-1 gap-4">
+                  {safeImages.map((img, iIdx) => {
+                    const src = img?.data
+                      ? `data:${img?.mimeType || 'image/png'};base64,${img.data}`
+                      : img?.uri;
+                    if (!src) return null;
                     return (
-                      <a
-                        key={`${safeHref}-${idx}`}
-                        href={safeHref}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="block rounded-lg border border-white/[0.06] bg-[#111319] p-2.5 transition-colors hover:border-[#FF5516]/50"
+                      <div
+                        key={img?.id || `fig_${iIdx}`}
+                        className="overflow-hidden rounded-lg border border-white/[0.08] bg-[#090B10] p-2"
                       >
-                        <div className="flex items-start justify-between gap-2">
-                          <span className="text-xs font-medium text-white line-clamp-2">
-                            {idx + 1}. {src.title}
-                          </span>
-                          <ExternalLink className="h-3 w-3 shrink-0 text-[#8E8E98]" />
-                        </div>
-                        <div className="mt-1 truncate font-mono text-[10.5px] text-[#6B6B76]">
-                          {safeHref}
-                        </div>
-                      </a>
+                        <img
+                          src={src}
+                          alt="Research data visualization"
+                          referrerPolicy="no-referrer"
+                          className="max-h-[420px] w-full object-contain"
+                        />
+                      </div>
                     );
                   })}
                 </div>
@@ -1014,239 +1395,66 @@ export const ResearchAssistantView: React.FC<ResearchAssistantViewProps> = ({
             )}
           </div>
 
-          {/* Right Column: Plan Approval or Compiled Structured Report */}
-          <div className="space-y-4 lg:col-span-8">
-            {/* Collaborative Planning Controls */}
-            {phase === 'awaiting_plan_approval' && (
-              <div className="rounded-xl border border-amber-500/40 bg-[#151109] p-5">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex items-center gap-2 text-sm font-semibold text-amber-300">
-                    <Terminal className="h-4 w-4" />
-                    <span>Research Plan Ready for Review</span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => void handleContinuePlan(true)}
-                    className="flex items-center gap-1.5 rounded-lg bg-[#FF5516] px-4 py-2 text-xs font-semibold text-white hover:bg-[#FF6A33]"
-                  >
-                    <Play className="h-3.5 w-3.5" />
-                    <span>Approve &amp; Compile Report</span>
-                  </button>
-                </div>
-
-                <div className="mt-3 flex gap-2">
-                  <input
-                    type="text"
-                    value={planFeedback}
-                    onChange={(e) => setPlanFeedback(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' && planFeedback.trim()) {
-                        e.preventDefault();
-                        void handleContinuePlan(false);
-                      }
-                    }}
-                    placeholder="Optional: adjust scope, add sub-questions, or emphasize specific benchmarks..."
-                    className="min-w-0 flex-1 rounded-lg border border-white/[0.12] bg-[#070709] px-3 py-2 text-xs text-white placeholder-[#6B6B76] focus:border-[#FF5516] focus:outline-none"
-                  />
-                  <button
-                    type="button"
-                    disabled={!planFeedback.trim()}
-                    onClick={() => void handleContinuePlan(false)}
-                    className="rounded-lg border border-white/[0.14] bg-[#141418] px-3.5 py-2 text-xs font-medium text-white hover:border-white/30 disabled:opacity-40"
-                  >
-                    Refine Plan
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {/* Main Report Surface */}
-            <div className="rounded-xl border border-white/[0.08] bg-[#181A21]/92 p-6">
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.07] pb-4">
-                <div className="flex items-center gap-2">
-                  {phase === 'completed' ? (
-                    <CheckCircle2 className="h-4 w-4 text-emerald-400" />
-                  ) : (
-                    <FileText className="h-4 w-4 text-[#FF5516]" />
-                  )}
-                  <span className="font-display text-base font-semibold text-white">
-                    {phase === 'awaiting_plan_approval'
-                      ? 'Proposed Investigation Plan'
-                      : 'Compiled Research Report'}
-                  </span>
-                </div>
-
-                {session.reportMarkdown && (
-                  <div className="flex flex-wrap items-center gap-2">
-                    {phase === 'completed' && onSaveReport && (
-                      <button
-                        type="button"
-                        disabled={savingToCloud}
-                        onClick={() => void handleSaveCloudReport()}
-                        className="flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-1.5 text-xs font-medium text-emerald-300 hover:bg-emerald-500/20 disabled:opacity-50"
-                      >
-                        <Save className="h-3.5 w-3.5" />
-                        <span>{savingToCloud ? 'Saving...' : 'Save to Cloud'}</span>
-                      </button>
-                    )}
-                    {phase === 'completed' && onDiscussInChat && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const excerpt = session.reportMarkdown.slice(0, 1400);
-                          onDiscussInChat(
-                            `Discuss and derive actionable OpenQASM / Q15 envelope recommendations from this Deep Research report:\n\nQuestion: ${question}\n\nSummary Excerpt:\n${excerpt}`,
-                          );
-                        }}
-                        className="flex items-center gap-1.5 rounded-lg border border-[#FF5516]/50 bg-[#FF5516]/12 px-3 py-1.5 text-xs font-medium text-white hover:bg-[#FF5516]/25"
-                      >
-                        <MessageSquare className="h-3.5 w-3.5 text-[#FF5516]" />
-                        <span>Discuss in Copilot</span>
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={handleCopyMarkdown}
-                      className="flex items-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#111116] px-3 py-1.5 text-xs text-[#D4D4DC] hover:text-white"
+          {/* Clean Follow-Up Input Bar */}
+          {phase === 'completed' && (
+            <div className="rounded-xl border border-white/[0.08] bg-[#14161D] p-4 space-y-3">
+              {safeFollowups.length > 0 && (
+                <div className="space-y-2.5">
+                  {safeFollowups.map((turn, fIdx) => (
+                    <div
+                      key={turn?.id || `followup_${fIdx}`}
+                      className={`rounded-lg px-3.5 py-2.5 text-[13px] leading-relaxed ${
+                        turn?.role === 'user'
+                          ? 'ml-8 border border-white/[0.08] bg-[#1B1E28] text-white'
+                          : turn?.error
+                          ? 'border border-rose-500/35 bg-[#1C0E12] text-rose-200'
+                          : 'border border-white/[0.06] bg-[#0F1117] text-[#D8DCE8]'
+                      }`}
                     >
-                      {copiedReport ? (
-                        <Check className="h-3.5 w-3.5 text-emerald-400" />
+                      {turn?.role === 'user' ? (
+                        <div>{turn?.content ?? ''}</div>
                       ) : (
-                        <Copy className="h-3.5 w-3.5" />
+                        <MarkdownRenderer
+                          markdown={typeof turn?.content === 'string' ? turn.content : ''}
+                          onLoadQasmToComposer={onLoadQasmToComposer}
+                          compact={true}
+                        />
                       )}
-                      <span>{copiedReport ? 'Copied' : 'Copy MD'}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleDownloadMarkdown}
-                      className="flex items-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#111116] px-3 py-1.5 text-xs text-[#D4D4DC] hover:text-white"
-                    >
-                      <Download className="h-3.5 w-3.5" />
-                      <span>Export .md</span>
-                    </button>
-                  </div>
-                )}
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  value={followupInput}
+                  onChange={(e) => setFollowupInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && followupInput.trim()) {
+                      e.preventDefault();
+                      void handleAskFollowup();
+                    }
+                  }}
+                  placeholder={`Ask a follow-up (${TOKEN_FEE_SCHEDULE.research_followup.unitLabel})…`}
+                  className="min-h-[40px] min-w-0 flex-1 rounded-lg border border-white/[0.1] bg-[#0B0D12] px-3.5 text-xs text-white placeholder-[#6D7384] focus:border-[#FF5516] focus:outline-none"
+                />
+                <button
+                  type="button"
+                  disabled={!followupInput.trim() || followupBusy}
+                  onClick={() => void handleAskFollowup()}
+                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#FF5516] text-white hover:bg-[#FF6A33] disabled:bg-white/[0.08] disabled:text-[#6B6B76]"
+                  aria-label="Send follow-up question"
+                >
+                  {followupBusy ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <ArrowUp className="h-4 w-4" />
+                  )}
+                </button>
               </div>
-
-              {session.reportMarkdown ? (
-                <article className="mt-4">
-                  <MarkdownRenderer
-                    markdown={session.reportMarkdown}
-                    onLoadQasmToComposer={onLoadQasmToComposer}
-                    compact={true}
-                  />
-                </article>
-              ) : (
-                <div className="flex flex-col items-center justify-center py-16 text-center">
-                  <Loader2 className="h-6 w-6 animate-spin text-[#FF5516]" />
-                  <div className="mt-3 text-sm font-medium text-white">
-                    {phase === 'polling_plan'
-                      ? 'Drafting structured research plan...'
-                      : 'Executing autonomous web searches & compiling report...'}
-                  </div>
-                  <div className="mt-1 font-mono text-xs text-[#6B6B76] tabular-nums">
-                    Elapsed <ElapsedTimerText active={isRunning} startedAtMs={runStartedAtMs} /> · Interaction {session.interactionId.slice(0, 14)}...
-                  </div>
-                </div>
-              )}
-
-              {/* Generated Visualization Charts */}
-              {session.images.length > 0 && (
-                <div className="mt-6 space-y-4 border-t border-white/[0.08] pt-5">
-                  <div className="text-xs font-semibold text-white">
-                    Generated Figures ({session.images.length})
-                  </div>
-                  <div className="grid grid-cols-1 gap-4">
-                    {session.images.map((img) => {
-                      const src = img.data
-                        ? `data:${img.mimeType};base64,${img.data}`
-                        : img.uri;
-                      if (!src) return null;
-                      return (
-                        <div
-                          key={img.id}
-                          className="overflow-hidden rounded-lg border border-white/[0.08] bg-[#050507] p-2"
-                        >
-                          <img
-                            src={src}
-                            alt="Research data visualization"
-                            className="max-h-[420px] w-full object-contain"
-                          />
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
             </div>
-
-            {/* Follow-up Clarification Thread */}
-            {phase === 'completed' && (
-              <div className="rounded-xl border border-white/[0.08] bg-[#181A21]/92 p-5">
-                <div className="text-xs font-semibold text-white">
-                  Follow-Up on Compiled Report
-                </div>
-
-                {followups.length > 0 && (
-                  <div className="mt-3 space-y-3">
-                    {followups.map((turn) => (
-                      <div
-                        key={turn.id}
-                        className={`rounded-lg border p-3.5 text-xs ${
-                          turn.role === 'user'
-                            ? 'border-white/[0.08] bg-[#14141A] text-white'
-                            : turn.error
-                            ? 'border-rose-500/40 bg-[#180B0E] text-rose-200'
-                            : 'border-white/[0.07] bg-[#111319] text-[#D4D4DC]'
-                        }`}
-                      >
-                        {turn.role === 'user' ? (
-                          <div>{turn.content}</div>
-                        ) : (
-                          <div>
-                            <MarkdownRenderer
-                              markdown={turn.content}
-                              onLoadQasmToComposer={onLoadQasmToComposer}
-                              compact={true}
-                            />
-                          </div>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                <div className="mt-3 flex items-center gap-2">
-                  <input
-                    type="text"
-                    value={followupInput}
-                    onChange={(e) => setFollowupInput(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' && followupInput.trim()) {
-                        e.preventDefault();
-                        void handleAskFollowup();
-                      }
-                    }}
-                    placeholder={`Ask a follow-up (${TOKEN_FEE_SCHEDULE.research_followup.unitLabel})...`}
-                    className="min-w-0 flex-1 rounded-lg border border-white/[0.1] bg-[#111319] px-3.5 py-2 text-xs text-white placeholder-[#6B6B76] focus:border-[#FF5516] focus:outline-none"
-                  />
-                  <button
-                    type="button"
-                    disabled={!followupInput.trim() || followupBusy}
-                    onClick={() => void handleAskFollowup()}
-                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#FF5516] text-white hover:bg-[#FF6A33] disabled:bg-white/[0.08] disabled:text-[#6B6B76]"
-                    aria-label="Send follow-up question"
-                  >
-                    {followupBusy ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <ArrowUp className="h-3.5 w-3.5" />
-                    )}
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
+          )}
         </div>
       )}
     </div>
