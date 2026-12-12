@@ -224,7 +224,7 @@ export const MultiQpuMeshModal: React.FC<MultiQpuMeshModalProps> = ({
 
   const copyInvite = () => {
     if (!activeMesh) return;
-    const text = `WorkBench Multi-QPU Mesh\nMesh ID: ${activeMesh.id}\nJoin Code: ${activeMesh.joinCode}`;
+    const text = `WorkBenchQ Multi-QPU Mesh\nMesh ID: ${activeMesh.id}\nJoin Code: ${activeMesh.joinCode}`;
     navigator.clipboard?.writeText(text).catch(() => {});
     setCopiedInvite(true);
     setTimeout(() => setCopiedInvite(false), 1600);

@@ -11,82 +11,11 @@ import {
   WgpuAdapterDiagnostics,
 } from '../types/workbench';
 
-// Lightweight structural WebGPU interfaces so TypeScript compiles cleanly without ambient @webgpu/types
-interface GpuBufferLike {
-  size: number;
-  mapAsync(mode: number): Promise<void>;
-  getMappedRange(): ArrayBuffer;
-  unmap(): void;
-  destroy(): void;
-}
-
-interface GpuBindGroupLike {}
-interface GpuBindGroupLayoutLike {}
-
-interface GpuComputePassLike {
-  setPipeline(pipeline: unknown): void;
-  setBindGroup(index: number, bg: GpuBindGroupLike): void;
-  dispatchWorkgroups(x: number, y?: number, z?: number): void;
-  end(): void;
-}
-
-interface GpuCommandEncoderLike {
-  clearBuffer(buffer: GpuBufferLike, offset?: number, size?: number): void;
-  beginComputePass(): GpuComputePassLike;
-  copyBufferToBuffer(src: GpuBufferLike, srcOff: number, dst: GpuBufferLike, dstOff: number, size: number): void;
-  finish(): unknown;
-}
-
-interface GpuShaderModuleLike {
-  getCompilationInfo?: () => Promise<{ messages?: Array<{ type?: string; message?: string }> }>;
-}
-
-interface GpuComputePipelineLike {
-  getBindGroupLayout(idx: number): GpuBindGroupLayoutLike;
-}
-
-interface GpuDeviceLike {
-  limits: { maxStorageBufferBindingSize: number };
-  lost?: Promise<{ reason?: string; message?: string }>;
-  queue: {
-    writeBuffer(buffer: GpuBufferLike, offset: number, data: BufferSource): void;
-    submit(cmds: unknown[]): void;
-  };
-  createShaderModule(desc: { label?: string; code: string }): GpuShaderModuleLike;
-  createComputePipeline(desc: {
-    label?: string;
-    layout: 'auto';
-    compute: { module: GpuShaderModuleLike; entryPoint: string };
-  }): GpuComputePipelineLike;
-  createComputePipelineAsync?: (desc: {
-    label?: string;
-    layout: 'auto';
-    compute: { module: GpuShaderModuleLike; entryPoint: string };
-  }) => Promise<GpuComputePipelineLike>;
-  createBuffer(desc: { label?: string; size: number; usage: number }): GpuBufferLike;
-  createBindGroup(desc: {
-    label?: string;
-    layout: GpuBindGroupLayoutLike;
-    entries: Array<{ binding: number; resource: { buffer: GpuBufferLike } }>;
-  }): GpuBindGroupLike;
-  createCommandEncoder(): GpuCommandEncoderLike;
-}
-
-function hashWgslKey(source: string): string {
-  let h = 0x811c9dc5;
-  for (let i = 0; i < source.length; i++) {
-    h ^= source.charCodeAt(i);
-    h = Math.imul(h, 0x01000193);
-  }
-  return `leap_${(h >>> 0).toString(16).padStart(8, '0')}`;
-}
-
-interface DeviceShaderCacheEntry {
-  modules: Map<string, GpuShaderModuleLike>;
-  pipelines: Map<string, Promise<GpuComputePipelineLike>>;
-}
-
-const gaterDeviceShaderCache = new WeakMap<GpuDeviceLike, DeviceShaderCacheEntry>();
+import {
+  ComputePipelineRequest,
+  SharedGpuAdapterInfo,
+  webgpuPipelineCache,
+} from './webgpuPipelineCache';
 
 const GPU_BUFFER_USAGE = {
   MAP_READ: 0x0001,
@@ -149,6 +78,24 @@ fn gate_packed(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
 }
 `;
+
+export const LEAP_GATER_KERNEL_REQUEST: ComputePipelineRequest = {
+  label: 'workbench-gate-packed',
+  sourceCode: WGSL_LEAP_GATER,
+  entryPoint: 'gate_packed',
+  priority: 'critical',
+  bindings: [
+    { binding: 0, type: 'uniform' },
+    { binding: 1, type: 'read-only-storage' },
+    { binding: 2, type: 'read-only-storage' },
+    { binding: 3, type: 'storage' },
+    { binding: 4, type: 'storage' },
+    { binding: 5, type: 'storage' },
+    { binding: 6, type: 'storage' },
+  ],
+};
+
+webgpuPipelineCache.registerKernel(LEAP_GATER_KERNEL_REQUEST);
 
 export function mixU32(a: number, b: number): number {
   let x = (a ^ Math.imul(b >>> 0, 2654435761)) >>> 0;
@@ -225,43 +172,43 @@ export function chainWindowHash(
 }
 
 interface GpuPipelineState {
-  device: GpuDeviceLike;
-  pipeline: { getBindGroupLayout(idx: number): GpuBindGroupLayoutLike };
+  device: GPUDevice;
+  pipeline: GPUComputePipeline;
+  bindGroupLayout: GPUBindGroupLayout;
   capacityTiles: number;
   bitmaskWords: number;
-  uniformBuf: GpuBufferLike;
-  actualBuf: GpuBufferLike;
-  ticksBuf: GpuBufferLike;
-  predBuf: GpuBufferLike;
-  outDeltasBuf: GpuBufferLike;
-  outBitmaskBuf: GpuBufferLike;
-  windowDigestBuf: GpuBufferLike;
-  stagingBitmaskBuf: GpuBufferLike;
-  stagingDigestBuf: GpuBufferLike;
-  bindGroup: GpuBindGroupLike;
-}
-
-interface AdapterMeta {
-  supported: boolean;
-  vendor: string;
-  architecture: string;
-  device: string;
-  description: string;
-  maxStorageBufferBindingSize: number;
-  maxComputeWorkgroupSizeX: number;
-  maxComputeInvocationsPerWorkgroup: number;
+  uniformBuf: GPUBuffer;
+  actualBuf: GPUBuffer;
+  ticksBuf: GPUBuffer;
+  predBuf: GPUBuffer;
+  outDeltasBuf: GPUBuffer;
+  outBitmaskBuf: GPUBuffer;
+  windowDigestBuf: GPUBuffer;
+  stagingBitmaskBuf: GPUBuffer;
+  stagingDigestBuf: GPUBuffer;
+  bindGroup: GPUBindGroup;
 }
 
 export class HybridGaterEngine {
   private gpu: GpuPipelineState | null = null;
   private initInFlight: Promise<ComputeBackendKind> | null = null;
-  private cachedAdapterMeta: AdapterMeta | null = null;
+  private cachedAdapterMeta: SharedGpuAdapterInfo | null = null;
   private rollingTraceHash = '0000000000000000000000000000000000000000000000000000000000000000';
   public gpuInitNote = 'Initializing WebGPU adapter check...';
   private uniformScratch = new Int32Array(4);
   private actualScratch = new Int32Array(0);
   private ticksScratch = new Uint32Array(0);
   private predScratch = new Int32Array(0);
+  private deviceLostUnsubscribed = false;
+
+  constructor() {
+    webgpuPipelineCache.onDeviceLost((reason) => {
+      if (!this.deviceLostUnsubscribed && this.gpu) {
+        this.disposeGpu();
+        this.gpuInitNote = `WebGPU device lost (${reason || 'reset'}); bit-exact Q15 CPU fallback active`;
+      }
+    });
+  }
 
   public disposeGpu(): void {
     const prev = this.gpu;
@@ -302,112 +249,41 @@ export class HybridGaterEngine {
         return 'cpu';
       }
 
-      const gpuApi = (navigator as unknown as {
-        gpu?: {
-          requestAdapter: (opts?: { powerPreference?: string }) => Promise<{
-            info?: { vendor?: string; architecture?: string; device?: string; description?: string };
-            limits: {
-              maxStorageBufferBindingSize: number;
-              maxComputeWorkgroupSizeX?: number;
-              maxComputeInvocationsPerWorkgroup?: number;
-            };
-            requestDevice: () => Promise<GpuDeviceLike>;
-          } | null>;
-        };
-      }).gpu;
-
-      if (!gpuApi) {
+      if (!navigator.gpu) {
         this.gpuInitNote = 'WebGPU unavailable in this browser; using bit-exact Q15 CPU fallback';
         return 'cpu';
       }
 
-      const existingDevice = this.gpu?.device ?? null;
       this.disposeGpu();
 
       try {
-        const adapter = await gpuApi.requestAdapter({ powerPreference: 'high-performance' });
-        if (!adapter) {
-          this.cachedAdapterMeta = {
-            supported: false,
-            vendor: 'Unavailable',
-            architecture: 'CPU Q15 Parity Fallback',
-            device: 'Deterministic Host Integer ALU',
-            description: 'Browser WebGPU adapter not detected',
-            maxStorageBufferBindingSize: 0,
-            maxComputeWorkgroupSizeX: 0,
-            maxComputeInvocationsPerWorkgroup: 0,
-          };
+        // Reuse the single shared WebGPU device, explicit pipeline layout, and persistent shader cache
+        const compiled = await webgpuPipelineCache.getOrCompilePipeline(LEAP_GATER_KERNEL_REQUEST);
+        const adapterInfo = compiled?.adapterInfo ?? webgpuPipelineCache.getAdapterInfoSync();
+        if (adapterInfo) {
+          this.cachedAdapterMeta = adapterInfo;
+        }
+
+        if (!compiled) {
           this.gpuInitNote = 'No WebGPU hardware adapter found; using bit-exact Q15 CPU fallback';
           return 'cpu';
         }
 
-        this.cachedAdapterMeta = {
-          supported: true,
-          vendor: adapter.info?.vendor || 'WebGPU Hardware Vendor',
-          architecture: adapter.info?.architecture || 'WGSL Compute Architecture',
-          device: adapter.info?.device || 'Browser GPU Adapter',
-          description: adapter.info?.description || 'WebGPU Compute Device',
-          maxStorageBufferBindingSize: adapter.limits.maxStorageBufferBindingSize ?? 0,
-          maxComputeWorkgroupSizeX: adapter.limits.maxComputeWorkgroupSizeX ?? 256,
-          maxComputeInvocationsPerWorkgroup: adapter.limits.maxComputeInvocationsPerWorkgroup ?? 256,
-        };
-
         const requiredBytes = cap * 4;
-        if (requiredBytes > adapter.limits.maxStorageBufferBindingSize) {
+        if (requiredBytes > compiled.adapterInfo.maxStorageBufferBindingSize) {
           this.gpuInitNote = 'Adapter storage buffer limit exceeded; using bit-exact Q15 CPU fallback';
           return 'cpu';
         }
 
-        const device = existingDevice ?? (await adapter.requestDevice());
-        let cacheEntry = gaterDeviceShaderCache.get(device);
-        if (!cacheEntry) {
-          cacheEntry = { modules: new Map(), pipelines: new Map() };
-          gaterDeviceShaderCache.set(device, cacheEntry);
-        }
-
-        const wgslHash = hashWgslKey(WGSL_LEAP_GATER);
-        const pipelineKey = `${wgslHash}:gate_packed`;
-        let pipelinePromise = cacheEntry.pipelines.get(pipelineKey);
-        if (!pipelinePromise) {
-          let module = cacheEntry.modules.get(wgslHash);
-          if (!module) {
-            module = device.createShaderModule({ label: `workbench-leap-${wgslHash}`, code: WGSL_LEAP_GATER });
-            cacheEntry.modules.set(wgslHash, module);
-          }
-          const compiledModule = module;
-          pipelinePromise = (async () => {
-            if (typeof device.createComputePipelineAsync === 'function') {
-              return device.createComputePipelineAsync({
-                label: 'workbench-gate-packed',
-                layout: 'auto',
-                compute: { module: compiledModule, entryPoint: 'gate_packed' },
-              });
-            }
-            return device.createComputePipeline({
-              label: 'workbench-gate-packed',
-              layout: 'auto',
-              compute: { module: compiledModule, entryPoint: 'gate_packed' },
-            });
-          })();
-          cacheEntry.pipelines.set(pipelineKey, pipelinePromise);
-        }
-
-        let pipeline: GpuComputePipelineLike;
-        try {
-          pipeline = await pipelinePromise;
-        } catch (err) {
-          cacheEntry.pipelines.delete(pipelineKey);
-          throw err;
-        }
-
+        const { device, pipeline, bindGroupLayout } = compiled;
         const bitmaskWords = Math.ceil(cap / 32);
         const tileBytes = cap * 4;
         const maskBytes = bitmaskWords * 4;
         const digestBytes = 32;
 
-        const createdBuffers: GpuBufferLike[] = [];
+        const createdBuffers: GPUBuffer[] = [];
         try {
-          const track = (buf: GpuBufferLike) => {
+          const track = (buf: GPUBuffer) => {
             createdBuffers.push(buf);
             return buf;
           };
@@ -478,7 +354,7 @@ export class HybridGaterEngine {
 
           const bindGroup = device.createBindGroup({
             label: 'leap-bg',
-            layout: pipeline.getBindGroupLayout(0),
+            layout: bindGroupLayout,
             entries: [
               { binding: 0, resource: { buffer: uniformBuf } },
               { binding: 1, resource: { buffer: actualBuf } },
@@ -493,6 +369,7 @@ export class HybridGaterEngine {
           const state: GpuPipelineState = {
             device,
             pipeline,
+            bindGroupLayout,
             capacityTiles: cap,
             bitmaskWords,
             uniformBuf,
@@ -508,14 +385,12 @@ export class HybridGaterEngine {
           };
           this.gpu = state;
 
-          device.lost?.then((info) => {
-            if (this.gpu === state) {
-              this.disposeGpu();
-              this.gpuInitNote = `WebGPU device lost (${info?.reason || 'reset'}); bit-exact Q15 CPU fallback active`;
-            }
-          });
-
-          this.gpuInitNote = `WebGPU compute active (${cap} tile slots, WGSL atomicOr bitmask)`;
+          const cacheNote = compiled.fromMemoryCache
+            ? 'L1 pipeline cache hit'
+            : compiled.warmedFromStorage
+              ? `manifest-warm ${compiled.compileMs}ms`
+              : `async ${compiled.compileMs}ms`;
+          this.gpuInitNote = `WebGPU compute active (${cap} tile slots, explicit layout · ${cacheNote})`;
           return 'webgpu';
         } catch (err) {
           for (const b of createdBuffers) {

@@ -68,7 +68,7 @@ export const DEFAULT_JEPA_CONFIG: JepaConfig = {
 const INITIAL_ONLINE_WEIGHTS = [16384, 14800, 17920, 13400, 15200, 16900, 14100, 15800];
 const INITIAL_PREDICTOR_WEIGHTS = [15900, 14600, 16800, 14200, 15100, 16200, 14900, 15600];
 
-export const WGSL_JEPA_PREDICTOR = `// WorkBench Q15 Joint-Embedding Predictive Architecture (JEPA) Kernel
+export const WGSL_JEPA_PREDICTOR = `// WorkBenchQ Q15 Joint-Embedding Predictive Architecture (JEPA) Kernel
 // Encodes unmasked context tiles -> predicts masked target embeddings s_y_hat = P_phi(s_x, z)
 // Zero pixel/statevector reconstruction; weights are read-only during dispatch (EMA runs post-pass).
 struct JepaUniforms {

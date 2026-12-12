@@ -391,15 +391,17 @@ export function createJepaResearchSession(input: {
   sessionOwnerKey?: string;
   rootDir?: string;
 }): JepaResearchSession {
-  const id = `jepa_res_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`;
+  const id = `jepa_res_${Date.now().toString(36)}_${crypto.randomBytes(12).toString('hex')}`;
   const candidatePrior = input.previousInteractionId
     ? sessionStore.get(input.previousInteractionId)
     : undefined;
   const prior =
     candidatePrior &&
-    (!candidatePrior.sessionOwnerKey ||
-      !input.sessionOwnerKey ||
-      candidatePrior.sessionOwnerKey === input.sessionOwnerKey)
+    candidatePrior.sessionOwnerKey &&
+    candidatePrior.sessionOwnerKey !== 'anon' &&
+    input.sessionOwnerKey &&
+    input.sessionOwnerKey !== 'anon' &&
+    candidatePrior.sessionOwnerKey === input.sessionOwnerKey
       ? candidatePrior
       : undefined;
 
@@ -485,13 +487,15 @@ export function answerJepaResearchFollowup(input: {
   const candidatePrior = sessionStore.get(input.previousInteractionId);
   const prior =
     candidatePrior &&
-    (!candidatePrior.sessionOwnerKey ||
-      !input.sessionOwnerKey ||
-      candidatePrior.sessionOwnerKey === input.sessionOwnerKey)
+    candidatePrior.sessionOwnerKey &&
+    candidatePrior.sessionOwnerKey !== 'anon' &&
+    input.sessionOwnerKey &&
+    input.sessionOwnerKey !== 'anon' &&
+    candidatePrior.sessionOwnerKey === input.sessionOwnerKey
       ? candidatePrior
       : undefined;
 
-  const followupId = `jepa_fu_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`;
+  const followupId = `jepa_fu_${Date.now().toString(36)}_${crypto.randomBytes(8).toString('hex')}`;
   const slug = slugifyTopic(input.question);
   const theorem = prior?.theoremName ?? `research_${slug}_bound`;
   const sha = prior?.statementSha256?.slice(0, 12) || 'tier1_verified';

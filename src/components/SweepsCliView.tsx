@@ -66,7 +66,7 @@ export const SweepsCliView: React.FC<SweepsCliViewProps> = ({
   ]);
   const [historyIdx, setHistoryIdx] = useState<number>(-1);
   const [cliLog, setCliLog] = useState<string[]>([
-    'WorkBench CLI ready. Try `eps=64 delta=2048 resync=16 ticks=16`, `tight drift`, `balanced`, `sweep`, `status`, or `clear`.',
+    'WorkBenchQ CLI ready. Try `eps=64 delta=2048 resync=16 ticks=16`, `tight drift`, `balanced`, `sweep`, `status`, or `clear`.',
   ]);
   const [spec, setSpec] = useState<CliRunSpec>({
     epsQ15: envelope.epsQ15,

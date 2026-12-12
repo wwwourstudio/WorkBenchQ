@@ -87,6 +87,9 @@ import {
   stepMeshSupercomputer,
   syncSupercomputerWithFleet,
 } from '../engine/meshSupercomputerEngine';
+import { webgpuPipelineCache } from '../engine/webgpuPipelineCache';
+import { jepaModuleEvolution } from '../engine/jepaModuleEvolution';
+import { isStudioModuleId } from '../engine/jepaModuleRegistry';
 import { createJournalEntry } from '../engine/formalMath';
 import {
   commitMeshFlipBatch,
@@ -117,6 +120,11 @@ import {
   UniversalDomainId,
   verifySealedReceiptChain,
 } from '../engine/agentJepaFabric';
+import {
+  ArchitectureSolution,
+  BackwardsTargetSpec,
+  buildModularRackFleetNodes,
+} from '../engine/megascaleArchitectEngine';
 
 export interface SimulationState {
   activeTab: NavTab;
@@ -211,6 +219,8 @@ class SimulationStore {
   private anchorMap = new Map<number, number>();
   private anchorSet = new Set<number>();
   private timerId: number | null = null;
+  private jepaUnsub: (() => void) | null = null;
+  private lastAppliedThrottleMs = 320;
   private started = false;
   private webgpuBooted = false;
   private onToast: ((msg: string) => void) | null = null;
@@ -424,6 +434,15 @@ class SimulationStore {
       if (typeof document !== 'undefined') {
         document.addEventListener('visibilitychange', this.handleVisibilityChange);
       }
+      this.jepaUnsub = jepaModuleEvolution.subscribe(() => {
+        const modId = isStudioModuleId(this.state.activeTab) ? this.state.activeTab : 'mesh';
+        const pol = jepaModuleEvolution.getModulePolicy(modId);
+        const scaled = Math.max(200, Math.min(900, Math.round(pol.tickThrottleMs * 2.6)));
+        if (scaled !== this.lastAppliedThrottleMs) {
+          this.lastAppliedThrottleMs = scaled;
+          this.rescheduleLoop();
+        }
+      });
       this.scheduleWebGpuBoot();
       this.rescheduleLoop();
     }
@@ -436,6 +455,10 @@ class SimulationStore {
     if (this.timerId !== null && typeof window !== 'undefined') {
       window.clearInterval(this.timerId);
       this.timerId = null;
+    }
+    if (this.jepaUnsub) {
+      this.jepaUnsub();
+      this.jepaUnsub = null;
     }
     if (typeof document !== 'undefined') {
       document.removeEventListener('visibilitychange', this.handleVisibilityChange);
@@ -515,7 +538,9 @@ class SimulationStore {
     if (this.webgpuBooted || typeof window === 'undefined') return;
     this.webgpuBooted = true;
 
-    // Eagerly compile & cache the Mesh WGSL pipeline immediately off the main frame
+    // Immediately acquire the single shared GPUDevice and compile all critical compute
+    // pipelines (Mesh Supercomputer + Hybrid Leap Gater) concurrently off the main frame.
+    void webgpuPipelineCache.prewarmPriority('critical');
     this.prewarmMeshWebGpu();
 
     const boot = () => {
@@ -529,6 +554,9 @@ class SimulationStore {
             this.patch({ wgpuDiagnostics: diag, backend: diag.backend });
           });
       });
+      // Pre-compile secondary kernels (Zepto Freivalds + unified 4-mode Free-Will bundle)
+      // concurrently in the background so every compute tab opens with 0ms compile latency.
+      void webgpuPipelineCache.prewarmPriority('background');
     };
 
     const winWithIdle = window as Window & {
@@ -550,7 +578,11 @@ class SimulationStore {
     if (!this.state.isPlaying) return;
     if (typeof document !== 'undefined' && document.hidden) return;
 
-    const intervalMs = HIGH_RATE_TABS.has(this.state.activeTab) ? 320 : 3500;
+    const modId = isStudioModuleId(this.state.activeTab) ? this.state.activeTab : 'mesh';
+    const evolvedThrottle = jepaModuleEvolution.getModulePolicy(modId).tickThrottleMs;
+    const highRateMs = Math.max(200, Math.min(900, Math.round(evolvedThrottle * 2.6)));
+    this.lastAppliedThrottleMs = highRateMs;
+    const intervalMs = HIGH_RATE_TABS.has(this.state.activeTab) ? highRateMs : 3500;
     this.timerId = window.setInterval(() => {
       void this.executeSingleTick();
     }, intervalMs);
@@ -573,6 +605,10 @@ class SimulationStore {
 
   togglePlay = (): void => {
     this.setIsPlaying(!this.state.isPlaying);
+  };
+
+  stepOnce = (): void => {
+    void this.executeSingleTick();
   };
 
   toggleForceCpu = (): void => {
@@ -698,7 +734,7 @@ class SimulationStore {
       );
 
       const weightsChanged = updatedWeightsQ15.some((val, i) => val !== currentW[i]);
-      const nextHistory = [...s.history.slice(-63), report];
+      const nextHistory = [...s.history.slice(-127), report];
 
       let nextSealed = s.sealedWindows;
       let nextNodes = s.federatedNodes;
@@ -1590,7 +1626,7 @@ class SimulationStore {
     const s = this.state;
     const winHash = s.latestReport?.traceHash ?? s.envelope.envelopeHash;
     const actorUid = ctx.uid || 'local_operator';
-    const actorName = ctx.displayName || 'WorkBench Operator';
+    const actorName = ctx.displayName || 'WorkBenchQ Operator';
 
     let targetNodes = fleetNodes;
     const createdStarter = targetNodes.length === 0;
@@ -1703,7 +1739,7 @@ class SimulationStore {
     if (!targetNode) return;
 
     const actorUid = ctx.uid || 'local_operator';
-    const actorName = ctx.displayName || 'WorkBench Operator';
+    const actorName = ctx.displayName || 'WorkBenchQ Operator';
     const winHash = s.latestReport?.traceHash ?? s.envelope.envelopeHash;
 
     let nextSuper: MeshSupercomputerState;
@@ -1808,7 +1844,7 @@ class SimulationStore {
     if (!(await this.billTokens('mesh_fault_op'))) return;
     const s = this.state;
     const actorUid = ctx.uid || 'local_operator';
-    const actorName = ctx.displayName || 'WorkBench Operator';
+    const actorName = ctx.displayName || 'WorkBenchQ Operator';
     const winHash = s.latestReport?.traceHash ?? s.envelope.envelopeHash;
 
     let nextSuper = applyMeshLogicalXFlip(s.superQpuState, fleetNodes, 'all', s.jepaState);
@@ -2043,7 +2079,7 @@ class SimulationStore {
     const s = this.state;
     const artifacts = generateProductionArtifacts(s.envelope, s.weightsQ15);
     const bundle = {
-      platform: 'WorkBench',
+      platform: 'WorkBenchQ',
       exportedAt: new Date().toISOString(),
       account: userProfile ? { email: userProfile.email, tier: userProfile.tier } : null,
       backend: s.forceCpu ? 'cpu' : s.backend,
@@ -2063,7 +2099,7 @@ class SimulationStore {
     a.download = `workbench_audit_tick_${s.latestReport?.tick ?? 1}.json`;
     a.click();
     URL.revokeObjectURL(url);
-    this.onToast?.('Exported complete WorkBench formal audit bundle');
+    this.onToast?.('Exported complete WorkBenchQ formal audit bundle');
   };
 
   exportQirArtifacts = async (
@@ -2391,6 +2427,77 @@ class SimulationStore {
     );
     this.patch({ agentJepaFabric: fresh });
     this.onToast?.('Reset Agent-JEPA Q15 fabric to Genesis checkpoint (fresh sealed epoch)');
+  };
+
+  deployMegascaleBlueprint = async (
+    solution: ArchitectureSolution,
+    spec: BackwardsTargetSpec,
+    userProfile: UserProfileDoc | null,
+    activeMesh: QuantumMeshDoc | null,
+    canWriteCloudMesh = false,
+  ): Promise<void> => {
+    const ownerId = userProfile?.uid ?? 'local_session';
+    const env = solution.recommendedEnvelope;
+
+    this.autoConfigureByJepa(
+      {
+        modality: solution.deployModality,
+        tileCount: solution.deployTileCount,
+        regime: solution.deployRegime,
+        epsQ15: env.epsQ15,
+        maxDeltaQ15: env.maxDeltaQ15,
+        maxResyncTicks: env.maxResyncTicks,
+        hardwareLabel: `10k Architect · ${solution.shortName}`,
+      },
+      userProfile,
+    );
+
+    this.updateEnvelope({
+      epsQ15: env.epsQ15,
+      maxDeltaQ15: env.maxDeltaQ15,
+      maxResyncTicks: env.maxResyncTicks,
+      maxSqErrQ15: env.maxSqErrQ15,
+      minMarginQ15: env.minMarginQ15,
+      clampAlphaQ15: env.clampAlphaQ15,
+      subEpsDriftCapQ15: env.subEpsDriftCapQ15,
+    });
+
+    this.setMeshDecoderMode(spec.useHierarchicalJepaDecoder ? 'jepa' : 'mwpm');
+
+    const rackNodes = buildModularRackFleetNodes(solution, ownerId, activeMesh?.id);
+    this.updateLocalFleetNodes(() => rackNodes);
+
+    const envelopeHash = this.state.envelope.envelopeHash || solution.leanTheoremName.slice(0, 32);
+    if (activeMesh && canWriteCloudMesh && userProfile?.uid) {
+      try {
+        await Promise.all(
+          rackNodes.map((node) =>
+            upsertMeshQpuNode(activeMesh.id, { ...node, ownerId: userProfile.uid }),
+          ),
+        );
+        await syncMeshEnvelope(
+          activeMesh.id,
+          this.state.selectedPresetId,
+          env.epsQ15,
+          env.maxDeltaQ15,
+          env.maxResyncTicks,
+          envelopeHash,
+          computeSuperQpuParityMask(this.state.superQpuState.patches),
+        );
+      } catch {
+        // local state is already updated; cloud sync failure is non-fatal
+      }
+    }
+
+    this.recordJournalEvent(
+      'mesh_sync',
+      `10k Architect deployed ${solution.shortName} (${spec.targetLogicalQubits.toLocaleString()}L -> ${solution.totalPhysQubits.toLocaleString()} phys, ${rackNodes.length} racks, ε=${env.epsQ15})`,
+      envelopeHash,
+    );
+
+    this.onToast?.(
+      `Deployed ${solution.shortName} (${rackNodes.length} synced racks, ε=${env.epsQ15} Q15) to Mesh Supercomputer`,
+    );
   };
 }
 

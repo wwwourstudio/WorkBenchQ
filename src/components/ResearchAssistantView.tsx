@@ -37,6 +37,7 @@ import {
   UserProfileDoc,
 } from '../types/workbench';
 import { TOKEN_FEE_SCHEDULE } from '../config/tiers';
+import { getWorkbenchSessionId } from '../lib/sessionId';
 import { MarkdownRenderer } from './MarkdownRenderer';
 
 interface ResearchAssistantViewProps {
@@ -311,6 +312,7 @@ export const ResearchAssistantView: React.FC<ResearchAssistantViewProps> = ({
 
       try {
         const res = await fetch(`/api/research/${encodeURIComponent(interactionId)}`, {
+          headers: { 'x-wb-session-id': getWorkbenchSessionId() },
           signal: controller.signal,
         });
         const data = (await res.json()) as Partial<ResearchInteractionSnapshot> & { error?: string };
@@ -388,7 +390,10 @@ export const ResearchAssistantView: React.FC<ResearchAssistantViewProps> = ({
     try {
       const res = await fetch('/api/research', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'x-wb-session-id': getWorkbenchSessionId(),
+        },
         body: JSON.stringify({
           prompt,
           agent: agentModel,
@@ -436,7 +441,10 @@ export const ResearchAssistantView: React.FC<ResearchAssistantViewProps> = ({
     try {
       const res = await fetch('/api/research', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'x-wb-session-id': getWorkbenchSessionId(),
+        },
         body: JSON.stringify({
           prompt: promptText,
           agent: agentModel,
@@ -494,7 +502,10 @@ export const ResearchAssistantView: React.FC<ResearchAssistantViewProps> = ({
     try {
       const res = await fetch('/api/research/followup', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'x-wb-session-id': getWorkbenchSessionId(),
+        },
         body: JSON.stringify({
           question: q,
           previousInteractionId: prevId,

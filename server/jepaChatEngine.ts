@@ -40,6 +40,29 @@ export interface JepaChatVerifiedRun {
   qasmSource?: string;
 }
 
+export interface JepaChatKnowledgeAttachment {
+  kind: 'wiki' | 'report';
+  id: string;
+  title: string;
+  domain?: string;
+  theoremName?: string;
+  statementSha256?: string;
+  summary: string;
+  citationsCount?: number;
+}
+
+export interface JepaChatFileAttachment {
+  id: string;
+  name: string;
+  source: 'upload' | 'github';
+  repoFullName?: string;
+  path?: string;
+  language: string;
+  sizeBytes: number;
+  lineCount: number;
+  content: string;
+}
+
 export interface JepaChatSynthesisInput {
   question: string;
   messages?: Array<{ role: 'user' | 'assistant'; content: string }>;
@@ -49,6 +72,8 @@ export interface JepaChatSynthesisInput {
   axiomReport: ChatAxiomVerificationReport;
   verifiedRuns: JepaChatVerifiedRun[];
   linkedQpus: JepaChatLinkedQpu[];
+  knowledgeContext?: JepaChatKnowledgeAttachment[];
+  fileAttachments?: JepaChatFileAttachment[];
   emitSse: (payload: Record<string, unknown>) => void;
 }
 
@@ -900,13 +925,25 @@ export async function runJepaChatSynthesis(input: JepaChatSynthesisInput): Promi
     axiomReport,
     verifiedRuns,
     linkedQpus,
+    knowledgeContext = [],
+    fileAttachments = [],
     emitSse,
   } = input;
   const rootDir = input.rootDir || process.cwd();
   const q = question.toLowerCase();
   const priorUserTurns = Math.max(0, messages.filter((m) => m.role === 'user').length - 1);
 
+  const attachedQasmFile = fileAttachments.find(
+    (f) =>
+      /\.(qasm3?)$/i.test(f.name) ||
+      /OPENQASM\s+[23]/i.test(f.content),
+  );
+  const attachedLeanFiles = fileAttachments.filter(
+    (f) => /\.lean$/i.test(f.name) || /\btheorem\s+[A-Za-z0-9_]+/.test(f.content),
+  );
+
   const wantsCircuit =
+    Boolean(attachedQasmFile) ||
     /\b(qaoa|vqe|ghz|grover|surface|circuit|openqasm|qasm|entangl|qubit|ansatz|stabilizer|transpil|compile|simulate)\b/.test(
       q,
     );
@@ -974,17 +1011,50 @@ export async function runJepaChatSynthesis(input: JepaChatSynthesisInput): Promi
     },
   });
 
-  // Ground retrieval in BM25 local theorem/architecture/run index
-  const runDocs: KnowledgeDoc[] = verifiedRuns.map((r) => ({
-    id: `vrun_${r.id}`,
-    title: r.label,
-    kind: 'verified_run',
-    domain: r.modality,
-    tags: [r.backendId, r.modality, r.topBitstring, `${r.numQubits}q`],
-    url: 'https://www.qir-alliance.org/',
-    body: r.summary,
-  }));
-  const retrievalQuery = [question, ...messages.slice(-3).map((m) => m.content)].join(' ').slice(0, 800);
+  // Ground retrieval in BM25 local theorem/architecture/run index + attached Knowledge Studio items
+  const runDocs: KnowledgeDoc[] = [
+    ...verifiedRuns.map((r) => ({
+      id: `vrun_${r.id}`,
+      title: r.label,
+      kind: 'verified_run' as const,
+      domain: r.modality,
+      tags: [r.backendId, r.modality, r.topBitstring, `${r.numQubits}q`],
+      url: 'https://www.qir-alliance.org/',
+      body: r.summary,
+    })),
+    ...knowledgeContext.map((k) => ({
+      id: `know_${k.id}`,
+      title: k.title,
+      kind: (k.kind === 'wiki' ? 'lean_theorem' : 'architecture') as 'lean_theorem' | 'architecture',
+      domain: k.domain || 'knowledge_studio',
+      tags: [k.kind, k.theoremName || '', k.domain || ''].filter(Boolean),
+      url: 'https://lean-lang.org/',
+      body: `${k.title}. ${k.summary} ${k.theoremName ? `Theorem ${k.theoremName}.` : ''}`,
+    })),
+  ];
+
+  if (knowledgeContext.length > 0) {
+    emitSse({
+      toolEvent: {
+        id: `jepa_know_${Date.now().toString(36)}`,
+        tool: 'knowledge_grounding',
+        status: 'done',
+        title: `Grounded ${knowledgeContext.length} Knowledge Studio source${knowledgeContext.length === 1 ? '' : 's'}`,
+        detail: knowledgeContext
+          .map((k) => (k.theoremName ? `${k.title} (${k.theoremName})` : k.title))
+          .join(' · ')
+          .slice(0, 160),
+      },
+    });
+  }
+
+  const retrievalQuery = [
+    question,
+    ...knowledgeContext.map((k) => `${k.title} ${k.theoremName ?? ''}`),
+    ...messages.slice(-3).map((m) => m.content),
+  ]
+    .join(' ')
+    .slice(0, 900);
   const bm25Hits = searchLocalKnowledgeBm25(rootDir, retrievalQuery, runDocs, 3);
   emitSse({
     toolEvent: {
@@ -1005,9 +1075,100 @@ export async function runJepaChatSynthesis(input: JepaChatSynthesisInput): Promi
     seedText: `${axiomReport.theoremName}:${axiomReport.statementSha256}:${question.slice(0, 96)}`,
   });
 
+  let attachedFilesBlock = '';
+  if (fileAttachments.length > 0) {
+    emitSse({
+      toolEvent: {
+        id: `jepa_files_${Date.now().toString(36)}`,
+        tool: 'workspace_files_ingested',
+        status: 'done',
+        title: `Loaded ${fileAttachments.length} runnable file${fileAttachments.length === 1 ? '' : 's'}`,
+        detail: fileAttachments
+          .map((f) => (f.repoFullName ? `${f.repoFullName}:${f.path || f.name}` : f.name))
+          .join(' · ')
+          .slice(0, 160),
+      },
+    });
+
+    const fileRows: string[] = [
+      '### Executed & Analyzed Workspace Files',
+      '| File | Origin | Type | Lines | Execution / Audit Result |',
+      '| :--- | :--- | :--- | ---: | :--- |',
+    ];
+
+    for (const file of fileAttachments) {
+      const originLabel = file.repoFullName
+        ? `GitHub \`${file.repoFullName}\``
+        : 'Local Upload';
+      const isQasm = /\.(qasm3?)$/i.test(file.name) || /OPENQASM\s+[23]/i.test(file.content);
+      const isLean = /\.lean$/i.test(file.name);
+      const isJson = /\.json$/i.test(file.name);
+      const isCsv = /\.csv$/i.test(file.name);
+
+      let resultNote = 'Parsed & indexed into context';
+      if (isQasm) {
+        resultNote = 'Compiled via QIR & executed on exact statevector solver (see telemetry below)';
+      } else if (isLean) {
+        const theoremMatch = file.content.match(/\btheorem\s+([A-Za-z0-9_']+)/);
+        const leanAudit = compileAndAutoRepairLean({
+          theoremName: theoremMatch?.[1] || file.name.replace(/\.lean$/i, ''),
+          leanSource: file.content,
+          maxIterations: 2,
+        });
+        emitSse({
+          toolEvent: {
+            id: `jepa_lean_file_${Date.now().toString(36)}`,
+            tool: 'lean_file_verify',
+            status: leanAudit.verified ? 'done' : 'error',
+            title: `Lean 4 Check · ${file.name}`,
+            detail: `${leanAudit.verified ? 'Verified' : 'Needs repair'} · ${leanAudit.diagnostics.length} diagnostic(s) · ${leanAudit.repairLog.length} pass${leanAudit.repairLog.length === 1 ? '' : 'es'}`,
+          },
+        });
+        resultNote = leanAudit.verified
+          ? `Lean 4 verified (${leanAudit.compilerMode}, ${leanAudit.axiomTier}, axioms: ${leanAudit.axioms.join(', ') || 'clean'})`
+          : `Lean 4 audit flagged ${leanAudit.diagnostics.length} diagnostic(s) across ${leanAudit.repairIterations} repair pass(es)`;
+      } else if (isJson) {
+        try {
+          const parsed = JSON.parse(file.content) as unknown;
+          if (Array.isArray(parsed)) {
+            resultNote = `Valid JSON array (${parsed.length} items)`;
+          } else if (parsed && typeof parsed === 'object') {
+            const keys = Object.keys(parsed as Record<string, unknown>);
+            resultNote = `Valid JSON object (${keys.length} top-level keys: ${keys.slice(0, 4).join(', ')})`;
+          } else {
+            resultNote = 'Valid JSON primitive';
+          }
+        } catch {
+          resultNote = 'JSON syntax warning detected — ready for repair';
+        }
+      } else if (isCsv) {
+        const nonEmptyLines = file.content.split(/\r?\n/).filter((l) => l.trim().length > 0);
+        const cols = nonEmptyLines[0]?.split(',').length ?? 0;
+        resultNote = `Tabular dataset (${Math.max(0, nonEmptyLines.length - 1)} rows × ${cols} columns)`;
+      } else {
+        const fnMatches = file.content.match(/\b(?:def|function|async function|class|fn|struct|export const)\s+[A-Za-z0-9_]+/g) ?? [];
+        const hasQuantumImports = /\b(qiskit|cirq|pennylane|openqasm|cudaq|braket)\b/i.test(file.content);
+        resultNote = `${fnMatches.length} symbol${fnMatches.length === 1 ? '' : 's'} detected${hasQuantumImports ? ' · quantum SDK bindings found' : ''}`;
+      }
+
+      fileRows.push(
+        `| \`${file.path || file.name}\` | ${originLabel} | \`${file.language}\` | ${file.lineCount} | ${resultNote} |`,
+      );
+    }
+
+    if (attachedLeanFiles.length > 0) {
+      fileRows.push(
+        '',
+        `Lean 4 formal checker scanned **${attachedLeanFiles.length}** attached proof file${attachedLeanFiles.length === 1 ? '' : 's'} directly in the local verifier loop.`,
+      );
+    }
+
+    attachedFilesBlock = fileRows.join('\n');
+  }
+
   // Tool 1: Live QIR compilation + exact quantum statevector simulation (up to 16Q parameterized)
   if (wantsCircuit) {
-    const customQasm = extractFencedQasm(question);
+    const customQasm = attachedQasmFile?.content.trim() || extractFencedQasm(question);
     const kind: QuantumCircuitPresetKind = /\bghz\b/.test(q)
       ? 'ghz'
       : /\b(vqe|h2|hamiltonian|fermion|lih)\b/.test(q)
@@ -1019,7 +1180,15 @@ export async function runJepaChatSynthesis(input: JepaChatSynthesisInput): Promi
       : 'qaoa';
 
     const chosen = customQasm
-      ? { label: 'Operator OpenQASM 3.0 Circuit', modality: meshPlan.modality, qasm: customQasm }
+      ? {
+          label: attachedQasmFile
+            ? attachedQasmFile.repoFullName
+              ? `${attachedQasmFile.repoFullName}/${attachedQasmFile.name}`
+              : attachedQasmFile.name
+            : 'Operator OpenQASM 3.0 Circuit',
+          modality: meshPlan.modality,
+          qasm: customQasm,
+        }
       : buildParameterizedQasm(kind, meshPlan.hintedQubits);
 
     emittedQasm = chosen.qasm;
@@ -1175,6 +1344,22 @@ export async function runJepaChatSynthesis(input: JepaChatSynthesisInput): Promi
     `Tuned the workspace for this query using **${meshPlan.hardwareLabel}** across **${meshPlan.activeTiles} 4D tiles** (**${meshPlan.effectiveQubits.toLocaleString()}Q effective tiled capacity**), **${meshPlan.regime}** coupling, and **Q15 \`eps=${meshPlan.epsQ15}\`** (32-tick shot suppression **${rollout.shotSuppressionPct}%**, peak drift \`${rollout.maxObservedDriftQ15} Q15\`). ${meshPlan.rationale}`,
   );
 
+  if (knowledgeContext.length > 0) {
+    sections.push(
+      '',
+      '### Grounded Knowledge Studio Context',
+      ...knowledgeContext.map((k) => {
+        const metaParts = [
+          k.kind === 'wiki' ? 'Verified Wiki' : 'Research Report',
+          k.theoremName ? `\`${k.theoremName}\`` : null,
+          k.statementSha256 ? `sha \`${k.statementSha256.slice(0, 10)}\`` : null,
+          typeof k.citationsCount === 'number' && k.citationsCount > 0 ? `${k.citationsCount} citations` : null,
+        ].filter(Boolean);
+        return `- **${k.title}** (${metaParts.join(' · ')}): ${k.summary}`;
+      }),
+    );
+  }
+
   if (bm25Hits.length > 0) {
     sections.push(
       '',
@@ -1185,6 +1370,7 @@ export async function runJepaChatSynthesis(input: JepaChatSynthesisInput): Promi
     );
   }
 
+  if (attachedFilesBlock) sections.push('', attachedFilesBlock);
   if (simSummaryBlock) sections.push('', simSummaryBlock);
   if (qpuBlock) sections.push('', qpuBlock);
   if (memoryBlock) sections.push('', memoryBlock);

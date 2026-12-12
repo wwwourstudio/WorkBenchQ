@@ -82,6 +82,7 @@ interface AccountSettingsViewProps {
   onLoadWorkspace: (ws: QuantumWorkspaceDoc) => void;
   onBuyPaygTokens?: (pack: PaygTokenPack) => Promise<void>;
   onCancelMembership?: () => Promise<void>;
+  isSandboxBilling?: boolean;
 }
 
 interface NodePingResult {

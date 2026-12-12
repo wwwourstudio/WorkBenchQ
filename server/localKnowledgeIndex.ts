@@ -47,7 +47,7 @@ const STATIC_CORPUS: KnowledgeDoc[] = [
   },
   {
     id: 'arch_qir_pipeline',
-    title: 'WorkBench QIR Pass Pipeline: Loop Unrolling, Inlining & ZYZ Gate Fusion',
+    title: 'WorkBenchQ QIR Pass Pipeline: Loop Unrolling, Inlining & ZYZ Gate Fusion',
     kind: 'architecture',
     domain: 'quantum_control',
     tags: ['qir', 'llvm', 'zyz', 'virtual-z', 'loop', 'unroll', 'dd', 'zne', 'openqasm'],

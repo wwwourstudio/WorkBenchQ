@@ -158,7 +158,7 @@ export function createQpuRouter(
     return raw.length >= 4 ? raw : '';
   };
 
-  router.get('/providers', (_req, res) => {
+  router.get('/providers', qpuRateLimiter, (_req, res) => {
     const providers = (Object.keys(allowlist) as QpuProviderId[]).map((providerId) => {
       const cfg = allowlist[providerId];
       return {
@@ -229,7 +229,6 @@ export function createQpuRouter(
       journalHash?: unknown;
       expectationZ?: unknown;
       topBitstring?: unknown;
-      callerToken?: unknown;
     };
 
     const providerId = typeof body?.providerId === 'string' ? body.providerId.trim() : 'local_wgpu';
@@ -256,15 +255,9 @@ export function createQpuRouter(
     }
 
     let executionMode: 'dry_run_calibrated' | 'live_proxy_forwarded' = 'dry_run_calibrated';
-    const callerToken = typeof body?.callerToken === 'string' ? body.callerToken.trim() : '';
-    if (callerToken && !/^[\x21-\x7E]{4,512}$/.test(callerToken)) {
-      res.status(400).json({ error: 'Invalid QPU caller token format.' });
-      return;
-    }
-
     const typedProvider: QpuProviderId = providerId;
     const providerCfg = allowlist[typedProvider];
-    const effectiveToken = callerToken || getServerQpuToken(typedProvider);
+    const effectiveToken = getServerQpuToken(typedProvider);
     const allowlistedSubmit = providerCfg.submitUrl;
 
     if (effectiveToken && allowlistedSubmit) {
@@ -367,8 +360,12 @@ export function createQpuRouter(
     });
   });
 
-  router.get('/jobs', (req, res) => {
+  router.get('/jobs', qpuRateLimiter, (req, res) => {
     const sessionId = getSessionScope(req);
+    if (sessionId === 'anon') {
+      res.json({ jobs: [] });
+      return;
+    }
     const now = Date.now();
     const jobs = qpuJobQueue
       .filter((j) => j.sessionId === sessionId)

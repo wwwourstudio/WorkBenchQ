@@ -1,7 +1,9 @@
 import React, { Suspense, lazy, useCallback, useEffect } from 'react';
 import {
+  ChatKnowledgeAttachment,
   CliRunSpec,
   ConnectedQpuNode,
+  KnowledgeStudioStage,
   ModalityKind,
   NavTab,
   PaygTokenPack,
@@ -22,6 +24,12 @@ import { shallowEqualObject, simulationStore, useSimSelector } from '../store/si
 import { TopBar } from './TopBar';
 import { WorkspaceToolbar } from './WorkspaceToolbar';
 import { AccountSettingsView } from './AccountSettingsView';
+import type { LocalChatMessage } from './ChatFirstView';
+import type { ImportedMeshTelemetrySignal } from './MegascaleArchitectView';
+import type {
+  ArchitectureSolution,
+  BackwardsTargetSpec,
+} from '../engine/megascaleArchitectEngine';
 
 async function retryImport<T>(loader: () => Promise<T>): Promise<T> {
   const delays = [300, 700, 1200, 1800, 2500];
@@ -36,6 +44,11 @@ async function retryImport<T>(loader: () => Promise<T>): Promise<T> {
   return loader();
 }
 
+const KnowledgeStudioView = lazy(() =>
+  retryImport(() =>
+    import('./KnowledgeStudioView').then((m) => ({ default: m.KnowledgeStudioView })),
+  ),
+);
 const LeanWikiView = lazy(() =>
   retryImport(() => import('./LeanWikiView').then((m) => ({ default: m.LeanWikiView }))),
 );
@@ -51,6 +64,11 @@ const NeuralEngineView = lazy(() =>
 const MeshSupercomputerView = lazy(() =>
   retryImport(() =>
     import('./MeshSupercomputerView').then((m) => ({ default: m.MeshSupercomputerView })),
+  ),
+);
+const MegascaleArchitectView = lazy(() =>
+  retryImport(() =>
+    import('./MegascaleArchitectView').then((m) => ({ default: m.MegascaleArchitectView })),
   ),
 );
 const SweepsCliView = lazy(() =>
@@ -184,6 +202,96 @@ export const ConnectedWorkspaceToolbar: React.FC<{
   );
 };
 
+export const ConnectedKnowledgeStudioTab: React.FC<{
+  userProfile: UserProfileDoc | null;
+  onNavigate: (tab: NavTab) => void;
+  wikiPapers: WikiPaperDoc[];
+  savedReports: SavedResearchReport[];
+  stage: KnowledgeStudioStage;
+  onChangeStage: (stage: KnowledgeStudioStage) => void;
+  selectedPaperId: string;
+  onSelectPaperId: (paperId: string) => void;
+  onPublishWikiPaper: (paper: WikiPaperDoc) => Promise<void>;
+  onUpdateWikiPaper: (paper: WikiPaperDoc) => void;
+  onDeleteWikiPaper: (paperId: string) => Promise<void>;
+  onSaveReport: (report: Omit<SavedResearchReport, 'ownerId' | 'updatedAtMs'>) => Promise<void>;
+  onDeleteReport: (reportId: string) => Promise<void>;
+  cloudSynced: boolean;
+  onShowToast: (msg: string) => void;
+  onBillTokenAction?: (action: TokenActionKey) => Promise<boolean>;
+  chatMessages: LocalChatMessage[];
+  chatStreaming: boolean;
+  onSendGroundedChat: (prompt: string, attachments: ChatKnowledgeAttachment[]) => Promise<void>;
+  onStopChatStreaming: () => void;
+  onOpenChatWithAttachment: (attachment: ChatKnowledgeAttachment, prefillPrompt?: string) => void;
+}> = ({
+  userProfile,
+  onNavigate,
+  wikiPapers,
+  savedReports,
+  stage,
+  onChangeStage,
+  selectedPaperId,
+  onSelectPaperId,
+  onPublishWikiPaper,
+  onUpdateWikiPaper,
+  onDeleteWikiPaper,
+  onSaveReport,
+  onDeleteReport,
+  cloudSynced,
+  onShowToast,
+  onBillTokenAction,
+  chatMessages,
+  chatStreaming,
+  onSendGroundedChat,
+  onStopChatStreaming,
+  onOpenChatWithAttachment,
+}) => {
+  const slice = useSimSelector(
+    (s) => ({
+      envelope: s.envelope,
+      jepaState: s.jepaState,
+      agentJepaFabric: s.agentJepaFabric,
+      latestReport: s.latestReport,
+    }),
+    shallowEqualObject,
+  );
+
+  return (
+    <Suspense fallback={<StudioViewSkeleton />}>
+      <KnowledgeStudioView
+        papers={wikiPapers}
+        savedReports={savedReports}
+        stage={stage}
+        onChangeStage={onChangeStage}
+        selectedPaperId={selectedPaperId}
+        onSelectPaperId={onSelectPaperId}
+        onPublishPaper={onPublishWikiPaper}
+        onUpdatePaper={onUpdateWikiPaper}
+        onDeletePaper={onDeleteWikiPaper}
+        onSaveReport={onSaveReport}
+        onDeleteReport={onDeleteReport}
+        onTeachJepa={simulationStore.teachJepaFromWikiPaper}
+        envelope={slice.envelope}
+        jepaState={slice.jepaState}
+        fabric={slice.agentJepaFabric}
+        latestReport={slice.latestReport}
+        userProfile={userProfile}
+        cloudSynced={cloudSynced}
+        onNavigate={onNavigate}
+        onShowToast={onShowToast}
+        onBillTokenAction={onBillTokenAction}
+        onLoadQasmToComposer={(qasm) => simulationStore.loadQasmToComposer(qasm, false)}
+        chatMessages={chatMessages}
+        chatStreaming={chatStreaming}
+        onSendGroundedChat={onSendGroundedChat}
+        onStopChatStreaming={onStopChatStreaming}
+        onOpenChatWithAttachment={onOpenChatWithAttachment}
+      />
+    </Suspense>
+  );
+};
+
 export const ConnectedOverviewTab: React.FC<{
   userProfile: UserProfileDoc | null;
   onNavigate: (tab: NavTab) => void;
@@ -234,7 +342,8 @@ export const ConnectedOverviewTab: React.FC<{
 export const ConnectedViewportTab: React.FC<{
   userProfile: UserProfileDoc | null;
   viewMode3D: boolean;
-}> = ({ userProfile, viewMode3D }) => {
+  onToggleViewMode3D: () => void;
+}> = ({ userProfile, viewMode3D, onToggleViewMode3D }) => {
   const slice = useSimSelector(
     (s) => ({
       tiles: s.tiles,
@@ -248,9 +357,20 @@ export const ConnectedViewportTab: React.FC<{
       driftIntensity: s.driftIntensity,
       circuitDepth: s.solverResult.depth,
       gateCount: s.solverResult.gateCount,
+      isPlaying: s.isPlaying,
+      backend: s.backend,
+      forceCpu: s.forceCpu,
+      modality: s.modality,
+      wgpuDiagnostics: s.wgpuDiagnostics,
     }),
     shallowEqualObject,
   );
+
+  const wgpuAdapterName = slice.wgpuDiagnostics
+    ? [slice.wgpuDiagnostics.vendor, slice.wgpuDiagnostics.device]
+        .filter((v) => v && v !== 'unknown')
+        .join(' ') || slice.wgpuDiagnostics.description || null
+    : null;
 
   return (
     <Suspense fallback={<StudioViewSkeleton />}>
@@ -260,17 +380,33 @@ export const ConnectedViewportTab: React.FC<{
         onSelectTile={simulationStore.setSelectedTileId}
         envelope={slice.envelope}
         onUpdateEnvelope={simulationStore.updateEnvelope}
+        onApplyPreset={simulationStore.applyPreset}
         regime={slice.regime}
         onChangeRegime={simulationStore.setRegime}
         viewMode3D={viewMode3D}
+        onToggleViewMode3D={onToggleViewMode3D}
         latestReport={slice.latestReport}
         history={slice.history}
         tileCount={slice.tileCount}
         onChangeTileCount={(count) => simulationStore.changeTileCount(count, userProfile)}
         crosstalkActive={slice.crosstalkActive}
+        onToggleCrosstalk={simulationStore.toggleCrosstalk}
         driftIntensity={slice.driftIntensity}
+        onChangeDriftIntensity={simulationStore.setDriftIntensity}
         circuitDepth={slice.circuitDepth}
         gateCount={slice.gateCount}
+        isPlaying={slice.isPlaying}
+        onTogglePlay={simulationStore.togglePlay}
+        onStepOnce={simulationStore.stepOnce}
+        onResetStream={simulationStore.resetStream}
+        tick={slice.latestReport?.tick ?? 0}
+        backend={slice.backend}
+        forceCpu={slice.forceCpu}
+        onToggleForceCpu={simulationStore.toggleForceCpu}
+        modality={slice.modality}
+        onChangeModality={simulationStore.setModality}
+        onInjectAnomaly={simulationStore.injectFreeWillAnomaly}
+        wgpuAdapterName={wgpuAdapterName}
       />
     </Suspense>
   );
@@ -442,6 +578,7 @@ export const ConnectedMeshTab: React.FC<{
   onOpenQpuWizard: () => void;
   onOpenMeshSync: () => void;
   onOpenCompiler: () => void;
+  onOpenArchitect?: () => void;
 }> = ({
   userProfile,
   activeMesh,
@@ -450,6 +587,7 @@ export const ConnectedMeshTab: React.FC<{
   onOpenQpuWizard,
   onOpenMeshSync,
   onOpenCompiler,
+  onOpenArchitect,
 }) => {
   const slice = useSimSelector(
     (s) => ({
@@ -499,11 +637,51 @@ export const ConnectedMeshTab: React.FC<{
         onOpenQpuWizard={onOpenQpuWizard}
         onOpenMeshSync={onOpenMeshSync}
         onOpenCompiler={onOpenCompiler}
+        onOpenArchitect={onOpenArchitect}
         stressResult={slice.meshStressResult}
         stressRunning={slice.meshStressRunning}
         stressProgress={slice.meshStressProgress}
         onRunDecoderStress={simulationStore.runMeshDecoderStress}
         onRewarmShaderCache={simulationStore.rewarmMeshWebGpu}
+      />
+    </Suspense>
+  );
+};
+
+export const ConnectedArchitectTab: React.FC<{
+  userProfile: UserProfileDoc | null;
+  importedMeshSignal?: ImportedMeshTelemetrySignal | null;
+  onDeployToMesh: (solution: ArchitectureSolution, spec: BackwardsTargetSpec) => Promise<void>;
+  onPublishWikiPaper: (paper: WikiPaperDoc) => Promise<void>;
+  onOpenPublishedWikiPaper: (paperId: string) => void;
+  onLoadQasmToCompiler: (qasm: string) => void;
+  onDiscussInChat: (attachment: ChatKnowledgeAttachment, prefillPrompt?: string) => void;
+  onShowToast: (msg: string) => void;
+}> = ({
+  userProfile,
+  importedMeshSignal,
+  onDeployToMesh,
+  onPublishWikiPaper,
+  onOpenPublishedWikiPaper,
+  onLoadQasmToCompiler,
+  onDiscussInChat,
+  onShowToast,
+}) => {
+  const envelope = useSimSelector((s) => s.envelope);
+
+  return (
+    <Suspense fallback={<StudioViewSkeleton />}>
+      <MegascaleArchitectView
+        userProfile={userProfile}
+        liveEnvelope={envelope}
+        importedMeshSignal={importedMeshSignal}
+        onDeployToMesh={onDeployToMesh}
+        onPublishWikiPaper={onPublishWikiPaper}
+        onOpenPublishedWikiPaper={onOpenPublishedWikiPaper}
+        onTeachJepa={simulationStore.teachJepaFromWikiPaper}
+        onLoadQasmToCompiler={onLoadQasmToCompiler}
+        onDiscussInChat={onDiscussInChat}
+        onShowToast={onShowToast}
       />
     </Suspense>
   );
@@ -630,6 +808,7 @@ export const ConnectedAccountTab: React.FC<{
   onLoadWorkspace: (ws: QuantumWorkspaceDoc) => void;
   onBuyPaygTokens?: (pack: PaygTokenPack) => Promise<void>;
   onCancelMembership?: () => Promise<void>;
+  isSandboxBilling?: boolean;
 }> = (props) => {
   const slice = useSimSelector(
     (s) => ({
@@ -687,6 +866,7 @@ export const ConnectedAccountTab: React.FC<{
       onLoadWorkspace={props.onLoadWorkspace}
       onBuyPaygTokens={props.onBuyPaygTokens}
       onCancelMembership={props.onCancelMembership}
+      isSandboxBilling={props.isSandboxBilling}
     />
   );
 };

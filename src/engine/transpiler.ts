@@ -203,7 +203,7 @@ export function exportGateSequenceToOpenQasm3(
   const lines: string[] = [];
 
   if (includeMetadataHeader) {
-    const label = circuitName?.trim() || 'WorkBench Circuit';
+    const label = circuitName?.trim() || 'WorkBenchQ Circuit';
     const sliceNote = stepRange ? ` | Slice: t${stepRange.startCol}..t${stepRange.endCol}` : '';
     lines.push(
       `// ${label} | Qubits: ${numQubits} | Gates: ${sorted.length} | Depth: ${distinctCols.size}${sliceNote}`,
@@ -305,7 +305,7 @@ export function transpileCircuitDialect(
 
   if (dialect === 'cirq') {
     const useGrid = modality !== 'trapped_ion_32q';
-    outLines.push(`# WorkBench Transpiler -> Google Cirq Python (${nativeBasisLabel})`);
+    outLines.push(`# WorkBenchQ Transpiler -> Google Cirq Python (${nativeBasisLabel})`);
     outLines.push(`import cirq`);
     outLines.push(`import numpy as np`);
     outLines.push('');
@@ -346,7 +346,7 @@ export function transpileCircuitDialect(
     outLines.push(`circuit.append(cirq.measure(*qubits, key="m"))`);
     outLines.push(`# Execute via qsim / Cirq simulator: cirq.Simulator().run(circuit, repetitions=1024)`);
   } else if (dialect === 'quil') {
-    outLines.push(`# WorkBench Transpiler -> Rigetti Quil 2.0 (${nativeBasisLabel})`);
+    outLines.push(`# WorkBenchQ Transpiler -> Rigetti Quil 2.0 (${nativeBasisLabel})`);
     outLines.push(`DECLARE ro BIT[${numQubits}]`);
     for (const op of ops) {
       if (op.gate === 'CX' && op.targetQubit !== undefined) {

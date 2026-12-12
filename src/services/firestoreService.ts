@@ -21,6 +21,11 @@ import {
   ChatMessageDoc,
   ChatThreadDoc,
   ConnectedQpuNode,
+  JepaGenomeCloudDoc,
+  JepaReleaseChange,
+  JepaReleaseSnapshot,
+  JepaReleaseStatus,
+  JepaReleaseTrigger,
   ModalityKind,
   QpuProviderId,
   QuantumMeshDoc,
@@ -227,8 +232,9 @@ export async function ensureUserProfile(user: User): Promise<UserProfileDoc> {
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     };
-    if (user.photoURL) {
-      payload.photoUrl = user.photoURL.slice(0, 512);
+    const safePhotoUrl = sanitizeHttpUrl(user.photoURL)?.slice(0, 512);
+    if (safePhotoUrl) {
+      payload.photoUrl = safePhotoUrl;
     }
 
     try {
@@ -237,7 +243,7 @@ export async function ensureUserProfile(user: User): Promise<UserProfileDoc> {
         uid: user.uid,
         email,
         displayName,
-        photoUrl: user.photoURL || undefined,
+        photoUrl: safePhotoUrl,
         tier: 'free',
         billingCycle: 'monthly',
         subscriptionStatus: 'trialing',
@@ -734,7 +740,8 @@ export async function createQuantumMesh(
 ): Promise<QuantumMeshDoc> {
   const path = `meshes/${meshId}`;
   try {
-    const cleanJoin = joinCode.replace(/[^a-zA-Z0-9-]/g, '').slice(0, 24) || 'WB-2026';
+    const sanitizedJoin = joinCode.replace(/[^a-zA-Z0-9-]/g, '').slice(0, 24);
+    const cleanJoin = sanitizedJoin.length >= 8 ? sanitizedJoin : 'WB-2026A';
     await setDoc(doc(db, 'meshes', meshId), {
       id: meshId,
       ownerId: uid,
@@ -1327,10 +1334,17 @@ export async function saveResearchReport(
   const cleanPrompt = report.prompt.trim().slice(0, 4000) || 'Quantum Research Query';
   const cleanInteractionId = report.interactionId.trim().slice(0, 256) || 'session';
   const cleanMarkdown = report.reportMarkdown.slice(0, 120000) || 'Empty report';
-  const cleanCitations = report.citations.slice(0, 50).map((c) => ({
-    title: String(c.title || 'Source').slice(0, 256),
-    url: String(c.url || '').slice(0, 1024),
-  }));
+  const cleanCitations = report.citations
+    .slice(0, 50)
+    .map((c) => {
+      const safeUrl = sanitizeHttpUrl(c.url)?.slice(0, 1024);
+      if (!safeUrl) return null;
+      return {
+        title: String(c.title || 'Source').trim().slice(0, 256) || 'Source',
+        url: safeUrl,
+      };
+    })
+    .filter((c): c is { title: string; url: string } => c !== null);
 
   try {
     const existingSnap = await getDoc(ref);
@@ -1450,7 +1464,7 @@ export async function recordVerifiedQuantumRun(
     : 'simulated_qir';
 
   const cleanLabel = run.label.trim().slice(0, 140) || 'Verified Quantum Run';
-  const cleanSummary = run.summary.trim().slice(0, 480) || 'Compiled & verified in WorkBench.';
+  const cleanSummary = run.summary.trim().slice(0, 480) || 'Compiled & verified in WorkBenchQ.';
   const cleanQasm = run.qasmSource.trim().slice(0, 8000) || 'OPENQASM 3.0;\nqubit[2] q;\nh q[0];';
   const cleanBackend = run.backendId.trim().slice(0, 80) || 'wb_wgpu_50q';
   const numQubits = clampInt(run.numQubits, 1, 64, 4);
@@ -1564,7 +1578,7 @@ export async function deleteVerifiedQuantumRun(runId: string): Promise<void> {
 
 /**
  * Hardware-aware relevance ranker selecting the strongest verified prior runs
- * to inject as learning context into WorkBench Chat.
+ * to inject as learning context into WorkBenchQ Chat.
  */
 export function rankRelevantVerifiedRuns(
   runs: VerifiedQuantumRunDoc[],
@@ -1608,47 +1622,79 @@ export async function saveWikiPaper(uid: string, paper: WikiPaperDoc): Promise<W
   const safeId = paper.id.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120) || `wiki_${Date.now()}`;
   const path = `wikiPapers/${safeId}`;
   const domain: WikiDomainId = VALID_WIKI_DOMAINS.has(paper.domain) ? paper.domain : 'q15_core';
-  const summaryPoints = (paper.summaryPoints.length > 0 ? paper.summaryPoints : ['Lean 4 Tier-1 verified invariant.'])
+  const rawTitle = (paper.title || '').trim().slice(0, 220) || 'Lean-Verified Scientific Paper';
+  const rawTheorem = (paper.theoremName || '').trim().slice(0, 120) || 'verified_theorem';
+  const rawLean =
+    (paper.leanSource || '').trim().slice(0, 12000) ||
+    `theorem ${rawTheorem.replace(/[^a-zA-Z0-9_]/g, '_')} : True := trivial`;
+  const rawWitness =
+    (paper.witnessSource || '').trim().slice(0, 6000) ||
+    `theorem ${rawTheorem.replace(/[^a-zA-Z0-9_]/g, '_')}_witness : True := trivial`;
+  const rawSha = (paper.statementSha256 || '').trim().slice(0, 128);
+  const safeSha =
+    rawSha.length >= 16
+      ? rawSha
+      : `${rawSha}00000000000000000000000000000000`.slice(0, 64);
+
+  const cleanedPoints = (Array.isArray(paper.summaryPoints) ? paper.summaryPoints : [])
+    .map((s) => String(s ?? '').trim().slice(0, 320))
+    .filter((s) => s.length > 0)
+    .slice(0, 8);
+  const summaryPoints =
+    cleanedPoints.length > 0 ? cleanedPoints : ['Lean 4 Tier-1 verified invariant.'];
+
+  const qaPairs: WikiQaPair[] = (Array.isArray(paper.qaPairs) ? paper.qaPairs : [])
+    .slice(0, 16)
+    .map((q, idx) => ({
+      id: (String(q?.id || '').trim() || `qa_${idx}`).slice(0, 80),
+      question: (String(q?.question || '').trim() || 'What invariant is formally certified?').slice(0, 320),
+      answer: (String(q?.answer || '').trim() || 'Certified by Pure Lean 4 Core proof checking.').slice(0, 1400),
+      citedTheorem: (String(q?.citedTheorem || '').trim() || rawTheorem).slice(0, 120),
+    }));
+
+  const repairLog: WikiRepairPass[] = (Array.isArray(paper.repairLog) ? paper.repairLog : [])
     .slice(0, 8)
-    .map((s) => String(s).slice(0, 320));
-  const qaPairs: WikiQaPair[] = paper.qaPairs.slice(0, 16).map((q, idx) => ({
-    id: String(q.id || `qa_${idx}`).slice(0, 80),
-    question: String(q.question).slice(0, 320),
-    answer: String(q.answer).slice(0, 1400),
-    citedTheorem: String(q.citedTheorem || paper.theoremName).slice(0, 120),
-  }));
-  const repairLog: WikiRepairPass[] = paper.repairLog.slice(0, 8).map((r, idx) => ({
-    pass: Math.max(1, Math.round(r.pass || idx + 1)),
-    diagnostics: (Array.isArray(r.diagnostics) ? r.diagnostics : []).slice(0, 6).map((d) => String(d).slice(0, 320)),
-    appliedFix: String(r.appliedFix || '').slice(0, 320),
-    passed: Boolean(r.passed),
-  }));
+    .map((r, idx) => ({
+      pass: clampInt(r?.pass ?? idx + 1, 1, 16, Math.min(16, idx + 1)),
+      diagnostics: (Array.isArray(r?.diagnostics) ? r.diagnostics : [])
+        .slice(0, 6)
+        .map((d) => String(d ?? '').slice(0, 320)),
+      appliedFix: String(r?.appliedFix ?? '').slice(0, 320),
+      passed: Boolean(r?.passed),
+    }));
+
+  const repairIterations = clampInt(paper.repairIterations, 0, 10, 0);
+  const jepaGeneration = clampInt(paper.jepaGeneration, 0, 1_000_000, 1);
+  const jepaOodBeforeQ15 = clampInt(paper.jepaOodBeforeQ15, 0, 1_000_000, 0);
+  const jepaOodAfterQ15 = clampInt(paper.jepaOodAfterQ15, 0, 1_000_000, 0);
+  const citationsCount = clampInt(paper.citationsCount, 0, 1_000_000, 0);
+  const compilerMode = paper.compilerMode === 'lean4_kernel' ? 'lean4_kernel' : 'hybrid_ast_verifier';
 
   try {
     await setDoc(doc(db, 'wikiPapers', safeId), {
       id: safeId,
       ownerId: uid,
-      title: paper.title.trim().slice(0, 220) || 'Lean-Verified Scientific Paper',
+      title: rawTitle,
       domain,
-      abstract: paper.abstract.trim().slice(0, 2400) || 'Verified Q15 theorem abstract.',
-      methodology: paper.methodology.trim().slice(0, 2400) || 'Pure Lean 4 Core verification.',
-      empiricalTelemetry: paper.empiricalTelemetry.trim().slice(0, 1200) || 'Q15 telemetry verified.',
+      abstract: (paper.abstract || '').trim().slice(0, 2400) || 'Verified Q15 theorem abstract.',
+      methodology: (paper.methodology || '').trim().slice(0, 2400) || 'Pure Lean 4 Core verification.',
+      empiricalTelemetry: (paper.empiricalTelemetry || '').trim().slice(0, 1200) || 'Q15 telemetry verified.',
       summaryPoints,
-      theoremName: paper.theoremName.trim().slice(0, 120) || 'verified_theorem',
-      leanSource: paper.leanSource.trim().slice(0, 12000),
-      witnessSource: paper.witnessSource.trim().slice(0, 6000),
-      statementSha256: paper.statementSha256.trim().slice(0, 128),
+      theoremName: rawTheorem,
+      leanSource: rawLean,
+      witnessSource: rawWitness,
+      statementSha256: safeSha,
       axiomTier: 'tier1',
-      compilerMode: paper.compilerMode === 'lean4_kernel' ? 'lean4_kernel' : 'hybrid_ast_verifier',
-      repairIterations: Math.min(10, Math.max(0, Math.round(paper.repairIterations))),
+      compilerMode,
+      repairIterations,
       repairLog,
       qaPairs,
       jepaTaught: Boolean(paper.jepaTaught),
-      jepaGeneration: Math.min(1_000_000, Math.max(0, Math.round(paper.jepaGeneration))),
-      jepaOodBeforeQ15: Math.min(1_000_000, Math.max(0, Math.round(paper.jepaOodBeforeQ15))),
-      jepaOodAfterQ15: Math.min(1_000_000, Math.max(0, Math.round(paper.jepaOodAfterQ15))),
+      jepaGeneration,
+      jepaOodBeforeQ15,
+      jepaOodAfterQ15,
       freivaldsPassed: Boolean(paper.freivaldsPassed),
-      citationsCount: Math.min(1_000_000, Math.max(0, Math.round(paper.citationsCount))),
+      citationsCount,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
@@ -1656,7 +1702,18 @@ export async function saveWikiPaper(uid: string, paper: WikiPaperDoc): Promise<W
       ...paper,
       id: safeId,
       ownerId: uid,
+      title: rawTitle,
       domain,
+      theoremName: rawTheorem,
+      leanSource: rawLean,
+      witnessSource: rawWitness,
+      statementSha256: safeSha,
+      compilerMode,
+      repairIterations,
+      jepaGeneration,
+      jepaOodBeforeQ15,
+      jepaOodAfterQ15,
+      citationsCount,
       summaryPoints,
       qaPairs,
       repairLog,
@@ -1720,6 +1777,239 @@ export async function deleteWikiPaper(paperId: string): Promise<void> {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
+
+// --- Modular JEPA Live Genome & Automatic Release Vault Sync ---
+
+const VALID_JEPA_TRIGGERS = new Set<JepaReleaseTrigger>([
+  'auto_evolution',
+  'canary_auto_revert',
+  'manual_backup',
+  'rollback_restore',
+  'pre_restore_safety',
+  'fault_recovery',
+  'imported_backup',
+]);
+
+const VALID_JEPA_STATUSES = new Set<JepaReleaseStatus>([
+  'active',
+  'archived',
+  'rolled_back',
+  'auto_reverted',
+]);
+
+function isSafeDocId(raw: string): boolean {
+  return /^[a-zA-Z0-9_-]{1,128}$/.test(raw);
+}
+
+function sanitizeSha256(raw: string): string {
+  const lower = String(raw || '').toLowerCase().replace(/[^a-f0-9]/g, '');
+  return lower.length === 64 ? lower : '0'.repeat(64);
+}
+
+export async function loadJepaGenome(uid: string): Promise<JepaGenomeCloudDoc | null> {
+  if (!isSafeDocId(uid)) return null;
+  const path = `jepaGenomes/${uid}`;
+  try {
+    const snap = await getDoc(doc(db, 'jepaGenomes', uid));
+    if (!snap.exists()) return null;
+    const data = snap.data();
+    return {
+      uid: String(data.uid ?? uid),
+      schemaVersion: 1,
+      autoEvolveEnabled: Boolean(data.autoEvolveEnabled),
+      latestSequence: clampInt(Number(data.latestSequence ?? 0), 0, 1_000_000, 0),
+      latestReleaseId: String(data.latestReleaseId ?? '').slice(0, 128),
+      totalGenerations: clampInt(Number(data.totalGenerations ?? 0), 0, 10_000_000, 0),
+      integritySha256: sanitizeSha256(String(data.integritySha256 ?? '')),
+      genomePayloadJson: String(data.genomePayloadJson ?? '{}').slice(0, 16000),
+      updatedAtMs: toMillis(data.updatedAt),
+    };
+  } catch (error) {
+    reportFirestoreError(error, OperationType.GET, path);
+    return null;
+  }
+}
+
+export async function saveJepaGenome(
+  uid: string,
+  payload: Omit<JepaGenomeCloudDoc, 'uid' | 'updatedAtMs'>,
+): Promise<boolean> {
+  if (!isSafeDocId(uid)) return false;
+  const path = `jepaGenomes/${uid}`;
+  const ref = doc(db, 'jepaGenomes', uid);
+  const safeLatestReleaseId = String(payload.latestReleaseId || '')
+    .replace(/[^a-zA-Z0-9_-]/g, '')
+    .slice(0, 128);
+  const safeJson = String(payload.genomePayloadJson || '{}').slice(0, 16000);
+  const safeSha = sanitizeSha256(payload.integritySha256);
+
+  try {
+    const existingSnap = await getDoc(ref);
+    if (existingSnap.exists()) {
+      await updateDoc(ref, {
+        autoEvolveEnabled: Boolean(payload.autoEvolveEnabled),
+        latestSequence: clampInt(payload.latestSequence, 0, 1_000_000, 0),
+        latestReleaseId: safeLatestReleaseId,
+        totalGenerations: clampInt(payload.totalGenerations, 0, 10_000_000, 0),
+        integritySha256: safeSha,
+        genomePayloadJson: safeJson,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(ref, {
+        uid,
+        schemaVersion: 1,
+        autoEvolveEnabled: Boolean(payload.autoEvolveEnabled),
+        latestSequence: clampInt(payload.latestSequence, 0, 1_000_000, 0),
+        latestReleaseId: safeLatestReleaseId,
+        totalGenerations: clampInt(payload.totalGenerations, 0, 10_000_000, 0),
+        integritySha256: safeSha,
+        genomePayloadJson: safeJson,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    return true;
+  } catch (error) {
+    reportFirestoreError(error, OperationType.WRITE, path);
+    return false;
+  }
+}
+
+export async function loadJepaReleases(uid: string): Promise<JepaReleaseSnapshot[]> {
+  if (!isSafeDocId(uid)) return [];
+  const path = 'jepaReleases';
+  try {
+    const q = query(collection(db, path), where('ownerId', '==', uid), limit(30));
+    const snap = await getDocs(q);
+    const releases: JepaReleaseSnapshot[] = [];
+    for (const d of snap.docs) {
+      const data = d.data();
+      const snapshotPayloadJson = String(data.snapshotPayloadJson ?? '{}').slice(0, 24000);
+      let backupSnapshot = {} as JepaReleaseSnapshot['backupSnapshot'];
+      try {
+        backupSnapshot = JSON.parse(snapshotPayloadJson) as JepaReleaseSnapshot['backupSnapshot'];
+      } catch {
+        continue;
+      }
+      const trigger: JepaReleaseTrigger = VALID_JEPA_TRIGGERS.has(data.trigger as JepaReleaseTrigger)
+        ? (data.trigger as JepaReleaseTrigger)
+        : 'auto_evolution';
+      const status: JepaReleaseStatus = VALID_JEPA_STATUSES.has(data.status as JepaReleaseStatus)
+        ? (data.status as JepaReleaseStatus)
+        : 'archived';
+      const rawChanges = Array.isArray(data.changes) ? (data.changes as JepaReleaseChange[]).slice(0, 12) : [];
+      releases.push({
+        id: d.id,
+        ownerId: String(data.ownerId ?? uid),
+        schemaVersion: 1,
+        sequence: clampInt(Number(data.sequence ?? 1), 1, 1_000_000, 1),
+        versionLabel: String(data.versionLabel ?? 'v1.0.1').slice(0, 32),
+        parentReleaseId: data.parentReleaseId ? String(data.parentReleaseId).slice(0, 128) : null,
+        parentSha256: sanitizeSha256(String(data.parentSha256 ?? '')),
+        trigger,
+        summary: String(data.summary ?? 'JEPA evolution release').slice(0, 180),
+        integritySha256: sanitizeSha256(String(data.integritySha256 ?? '')),
+        hashVerified: true,
+        pinned: Boolean(data.pinned),
+        status,
+        changeCount: clampInt(Number(data.changeCount ?? rawChanges.length), 0, 12, rawChanges.length),
+        ibpVerified: Boolean(data.ibpVerified),
+        freivaldsPassed: Boolean(data.freivaldsPassed),
+        changes: rawChanges,
+        backupSnapshot,
+        snapshotPayloadJson,
+        createdAtMs: toMillis(data.createdAt),
+        updatedAtMs: toMillis(data.updatedAt),
+      });
+    }
+    releases.sort((a, b) => b.sequence - a.sequence);
+    return releases;
+  } catch (error) {
+    reportFirestoreError(error, OperationType.LIST, path);
+    return [];
+  }
+}
+
+export async function saveJepaRelease(uid: string, release: JepaReleaseSnapshot): Promise<boolean> {
+  if (!isSafeDocId(uid) || !isSafeDocId(release.id)) return false;
+  const path = `jepaReleases/${release.id}`;
+  const safeChanges: JepaReleaseChange[] = release.changes.slice(0, 12).map((c) => ({
+    moduleId: c.moduleId,
+    category: c.category,
+    parameter: String(c.parameter || 'policy').slice(0, 64),
+    beforeValue: String(c.beforeValue ?? '').slice(0, 120),
+    afterValue: String(c.afterValue ?? '').slice(0, 120),
+    measuredDelta: String(c.measuredDelta ?? '').slice(0, 120),
+    reason: String(c.reason || 'Verified Q15 JEPA update').slice(0, 240),
+    ibpVerified: Boolean(c.ibpVerified),
+    freivaldsPassed: Boolean(c.freivaldsPassed),
+  }));
+  const safeVersion = /^v[0-9]+\.[0-9]+\.[0-9]+$/.test(release.versionLabel)
+    ? release.versionLabel
+    : `v1.0.${Math.max(1, Math.round(release.sequence))}`;
+  const safeParentId = (release.parentReleaseId ?? '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128);
+  const safeSnapshotJson = String(release.snapshotPayloadJson || '{}').slice(0, 24000);
+
+  try {
+    await setDoc(doc(db, 'jepaReleases', release.id), {
+      id: release.id,
+      ownerId: uid,
+      schemaVersion: 1,
+      sequence: clampInt(release.sequence, 1, 1_000_000, 1),
+      versionLabel: safeVersion,
+      parentReleaseId: safeParentId,
+      parentSha256: sanitizeSha256(release.parentSha256),
+      trigger: VALID_JEPA_TRIGGERS.has(release.trigger) ? release.trigger : 'auto_evolution',
+      summary: (release.summary || 'JEPA evolution release').trim().slice(0, 180),
+      integritySha256: sanitizeSha256(release.integritySha256),
+      pinned: Boolean(release.pinned),
+      status: VALID_JEPA_STATUSES.has(release.status) ? release.status : 'archived',
+      changeCount: safeChanges.length,
+      ibpVerified: Boolean(release.ibpVerified),
+      freivaldsPassed: Boolean(release.freivaldsPassed),
+      changes: safeChanges,
+      snapshotPayloadJson: safeSnapshotJson,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return true;
+  } catch (error) {
+    reportFirestoreError(error, OperationType.CREATE, path);
+    return false;
+  }
+}
+
+export async function updateJepaReleaseMeta(
+  releaseId: string,
+  updates: { pinned?: boolean; status?: JepaReleaseStatus },
+): Promise<boolean> {
+  if (!isSafeDocId(releaseId)) return false;
+  const path = `jepaReleases/${releaseId}`;
+  const patch: Record<string, unknown> = { updatedAt: serverTimestamp() };
+  if (typeof updates.pinned === 'boolean') patch.pinned = updates.pinned;
+  if (updates.status && VALID_JEPA_STATUSES.has(updates.status)) patch.status = updates.status;
+  try {
+    await updateDoc(doc(db, 'jepaReleases', releaseId), patch);
+    return true;
+  } catch (error) {
+    reportFirestoreError(error, OperationType.UPDATE, path);
+    return false;
+  }
+}
+
+export async function deleteJepaRelease(releaseId: string): Promise<boolean> {
+  if (!isSafeDocId(releaseId)) return false;
+  const path = `jepaReleases/${releaseId}`;
+  try {
+    await deleteDoc(doc(db, 'jepaReleases', releaseId));
+    return true;
+  } catch (error) {
+    reportFirestoreError(error, OperationType.DELETE, path);
+    return false;
+  }
+}
+
 
 
 

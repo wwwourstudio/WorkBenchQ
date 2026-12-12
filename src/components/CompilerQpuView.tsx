@@ -1746,7 +1746,7 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
                   Live A/B Benchmark Arena
                 </h2>
                 <p className="mt-0.5 text-xs text-[#8E8E98]">
-                  Un-gated baseline vs. WorkBench 500x on active {abBenchmark.regime} coupling workload.
+                  Un-gated baseline vs. WorkBenchQ 500x on active {abBenchmark.regime} coupling workload.
                 </p>
               </div>
 
@@ -1756,7 +1756,7 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
                     <tr className="border-b border-white/[0.08] text-[#8E8E98]">
                       <th className="py-2 font-medium">Metric</th>
                       <th className="py-2 text-right font-medium">Baseline</th>
-                      <th className="py-2 text-right font-medium text-[#FF5516]">WorkBench</th>
+                      <th className="py-2 text-right font-medium text-[#FF5516]">WorkBenchQ</th>
                       <th className="py-2 text-right font-medium">Delta</th>
                     </tr>
                   </thead>

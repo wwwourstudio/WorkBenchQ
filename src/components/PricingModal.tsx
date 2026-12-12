@@ -28,6 +28,7 @@ interface PricingModalProps {
   onSelectPlan: (tier: SubscriptionTier, cycle: BillingCycle) => Promise<void>;
   onCancelMembership?: () => Promise<void>;
   onBuyPaygTokens?: (pack: PaygTokenPack) => Promise<void>;
+  isSandboxBilling?: boolean;
 }
 
 export const PricingModal: React.FC<PricingModalProps> = ({
@@ -118,12 +119,12 @@ export const PricingModal: React.FC<PricingModalProps> = ({
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
-        aria-label="WorkBench Membership Plans and Token Metering"
+        aria-label="WorkBenchQ Membership Plans and Token Metering"
       >
         <div className="flex flex-wrap items-start justify-between gap-3 sm:gap-4 border-b border-white/[0.08] pb-4 sm:pb-5">
           <div className="min-w-0 flex-1 pr-2">
             <h2 className="font-display text-xl sm:text-2xl font-semibold tracking-tight text-white">
-              WorkBench Memberships &amp; Token Metering
+              WorkBenchQ Memberships &amp; Token Metering
             </h2>
             <p className="mt-1 text-xs text-[#8E8E98]">
               Every AI turn, Deep Research run, QPU dispatch, and QEC stress audit bills calibrated token-use fees.

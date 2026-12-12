@@ -5,6 +5,8 @@ import {
   BrainCircuit,
   Compass,
   Cpu,
+  History,
+  Loader2,
   LogIn,
   LogOut,
   MessageSquare,
@@ -25,6 +27,8 @@ interface AppSidebarProps {
   onOpenAuth: () => void;
   wikiPaperCount?: number;
   syncedQpuCount?: number;
+  releaseCount?: number;
+  researchRunning?: boolean;
 }
 
 interface SidebarNavItem {
@@ -44,13 +48,13 @@ const RAIL_GROUPS: Array<{
     name: 'Knowledge',
     items: [
       { id: 'chat', label: 'Chat', shortLabel: 'Chat', shortcutDigit: '1', icon: MessageSquare, group: 'Knowledge' },
-      { id: 'overview', label: 'Lean Wiki', shortLabel: 'Wiki', shortcutDigit: '2', icon: BookOpen, group: 'Knowledge' },
-      { id: 'research', label: 'Research', shortLabel: 'Research', shortcutDigit: '3', icon: Compass, group: 'Knowledge' },
+      { id: 'overview', label: 'Knowledge Studio', shortLabel: 'Knowledge', shortcutDigit: '2', icon: BookOpen, group: 'Knowledge' },
     ],
   },
   {
     name: 'Quantum Compute',
     items: [
+      { id: 'architect', label: '10k Architect', shortLabel: '10k Arch', shortcutDigit: '3', icon: Compass, group: 'Quantum Compute' },
       { id: 'mesh', label: 'Mesh Supercomputer', shortLabel: 'Mesh', shortcutDigit: '4', icon: Network, group: 'Quantum Compute' },
       { id: 'viewport', label: 'Viewport', shortLabel: '4D View', shortcutDigit: '5', icon: Box, group: 'Quantum Compute' },
       { id: 'compiler', label: 'Compiler & QPU', shortLabel: 'QPU', shortcutDigit: '6', icon: Cpu, group: 'Quantum Compute' },
@@ -62,6 +66,7 @@ const RAIL_GROUPS: Array<{
       { id: 'neural', label: 'Neural Engine', shortLabel: 'JEPA', shortcutDigit: '7', icon: BrainCircuit, group: 'Agents & Proof' },
       { id: 'sweeps', label: 'Sweeps & CLI', shortLabel: 'Sweeps', shortcutDigit: '8', icon: SlidersHorizontal, group: 'Agents & Proof' },
       { id: 'audit', label: 'Audit & Stress', shortLabel: 'Audit', shortcutDigit: '9', icon: ShieldCheck, group: 'Agents & Proof' },
+      { id: 'releases', label: 'Releases & Backups', shortLabel: 'Releases', shortcutDigit: '0', icon: History, group: 'Agents & Proof' },
     ],
   },
 ];
@@ -86,6 +91,8 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
   onOpenAuth,
   wikiPaperCount,
   syncedQpuCount,
+  releaseCount,
+  researchRunning = false,
 }) => {
   const [expanded, setExpanded] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
@@ -156,6 +163,9 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
     }
     if (id === 'mesh' && typeof syncedQpuCount === 'number' && syncedQpuCount > 0) {
       return syncedQpuCount;
+    }
+    if (id === 'releases' && typeof releaseCount === 'number' && releaseCount > 0) {
+      return releaseCount;
     }
     return null;
   };
@@ -246,8 +256,10 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                 <div className="flex flex-col gap-1">
                   {group.items.map((item) => {
                     const Icon = item.icon;
-                    const active = activeTab === item.id;
+                    const active =
+                      activeTab === item.id || (item.id === 'overview' && activeTab === 'research');
                     const numericCue = getNumericCue(item.id);
+                    const showResearchSpinner = item.id === 'overview' && researchRunning;
 
                     return (
                       <div
@@ -283,11 +295,15 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                           }`}
                         >
                           <span className="flex min-w-0 items-center gap-2.5">
-                            <Icon
-                              className={`h-[18px] w-[18px] shrink-0 ${
-                                active ? 'text-[#FF5516]' : ''
-                              }`}
-                            />
+                            {showResearchSpinner && !expanded ? (
+                              <Loader2 className="h-[18px] w-[18px] shrink-0 animate-spin text-[#FF5516]" />
+                            ) : (
+                              <Icon
+                                className={`h-[18px] w-[18px] shrink-0 ${
+                                  active ? 'text-[#FF5516]' : ''
+                                }`}
+                              />
+                            )}
                             {expanded && (
                               <span className="truncate whitespace-nowrap text-[13px] font-medium">
                                 {item.label}
@@ -297,6 +313,12 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
 
                           {expanded && (
                             <span className="ml-2 flex shrink-0 items-center gap-1.5 font-mono text-[10.5px] tabular-nums text-[#7C8293]">
+                              {showResearchSpinner && (
+                                <Loader2
+                                  className="h-3 w-3 animate-spin text-[#FF5516]"
+                                  aria-label="Research running"
+                                />
+                              )}
                               {numericCue !== null && (
                                 <span className={active ? 'text-[#FF8C5A]' : 'text-cyan-300/90'}>
                                   {numericCue}
@@ -313,6 +335,9 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                             className="pointer-events-none absolute left-[50px] z-50 flex items-center gap-2 whitespace-nowrap rounded-md border border-white/[0.14] bg-[#181B23] px-2.5 py-1.5 text-[11.5px] font-medium text-white shadow-2xl"
                           >
                             <span>{item.label}</span>
+                            {showResearchSpinner && (
+                              <span className="font-mono text-[10px] text-[#FF8C5A]">· Running</span>
+                            )}
                             {numericCue !== null && (
                               <span className="font-mono text-[10.5px] tabular-nums text-cyan-300">
                                 · {numericCue}
@@ -469,7 +494,9 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
           >
             {FLAT_RAIL_ITEMS.map((item) => {
               const Icon = item.icon;
-              const active = activeTab === item.id;
+              const active =
+                activeTab === item.id || (item.id === 'overview' && activeTab === 'research');
+              const showResearchSpinner = item.id === 'overview' && researchRunning;
               return (
                 <button
                   key={item.id}
@@ -485,7 +512,11 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                     active ? 'bg-[#FF5516]/15 text-[#FF5516]' : 'text-[#8E8E98] hover:text-white'
                   }`}
                 >
-                  <Icon className="h-[18px] w-[18px]" />
+                  {showResearchSpinner ? (
+                    <Loader2 className="h-[18px] w-[18px] animate-spin text-[#FF5516]" />
+                  ) : (
+                    <Icon className="h-[18px] w-[18px]" />
+                  )}
                   <span className="whitespace-nowrap text-[10px] font-medium leading-none">
                     {item.shortLabel}
                   </span>

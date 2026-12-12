@@ -85,7 +85,7 @@ interface LeanWikiViewProps {
 const MAX_AUTO_PAPERS = 80;
 
 const BROKEN_REPAIRABLE_LEAN = `import Library.Core.Q15Bounds
-open WorkBench.Core
+open WorkBenchQ.Core
 
 theorem wiki_stress_broken_draft :
     envelopeValid {
@@ -100,7 +100,7 @@ theorem wiki_stress_broken_draft :
   sorry`;
 
 const UNSOUND_QUARANTINE_LEAN = `import Library.Core.Q15Bounds
-open WorkBench.Core
+open WorkBenchQ.Core
 
 theorem unsound_contradiction_attempt : 0 = 1 := by
   sorry`;
