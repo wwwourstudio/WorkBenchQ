@@ -12,6 +12,7 @@ import {
 } from './server/jepaChatEngine.ts';
 import { createJepaEvolutionSubsystem } from './server/jepaEvolutionRouter.ts';
 import { createJepaShardRouter } from './server/jepaShardRouter.ts';
+import { createOpenAiMathRouter } from './server/openaiMathRouter.ts';
 import { createQpuRouter } from './server/qpuProxy.ts';
 import { createResearchRouter } from './server/researchRouter.ts';
 import { applySecurityHeaders, createRateLimiter } from './server/security.ts';
@@ -79,6 +80,7 @@ async function startServer() {
   const qpuRateLimiter = createRateLimiter(30, 60_000);
   const githubRateLimiter = createRateLimiter(60, 60_000);
   const jepaShardRateLimiter = createRateLimiter(180, 60_000);
+  const openAiMathRateLimiter = createRateLimiter(60, 60_000);
   const evolutionReadLimiter = createRateLimiter(60, 60_000);
   const evolutionCycleLimiter = createRateLimiter(12, 60_000);
 
@@ -96,6 +98,7 @@ async function startServer() {
   app.use(createGitHubOAuthRouter(githubRateLimiter));
   app.use('/api/evolution', jepaEvolution.router);
   app.use('/api/qpu', createQpuRouter(PORT, qpuRateLimiter));
+  app.use('/api/openai-math', createOpenAiMathRouter(__dirname, openAiMathRateLimiter));
   app.use(createJepaShardRouter(__dirname, jepaShardRateLimiter));
   app.use('/api', createResearchRouter(__dirname, researchRateLimiter));
 

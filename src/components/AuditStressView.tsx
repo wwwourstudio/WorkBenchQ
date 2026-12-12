@@ -17,6 +17,7 @@ import {
   Zap,
 } from 'lucide-react';
 import {
+  CliRunSpec,
   DispatchJournalEntry,
   FederatedNodeState,
   FreivaldsResult,
@@ -49,8 +50,9 @@ import {
   runDeepMindFqcAudit,
 } from '../engine/deepmindAudit';
 import { FormalProofGraphAuditor } from './FormalProofGraphAuditor';
+import { SweepsCliPanel } from './SweepsCliPanel';
 
-type AuditSubTab = 'lean' | 'proof_graph' | 'stress_chain' | 'kernel_ecosystem';
+type AuditSubTab = 'lean' | 'sweeps' | 'proof_graph' | 'stress_chain' | 'kernel_ecosystem';
 type LeanInspectorTab = 'proof_axioms' | 'bounds_sandbox' | 'lean_artifact';
 
 interface AuditStressViewProps {
@@ -81,6 +83,11 @@ interface AuditStressViewProps {
   numQubits?: number;
   gateCount?: number;
   depth?: number;
+  onApplySweepEnvelope?: (epsQ15: number, maxDeltaQ15: number, maxResyncTicks: number) => void;
+  onChangeTileCount?: (count: number) => void;
+  onExecuteBatchTicks?: (spec: CliRunSpec) => Promise<void>;
+  onLoadTraceTiles?: (loaded: TileFrame4D[], sourceLabel: string) => void;
+  onResetTrace?: () => void;
 }
 
 const CATEGORY_LABELS: Record<'all' | LeanTheoremCategory, string> = {
@@ -114,6 +121,11 @@ export const AuditStressView: React.FC<AuditStressViewProps> = ({
   numQubits = 6,
   gateCount = 12,
   depth = 5,
+  onApplySweepEnvelope,
+  onChangeTileCount,
+  onExecuteBatchTicks,
+  onLoadTraceTiles,
+  onResetTrace,
 }) => {
   // Primary workspace sub-navigation so each verification domain gets clean focus
   const [activeSubTab, setActiveSubTab] = useState<AuditSubTab>('lean');
@@ -377,6 +389,10 @@ export const AuditStressView: React.FC<AuditStressViewProps> = ({
               {
                 id: 'lean',
                 label: 'Lean 4 & Axioms',
+              },
+              {
+                id: 'sweeps',
+                label: 'Sweeps & CLI Codegen',
               },
               {
                 id: 'proof_graph',
@@ -1772,6 +1788,29 @@ export const AuditStressView: React.FC<AuditStressViewProps> = ({
       )}
 
       {activeSubTab === 'proof_graph' && <FormalProofGraphAuditor />}
+
+      {activeSubTab === 'sweeps' && (
+        <SweepsCliPanel
+          tiles={tiles}
+          envelope={envelope}
+          weightsQ15={weightsQ15}
+          sealedWindows={sealedWindows}
+          onApplyEnvelope={(epsQ15, maxDeltaQ15, maxResyncTicks) => {
+            if (onApplySweepEnvelope) {
+              onApplySweepEnvelope(epsQ15, maxDeltaQ15, maxResyncTicks);
+            } else {
+              onUpdateEnvelope?.({ epsQ15, maxDeltaQ15, maxResyncTicks });
+            }
+          }}
+          onApplyPreset={(key) => onApplyPreset?.(key)}
+          onChangeTileCount={(count) => onChangeTileCount?.(count)}
+          onExecuteBatchTicks={async (spec) => {
+            await onExecuteBatchTicks?.(spec);
+          }}
+          onLoadTraceTiles={(loaded, label) => onLoadTraceTiles?.(loaded, label)}
+          onResetTrace={() => onResetTrace?.()}
+        />
+      )}
     </div>
   );
 };

@@ -278,7 +278,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => onNavigate('sweeps')}
+                onClick={() => onNavigate('audit')}
                 className="px-3.5 py-2.5 text-left transition-colors hover:bg-white/[0.03]"
               >
                 <div className="text-[11.5px] font-medium text-white">WebGPU Bitmask Ring</div>

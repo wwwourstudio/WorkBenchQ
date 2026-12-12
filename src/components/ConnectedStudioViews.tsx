@@ -28,7 +28,6 @@ import { TopBar } from './TopBar';
 import { WorkspaceToolbar } from './WorkspaceToolbar';
 import { AccountSettingsView } from './AccountSettingsView';
 import type { LocalChatMessage } from './ChatFirstView';
-import type { ImportedMeshTelemetrySignal } from './MegascaleArchitectView';
 import type {
   ArchitectureSolution,
   BackwardsTargetSpec,
@@ -69,18 +68,10 @@ const MeshSupercomputerView = lazy(() =>
     import('./MeshSupercomputerView').then((m) => ({ default: m.MeshSupercomputerView })),
   ),
 );
-const MegascaleArchitectView = lazy(() =>
-  retryImport(() =>
-    import('./MegascaleArchitectView').then((m) => ({ default: m.MegascaleArchitectView })),
-  ),
-);
 const QuantumHardwareView = lazy(() =>
   retryImport(() =>
     import('./QuantumHardwareView').then((m) => ({ default: m.QuantumHardwareView })),
   ),
-);
-const SweepsCliView = lazy(() =>
-  retryImport(() => import('./SweepsCliView').then((m) => ({ default: m.SweepsCliView }))),
 );
 const AuditStressView = lazy(() =>
   retryImport(() => import('./AuditStressView').then((m) => ({ default: m.AuditStressView }))),
@@ -537,14 +528,12 @@ export const ConnectedViewportTab: React.FC<{
 export const ConnectedCompilerTab: React.FC<{
   activeMesh: QuantumMeshDoc | null;
   meshNodes: ConnectedQpuNode[];
-  onOpenQpuConnect: () => void;
   onOpenMeshSync: () => void;
   onDispatchDistributedRun: () => Promise<void>;
   onNavigateNeural: () => void;
 }> = ({
   activeMesh,
   meshNodes,
-  onOpenQpuConnect,
   onOpenMeshSync,
   onDispatchDistributedRun,
   onNavigateNeural,
@@ -566,6 +555,8 @@ export const ConnectedCompilerTab: React.FC<{
       abBenchmark: s.abBenchmark,
       qpuConnection: s.qpuConnection,
       localFleetNodes: s.localFleetNodes,
+      qpuJobs: s.qpuJobs,
+      selectedCatalogIds: s.selectedCatalogIds,
       envelope: s.envelope,
       tiles: s.tiles,
       weightsQ15: s.weightsQ15,
@@ -588,11 +579,8 @@ export const ConnectedCompilerTab: React.FC<{
         onChangeShots={simulationStore.setShots}
         onRunSolver={simulationStore.runSolver}
         modality={slice.modality}
-        onChangeModality={simulationStore.setModality}
         driftIntensity={slice.driftIntensity}
-        onChangeDrift={simulationStore.setDriftIntensity}
         crosstalkActive={slice.crosstalkActive}
-        onToggleCrosstalk={simulationStore.toggleCrosstalk}
         qirNoiseGateEnabled={slice.qirNoiseGateEnabled}
         onToggleQirNoiseGate={simulationStore.setQirNoiseGateEnabled}
         qirJitterThresholdRad={slice.qirJitterThresholdRad}
@@ -606,12 +594,16 @@ export const ConnectedCompilerTab: React.FC<{
         abBenchmark={slice.abBenchmark}
         qpuConnection={slice.qpuConnection}
         fleetNodes={fleetNodes}
+        qpuJobs={slice.qpuJobs}
+        onUpdateQpuJobs={simulationStore.setQpuJobs}
+        onSelectActiveQpuNode={simulationStore.setActiveQpuTarget}
+        onRefreshServerQpuState={simulationStore.refreshQpuServerState}
+        selectedCatalogIds={slice.selectedCatalogIds}
         envelope={slice.envelope}
         tiles={slice.tiles}
         weightsQ15={slice.weightsQ15}
         wgpuDiagnostics={slice.wgpuDiagnostics}
         parityVerified={slice.parityVerified}
-        onOpenQpuConnect={onOpenQpuConnect}
         onOpenMeshSync={onOpenMeshSync}
         onDispatchDistributedRun={onDispatchDistributedRun}
         onRecordJournalEvent={simulationStore.recordJournalEvent}
@@ -646,6 +638,7 @@ export const ConnectedNeuralTab: React.FC<{
       jepaConfig: s.jepaConfig,
       jepaState: s.jepaState,
       agentJepaFabric: s.agentJepaFabric,
+      openAiMathCorpus: s.openAiMathCorpus,
     }),
     shallowEqualObject,
   );
@@ -670,6 +663,7 @@ export const ConnectedNeuralTab: React.FC<{
         jepaConfig={slice.jepaConfig}
         jepaState={slice.jepaState}
         agentJepaFabric={slice.agentJepaFabric}
+        openAiMathCorpus={slice.openAiMathCorpus}
         onUpdateJepaConfig={simulationStore.updateJepaConfig}
         onStepJepaRollout={simulationStore.stepJepaRollout}
         onInjectJepaPerturbation={simulationStore.injectJepaLatentPerturbation}
@@ -684,6 +678,7 @@ export const ConnectedNeuralTab: React.FC<{
         onVerifyFabricReceiptReplay={simulationStore.verifyFabricReceiptReplay}
         onResetAgentJepaGenesis={simulationStore.resetAgentJepaGenesis}
         onApplyAgentProposedEnvelope={simulationStore.applyAgentProposedEnvelope}
+        onIngestOpenAiMath={simulationStore.ingestOpenAiMathIntoJepa}
         onLoadQasmToComposer={simulationStore.loadQasmToComposer}
         onOpenCompiler={onOpenCompiler}
         onRunStressAudit={onRunStressAudit}
@@ -700,7 +695,12 @@ export const ConnectedMeshTab: React.FC<{
   onOpenQpuWizard: () => void;
   onOpenMeshSync: () => void;
   onOpenCompiler: () => void;
-  onOpenArchitect?: () => void;
+  onDeployFtqcToMesh?: (solution: ArchitectureSolution, spec: BackwardsTargetSpec) => Promise<void>;
+  onPublishWikiPaper?: (paper: WikiPaperDoc) => Promise<void>;
+  onOpenPublishedWikiPaper?: (paperId: string) => void;
+  onLoadQasmToCompiler?: (qasm: string) => void;
+  onDiscussInChat?: (attachment: ChatKnowledgeAttachment, prefillPrompt?: string) => void;
+  onShowToast?: (msg: string) => void;
 }> = ({
   userProfile,
   activeMesh,
@@ -709,7 +709,12 @@ export const ConnectedMeshTab: React.FC<{
   onOpenQpuWizard,
   onOpenMeshSync,
   onOpenCompiler,
-  onOpenArchitect,
+  onDeployFtqcToMesh,
+  onPublishWikiPaper,
+  onOpenPublishedWikiPaper,
+  onLoadQasmToCompiler,
+  onDiscussInChat,
+  onShowToast,
 }) => {
   const slice = useSimSelector(
     (s) => ({
@@ -759,45 +764,12 @@ export const ConnectedMeshTab: React.FC<{
         onOpenQpuWizard={onOpenQpuWizard}
         onOpenMeshSync={onOpenMeshSync}
         onOpenCompiler={onOpenCompiler}
-        onOpenArchitect={onOpenArchitect}
         stressResult={slice.meshStressResult}
         stressRunning={slice.meshStressRunning}
         stressProgress={slice.meshStressProgress}
         onRunDecoderStress={simulationStore.runMeshDecoderStress}
         onRewarmShaderCache={simulationStore.rewarmMeshWebGpu}
-      />
-    </Suspense>
-  );
-};
-
-export const ConnectedArchitectTab: React.FC<{
-  userProfile: UserProfileDoc | null;
-  importedMeshSignal?: ImportedMeshTelemetrySignal | null;
-  onDeployToMesh: (solution: ArchitectureSolution, spec: BackwardsTargetSpec) => Promise<void>;
-  onPublishWikiPaper: (paper: WikiPaperDoc) => Promise<void>;
-  onOpenPublishedWikiPaper: (paperId: string) => void;
-  onLoadQasmToCompiler: (qasm: string) => void;
-  onDiscussInChat: (attachment: ChatKnowledgeAttachment, prefillPrompt?: string) => void;
-  onShowToast: (msg: string) => void;
-}> = ({
-  userProfile,
-  importedMeshSignal,
-  onDeployToMesh,
-  onPublishWikiPaper,
-  onOpenPublishedWikiPaper,
-  onLoadQasmToCompiler,
-  onDiscussInChat,
-  onShowToast,
-}) => {
-  const envelope = useSimSelector((s) => s.envelope);
-
-  return (
-    <Suspense fallback={<StudioViewSkeleton />}>
-      <MegascaleArchitectView
-        userProfile={userProfile}
-        liveEnvelope={envelope}
-        importedMeshSignal={importedMeshSignal}
-        onDeployToMesh={onDeployToMesh}
+        onDeployFtqcToMesh={onDeployFtqcToMesh}
         onPublishWikiPaper={onPublishWikiPaper}
         onOpenPublishedWikiPaper={onOpenPublishedWikiPaper}
         onTeachJepa={simulationStore.teachJepaFromWikiPaper}
@@ -841,8 +813,27 @@ export const ConnectedQuantumHardwareTab: React.FC<{
   onNavigateTab,
   onShowToast,
 }) => {
-  const localFleetNodes = useSimSelector((s) => s.localFleetNodes);
-  const fleetNodes = activeMesh ? meshNodes : localFleetNodes;
+  const slice = useSimSelector(
+    (s) => ({
+      localFleetNodes: s.localFleetNodes,
+      selectedCatalogIds: s.selectedCatalogIds,
+      jepaProblemQuery: s.jepaProblemQuery,
+      jepaRefinement: s.jepaRefinement,
+      includeUpcomingInJepa: s.includeUpcomingInJepa,
+      jepaRecommendation: s.jepaRecommendation,
+      jepaHistory: s.jepaHistory,
+      configuredProviders: s.configuredProviders,
+      qpuProbeResults: s.qpuProbeResults,
+      lastDispatchSummary: s.lastDispatchSummary,
+      settlementReceipts: s.settlementReceipts,
+      settlementTotals: s.settlementTotals,
+      checkoutMode: s.checkoutMode,
+      selectedPackId: s.selectedPackId,
+      shotThousands: s.shotThousands,
+    }),
+    shallowEqualObject,
+  );
+  const fleetNodes = activeMesh ? meshNodes : slice.localFleetNodes;
 
   return (
     <Suspense fallback={<StudioViewSkeleton />}>
@@ -850,6 +841,32 @@ export const ConnectedQuantumHardwareTab: React.FC<{
         userProfile={userProfile}
         isSignedIn={isSignedIn}
         fleetNodes={fleetNodes}
+        selectedIds={slice.selectedCatalogIds}
+        onSetSelectedIds={simulationStore.setSelectedCatalogIds}
+        problemInput={slice.jepaProblemQuery}
+        onChangeProblemInput={simulationStore.setJepaProblemQuery}
+        activeRefinement={slice.jepaRefinement}
+        onChangeRefinement={simulationStore.setJepaRefinement}
+        includeUpcomingInJepa={slice.includeUpcomingInJepa}
+        onChangeIncludeUpcomingInJepa={simulationStore.setIncludeUpcomingInJepa}
+        jepaRecommendation={slice.jepaRecommendation}
+        assistantHistory={slice.jepaHistory}
+        onApplyRecommendation={simulationStore.applyJepaRecommendation}
+        configuredProviders={slice.configuredProviders}
+        onSetConfiguredProviders={simulationStore.setConfiguredProviders}
+        probeResults={slice.qpuProbeResults}
+        onMergeProbeResults={simulationStore.mergeQpuProbeResults}
+        lastDispatchSummary={slice.lastDispatchSummary}
+        onSetLastDispatchSummary={simulationStore.setLastDispatchSummary}
+        ledgerReceipts={slice.settlementReceipts}
+        ledgerTotals={slice.settlementTotals}
+        checkoutMode={slice.checkoutMode}
+        onChangeCheckoutMode={simulationStore.setCheckoutMode}
+        selectedPackId={slice.selectedPackId}
+        onChangeSelectedPackId={simulationStore.setSelectedPackId}
+        shotThousands={slice.shotThousands}
+        onChangeShotThousands={simulationStore.setShotThousands}
+        onRefreshServerState={simulationStore.refreshQpuServerState}
         onDeploySelectionToMesh={onDeploySelectionToMesh}
         onPurchaseTokensWithSplit={onPurchaseTokensWithSplit}
         onOpenAuth={onOpenAuth}
@@ -861,69 +878,9 @@ export const ConnectedQuantumHardwareTab: React.FC<{
   );
 };
 
-export const ConnectedSweepsTab: React.FC<{ userProfile: UserProfileDoc | null }> = ({
-  userProfile,
+export const ConnectedAuditTab: React.FC<{ userProfile?: UserProfileDoc | null }> = ({
+  userProfile = null,
 }) => {
-  const slice = useSimSelector(
-    (s) => ({
-      tiles: s.tiles,
-      envelope: s.envelope,
-      weightsQ15: s.weightsQ15,
-      sealedWindows: s.sealedWindows,
-    }),
-    shallowEqualObject,
-  );
-
-  const handleApplyEnvelope = useCallback(
-    (eps: number, delta: number, resync: number) => {
-      simulationStore.updateEnvelope({
-        epsQ15: eps,
-        maxDeltaQ15: delta,
-        maxResyncTicks: resync,
-      });
-    },
-    [],
-  );
-
-  const handleApplyPreset = useCallback((key: 'tight' | 'balanced' | 'throughput') => {
-    simulationStore.applyPreset(key);
-  }, []);
-
-  const handleChangeTileCount = useCallback(
-    (count: number) => {
-      simulationStore.changeTileCount(count, userProfile);
-    },
-    [userProfile],
-  );
-
-  const handleResetTrace = useCallback(() => {
-    simulationStore.resetStream();
-  }, []);
-
-  const handleExecuteBatch = useCallback(
-    (spec: CliRunSpec) => simulationStore.executeBatchTicks(spec),
-    [],
-  );
-
-  return (
-    <Suspense fallback={<StudioViewSkeleton />}>
-      <SweepsCliView
-        tiles={slice.tiles}
-        envelope={slice.envelope}
-        weightsQ15={slice.weightsQ15}
-        sealedWindows={slice.sealedWindows}
-        onApplyEnvelope={handleApplyEnvelope}
-        onApplyPreset={handleApplyPreset}
-        onChangeTileCount={handleChangeTileCount}
-        onExecuteBatchTicks={handleExecuteBatch}
-        onLoadTraceTiles={simulationStore.loadTraceTiles}
-        onResetTrace={handleResetTrace}
-      />
-    </Suspense>
-  );
-};
-
-export const ConnectedAuditTab: React.FC = () => {
   const slice = useSimSelector(
     (s) => ({
       envelope: s.envelope,
@@ -943,6 +900,33 @@ export const ConnectedAuditTab: React.FC = () => {
       depth: s.solverResult.depth,
     }),
     shallowEqualObject,
+  );
+
+  const handleApplySweepEnvelope = useCallback(
+    (eps: number, delta: number, resync: number) => {
+      simulationStore.updateEnvelope({
+        epsQ15: eps,
+        maxDeltaQ15: delta,
+        maxResyncTicks: resync,
+      });
+    },
+    [],
+  );
+
+  const handleChangeTileCount = useCallback(
+    (count: number) => {
+      simulationStore.changeTileCount(count, userProfile);
+    },
+    [userProfile],
+  );
+
+  const handleResetTrace = useCallback(() => {
+    simulationStore.resetStream();
+  }, []);
+
+  const handleExecuteBatch = useCallback(
+    (spec: CliRunSpec) => simulationStore.executeBatchTicks(spec),
+    [],
   );
 
   return (
@@ -971,6 +955,11 @@ export const ConnectedAuditTab: React.FC = () => {
         numQubits={slice.numQubits}
         gateCount={slice.gateCount}
         depth={slice.depth}
+        onApplySweepEnvelope={handleApplySweepEnvelope}
+        onChangeTileCount={handleChangeTileCount}
+        onExecuteBatchTicks={handleExecuteBatch}
+        onLoadTraceTiles={simulationStore.loadTraceTiles}
+        onResetTrace={handleResetTrace}
       />
     </Suspense>
   );

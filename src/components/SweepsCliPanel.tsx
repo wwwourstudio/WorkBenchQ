@@ -27,7 +27,7 @@ import {
 import { ENVELOPE_PRESETS, generateProductionArtifacts } from '../engine/leanSpecs';
 import { buildRustWorkspaceBundle } from '../engine/rustWorkspaceExporter';
 
-interface SweepsCliViewProps {
+export interface SweepsCliPanelProps {
   tiles: TileFrame4D[];
   envelope: GateEnvelope;
   weightsQ15: number[];
@@ -59,7 +59,7 @@ const QUICK_COMMANDS = [
 
 type SortMode = 'savings' | 'mae';
 
-export const SweepsCliView: React.FC<SweepsCliViewProps> = ({
+export const SweepsCliPanel: React.FC<SweepsCliPanelProps> = ({
   tiles,
   envelope,
   weightsQ15,
@@ -73,6 +73,7 @@ export const SweepsCliView: React.FC<SweepsCliViewProps> = ({
 }) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const logContainerRef = useRef<HTMLDivElement | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
 
   const [promptInput, setPromptInput] = useState('eps=128 delta=4096 resync=32 ticks=12');
   const [commandHistory, setCommandHistory] = useState<string[]>([
@@ -104,7 +105,12 @@ export const SweepsCliView: React.FC<SweepsCliViewProps> = ({
   const [bundleFileIdx, setBundleFileIdx] = useState(0);
   const [copiedCode, setCopiedCode] = useState(false);
 
-  // Sync CLI spec when live envelope or tile buffer updates externally
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+    };
+  }, []);
+
   useEffect(() => {
     setSpec((prev) => {
       if (
@@ -132,7 +138,6 @@ export const SweepsCliView: React.FC<SweepsCliViewProps> = ({
     }
   }, [cliLog]);
 
-  // Reactive 24-point envelope sweep synced to live tiles, horizon, pruning, sort mode, and manual re-run
   const sweepResults = useMemo(() => {
     void sweepNonce;
     const raw = runEnvelopeSweep(tiles, sweepTicks, undefined, undefined, undefined, pruneInactive);
@@ -401,14 +406,14 @@ export const SweepsCliView: React.FC<SweepsCliViewProps> = ({
   const prunedCount = Math.max(0, 24 - sweepResults.length);
 
   return (
-    <div className="mx-auto max-w-[1440px] space-y-4 px-3.5 py-4 pb-20 sm:space-y-5 sm:px-5 sm:py-5 md:pb-6 lg:px-6">
-      {/* Dedicated Sweeps & CLI Header (100% Sweeps-specific working controls) */}
-      <header className="flex flex-col gap-3.5 border-b border-white/[0.08] pb-4 xl:flex-row xl:items-end xl:justify-between">
+    <div className="space-y-5">
+      {/* Calibration Action Ribbon */}
+      <div className="flex flex-col gap-3.5 rounded-xl border border-white/[0.085] bg-[#161820] px-5 py-4 xl:flex-row xl:items-center xl:justify-between">
         <div className="min-w-0">
-          <h1 className="font-display text-lg font-semibold tracking-tight text-white sm:text-xl">
-            Envelope Sweeps &amp; Deterministic CLI
-          </h1>
-          <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 font-mono text-[11.5px] text-[#8E93A2] tabular-nums">
+          <h2 className="font-display text-base font-semibold text-white">
+            Envelope Sweeps, Deterministic CLI &amp; Codegen
+          </h2>
+          <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 font-mono text-[11.5px] text-[#8E93A2] tabular-nums">
             <span>
               eps <strong className="text-white">{envelope.epsQ15}</strong>
             </span>
@@ -425,31 +430,26 @@ export const SweepsCliView: React.FC<SweepsCliViewProps> = ({
               tiles <strong className="text-white">{tiles.length}</strong>
             </span>
             <span aria-hidden="true">·</span>
-            <span className="truncate max-w-[180px]" title={spec.inputSource}>
+            <span className="max-w-[180px] truncate" title={spec.inputSource}>
               source {spec.inputSource}
             </span>
             {topCandidate && (
               <>
                 <span aria-hidden="true">·</span>
                 <span>
-                  Best{' '}
-                  <strong className="text-emerald-400">{topCandidate.savingsPct}% saved</strong>{' '}
-                  <span>
-                    (eps={topCandidate.epsQ15}, MAE {topCandidate.meanAbsErrQ15})
-                  </span>
+                  Best <strong className="text-emerald-400">{topCandidate.savingsPct}% saved</strong>{' '}
+                  <span>(eps={topCandidate.epsQ15}, MAE {topCandidate.meanAbsErrQ15})</span>
                 </span>
               </>
             )}
           </div>
         </div>
 
-        {/* Dedicated Page Action Strip */}
         <div className="flex flex-wrap items-center gap-2">
-          {/* Baseline Envelope Presets */}
           <div
             role="group"
             aria-label="Baseline envelope preset"
-            className="inline-flex items-center rounded-lg border border-white/[0.09] bg-[#13151B] p-0.5"
+            className="inline-flex items-center rounded-lg border border-white/[0.09] bg-[#111319] p-0.5"
           >
             {PRESET_BUTTONS.map(({ key, label }) => {
               const isActive = activePresetKey === key;
@@ -460,9 +460,7 @@ export const SweepsCliView: React.FC<SweepsCliViewProps> = ({
                   onClick={() => handleSelectPreset(key)}
                   title={ENVELOPE_PRESETS[key].summary}
                   className={`min-h-[34px] rounded-md px-2.5 py-1 text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
-                    isActive
-                      ? 'bg-[#262936] text-white'
-                      : 'text-[#8E93A2] hover:text-white'
+                    isActive ? 'bg-[#262936] text-white' : 'text-[#8E93A2] hover:text-white'
                   }`}
                 >
                   {label}
@@ -471,11 +469,10 @@ export const SweepsCliView: React.FC<SweepsCliViewProps> = ({
             })}
           </div>
 
-          {/* Sweep Evaluation Horizon */}
           <div
             role="group"
             aria-label="Sweep horizon ticks"
-            className="inline-flex items-center rounded-lg border border-white/[0.09] bg-[#13151B] p-0.5 font-mono"
+            className="inline-flex items-center rounded-lg border border-white/[0.09] bg-[#111319] p-0.5 font-mono"
           >
             <span className="px-2 text-[11px] text-[#8E93A2]">Horizon</span>
             {SWEEP_HORIZONS.map((horizon) => {
@@ -497,11 +494,10 @@ export const SweepsCliView: React.FC<SweepsCliViewProps> = ({
             })}
           </div>
 
-          {/* Re-Run & Authoritative Audit Export */}
           <button
             type="button"
             onClick={handleRerunSweep}
-            className="flex min-h-[38px] items-center gap-1.5 rounded-lg border border-white/[0.12] bg-[#13151B] px-3 py-1.5 text-xs font-medium text-white whitespace-nowrap shrink-0 transition-colors hover:border-white/30"
+            className="flex min-h-[38px] items-center gap-1.5 rounded-lg border border-white/[0.12] bg-[#111319] px-3 py-1.5 text-xs font-medium text-white whitespace-nowrap shrink-0 transition-colors hover:border-white/30"
           >
             <RotateCcw className="h-3.5 w-3.5" />
             <span>Re-Run</span>
@@ -516,20 +512,19 @@ export const SweepsCliView: React.FC<SweepsCliViewProps> = ({
             <span>Export Audit</span>
           </button>
         </div>
-      </header>
+      </div>
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         {/* Left Column: Unified Deterministic CLI & Trace I/O */}
         <div className="min-w-0 lg:col-span-5">
-          <section className="rounded-xl border border-white/[0.085] bg-[#181A21]/92 p-4 sm:p-5">
-            {/* Deterministic CLI Header */}
+          <section className="rounded-xl border border-white/[0.085] bg-[#161820] p-4 sm:p-5">
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
                   <Terminal className="h-4 w-4 shrink-0 text-[#FF5516]" />
-                  <h2 className="font-display text-base font-semibold text-white">
+                  <h3 className="font-display text-base font-semibold text-white">
                     Deterministic CLI
-                  </h2>
+                  </h3>
                 </div>
                 <p className="mt-0.5 text-xs text-[#8E8E98]">
                   Map envelope params, tile counts, and sweep horizons to validated batches.
@@ -546,7 +541,6 @@ export const SweepsCliView: React.FC<SweepsCliViewProps> = ({
               </button>
             </div>
 
-            {/* Distinct CLI Syntax Examples (zero preset/export duplicates) */}
             <div className="mt-3 flex flex-wrap gap-1.5">
               {QUICK_COMMANDS.map((cmd) => (
                 <button
@@ -564,7 +558,6 @@ export const SweepsCliView: React.FC<SweepsCliViewProps> = ({
               ))}
             </div>
 
-            {/* Command Input */}
             <div className="mt-3 flex items-center gap-2 rounded-lg border border-white/[0.1] bg-[#111319] p-1.5">
               <input
                 type="text"
@@ -607,7 +600,6 @@ export const SweepsCliView: React.FC<SweepsCliViewProps> = ({
               </button>
             </div>
 
-            {/* Dry-Run Guardrail Confirmation */}
             {pendingDryRun && (
               <div className="mt-3 rounded-lg border border-amber-500/40 bg-[#171109] p-3.5 text-xs">
                 <div className="font-medium text-amber-300">
@@ -645,7 +637,6 @@ export const SweepsCliView: React.FC<SweepsCliViewProps> = ({
               </div>
             )}
 
-            {/* Scrolling Terminal Output */}
             <div
               ref={logContainerRef}
               className="mt-3 h-48 overflow-y-auto rounded-lg border border-white/[0.06] bg-[#111319] p-3 font-mono text-[11px] leading-relaxed text-[#A1A1AA] sm:h-52"
@@ -660,7 +651,6 @@ export const SweepsCliView: React.FC<SweepsCliViewProps> = ({
               ))}
             </div>
 
-            {/* Hairline-Separated Trace Buffer I/O (merged cleanly without nested card clutter) */}
             <div className="mt-5 border-t border-white/[0.08] pt-4">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <h3 className="font-display text-sm font-semibold text-white">
@@ -751,13 +741,12 @@ export const SweepsCliView: React.FC<SweepsCliViewProps> = ({
 
         {/* Right Column: Sweep Optimizer Matrix & Production Codegen */}
         <div className="flex min-w-0 flex-col gap-5 lg:col-span-7">
-          {/* Envelope Sweep Optimizer (clean non-wrapping header) */}
-          <section className="rounded-xl border border-white/[0.085] bg-[#181A21]/92 p-4 sm:p-5">
+          <section className="rounded-xl border border-white/[0.085] bg-[#161820] p-4 sm:p-5">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div className="min-w-0">
-                <h2 className="font-display text-base font-semibold text-white">
+                <h3 className="font-display text-base font-semibold text-white">
                   Envelope Sweep Optimizer ({sweepResults.length}/24 Active)
-                </h2>
+                </h3>
                 <p className="mt-0.5 text-xs text-[#8E8E98] tabular-nums">
                   {sweepTicks}-tick horizon · ranked by{' '}
                   {sortMode === 'savings' ? 'QPU calls saved' : 'lowest Q15 MAE'}.
@@ -786,9 +775,7 @@ export const SweepsCliView: React.FC<SweepsCliViewProps> = ({
                     type="button"
                     onClick={() => setSortMode('savings')}
                     className={`min-h-[32px] rounded-md px-2.5 py-1 text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors ${
-                      sortMode === 'savings'
-                        ? 'bg-[#262936] text-white'
-                        : 'text-[#8E93A2] hover:text-white'
+                      sortMode === 'savings' ? 'bg-[#262936] text-white' : 'text-[#8E93A2] hover:text-white'
                     }`}
                   >
                     Max Savings
@@ -797,9 +784,7 @@ export const SweepsCliView: React.FC<SweepsCliViewProps> = ({
                     type="button"
                     onClick={() => setSortMode('mae')}
                     className={`min-h-[32px] rounded-md px-2.5 py-1 text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors ${
-                      sortMode === 'mae'
-                        ? 'bg-[#262936] text-white'
-                        : 'text-[#8E93A2] hover:text-white'
+                      sortMode === 'mae' ? 'bg-[#262936] text-white' : 'text-[#8E93A2] hover:text-white'
                     }`}
                   >
                     Lowest MAE
@@ -808,7 +793,6 @@ export const SweepsCliView: React.FC<SweepsCliViewProps> = ({
               </div>
             </div>
 
-            {/* Mobile (< sm) Stacked Sweep Cards */}
             <div className="mt-4 space-y-2 sm:hidden">
               {visibleCandidates.map((row) => {
                 const isLive =
@@ -858,10 +842,9 @@ export const SweepsCliView: React.FC<SweepsCliViewProps> = ({
               })}
             </div>
 
-            {/* iPad & Desktop (sm+) Scrollable Tabular Matrix */}
             <div className="mt-4 hidden max-h-[296px] overflow-x-auto overflow-y-auto sm:block">
               <table className="w-full min-w-[540px] text-left font-mono text-xs tabular-nums">
-                <thead className="sticky top-0 z-10 bg-[#181A21]">
+                <thead className="sticky top-0 z-10 bg-[#161820]">
                   <tr className="border-b border-white/[0.08] text-[#8E8E98]">
                     <th className="py-2 pr-2 font-medium">Rank</th>
                     <th className="py-2 px-2 font-medium">eps_q15</th>
@@ -937,13 +920,12 @@ export const SweepsCliView: React.FC<SweepsCliViewProps> = ({
             )}
           </section>
 
-          {/* Production Artifact Codegen (non-overlapping tabs & single export path per view) */}
-          <section className="rounded-xl border border-white/[0.085] bg-[#181A21]/92 p-4 sm:p-5">
+          <section className="rounded-xl border border-white/[0.085] bg-[#161820] p-4 sm:p-5">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div className="min-w-0">
-                <h2 className="font-display text-base font-semibold text-white">
+                <h3 className="font-display text-base font-semibold text-white">
                   Production Artifact Codegen
-                </h2>
+                </h3>
                 <p className="mt-0.5 font-mono text-[11px] text-[#8E8E98] tabular-nums">
                   Locked to envelope #{envelope.envelopeHash.slice(0, 12)} · eps={envelope.epsQ15} · delta=
                   {envelope.maxDeltaQ15}
@@ -1020,7 +1002,8 @@ export const SweepsCliView: React.FC<SweepsCliViewProps> = ({
                 onClick={() => {
                   navigator.clipboard?.writeText(activeArtifactText).catch(() => {});
                   setCopiedCode(true);
-                  setTimeout(() => setCopiedCode(false), 1400);
+                  if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+                  copyTimerRef.current = window.setTimeout(() => setCopiedCode(false), 1400);
                 }}
                 className="flex min-h-[38px] items-center gap-1.5 rounded-lg border border-white/[0.12] bg-[#111319] px-3 py-1.5 text-xs text-white whitespace-nowrap shrink-0 transition-colors hover:border-white/30"
               >

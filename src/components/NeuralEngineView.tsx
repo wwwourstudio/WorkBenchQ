@@ -4,8 +4,6 @@ import {
   BrainCircuit,
   Check,
   CheckCircle2,
-  ChevronDown,
-  ChevronUp,
   Copy,
   Cpu,
   FlaskConical,
@@ -59,6 +57,8 @@ import {
   UniversalDomainId,
 } from '../engine/agentJepaFabric';
 import { AgentJepaCommandCenter } from './AgentJepaCommandCenter';
+import { OpenAiMathJepaPanel } from './OpenAiMathJepaPanel';
+import type { OpenAiMathCorpusState } from '../store/simulationStore';
 
 interface NeuralEngineViewProps {
   qasmSource: string;
@@ -77,6 +77,7 @@ interface NeuralEngineViewProps {
   jepaConfig: JepaConfig;
   jepaState: JepaWorldModelState;
   agentJepaFabric: AgentJepaFabricState;
+  openAiMathCorpus: OpenAiMathCorpusState;
   onUpdateJepaConfig: (patch: Partial<JepaConfig>) => void;
   onStepJepaRollout: () => void;
   onInjectJepaPerturbation: () => void;
@@ -91,18 +92,32 @@ interface NeuralEngineViewProps {
   onVerifyFabricReceiptReplay: () => void;
   onResetAgentJepaGenesis: () => void;
   onApplyAgentProposedEnvelope: () => void;
+  onIngestOpenAiMath: (opts: {
+    paths?: string[];
+    area?: string;
+    kind?: string;
+    limit?: number;
+  }) => Promise<{
+    ok: boolean;
+    ingestedCount: number;
+    verifiedCount: number;
+    sorryCount: number;
+    totalDeclarations: number;
+    promoted: boolean;
+    generation: number;
+    error?: string;
+  }>;
   onLoadQasmToComposer: (qasm: string, openBloch?: boolean) => void;
   onOpenCompiler: () => void;
   onRunStressAudit: () => void;
 }
 
-type NeuralWorkspaceTab = 'agent_fabric' | 'predictors' | 'quantumlib' | 'guardrails';
+type NeuralWorkspaceTab = 'agent_fabric' | 'predictors' | 'quantumlib';
 
 const WORKSPACE_TABS: Array<{ id: NeuralWorkspaceTab; label: string; hint: string }> = [
-  { id: 'agent_fabric', label: 'Agent-JEPA Flywheel', hint: 'Universal Q15, League & Shard' },
-  { id: 'predictors', label: 'Predictors & WGSL Kernels', hint: 'Free-Will, WebGPU & JEPA' },
+  { id: 'agent_fabric', label: 'Agent-JEPA & OpenAI Math', hint: '211k Lean 4 Corpus, League & Shard' },
+  { id: 'predictors', label: 'Predictors, WGSL & Bounds', hint: 'Free-Will, TorchLean IBP, ZK & Noise' },
   { id: 'quantumlib', label: 'QuantumLib & Compilers', hint: 'SimSelect, qsim, OpenFermion & Qualtran' },
-  { id: 'guardrails', label: 'Lean 4 Guardrails & Noise', hint: 'Live Proofs, IBP, ZK & QuantumTwin' },
 ];
 
 const MOLECULES: OpenFermionMoleculeId[] = ['H2', 'LiH', 'BeH2', 'Hubbard-2x2'];
@@ -137,6 +152,7 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
   jepaConfig,
   jepaState,
   agentJepaFabric,
+  openAiMathCorpus,
   onUpdateJepaConfig,
   onStepJepaRollout,
   onInjectJepaPerturbation,
@@ -151,6 +167,7 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
   onVerifyFabricReceiptReplay,
   onResetAgentJepaGenesis,
   onApplyAgentProposedEnvelope,
+  onIngestOpenAiMath,
   onLoadQasmToComposer,
   onOpenCompiler,
   onRunStressAudit,
@@ -174,7 +191,6 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
   const [tensorContractBusy, setTensorContractBusy] = useState(false);
   const [copiedWgsl, setCopiedWgsl] = useState(false);
   const [loadedMoleculeTag, setLoadedMoleculeTag] = useState<string | null>(null);
-  const [expandedTheoremId, setExpandedTheoremId] = useState<string | null>('clampQ15_bounded');
   const [zkVerification, setZkVerification] = useState<{
     receiptId: string;
     result: ZkVerificationResult;
@@ -441,16 +457,16 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
           </div>
 
           <div className="min-w-0">
-            <div className="text-[11px] text-[#8E8E98]">Lean 4 Runtime Proofs</div>
+            <div className="text-[11px] text-[#8E8E98]">Lean 4 Proofs &amp; OpenAI Math</div>
             <div
               className={`mt-0.5 truncate text-sm font-semibold ${
                 leanSuite.allPassed ? 'text-emerald-400' : 'text-amber-400'
               }`}
             >
-              {leanSuite.passedCount}/{leanSuite.totalCount} verified · {leanSuite.sorryAxCount} sorryAx
+              {leanSuite.passedCount}/{leanSuite.totalCount} core · {openAiMathCorpus.ingestedFilesCount.toLocaleString()} OAI ingested
             </div>
             <div className="mt-0.5 truncate text-[11px] text-[#9499A8]">
-              {analysis.eval4d.divergentTileCount}/{analysis.eval4d.scannedTileCount} tiles divergent · {analysis.eval4d.decoderLatencyNs} ns
+              {leanSuite.sorryAxCount} sorryAx · {analysis.eval4d.divergentTileCount}/{analysis.eval4d.scannedTileCount} tiles divergent
             </div>
           </div>
         </div>
@@ -786,6 +802,234 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
               kernelLabRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
             }}
           />
+
+          {/* Compact Lean 4 Status Strip (Full theorem list & #print axioms live in Proof, Sweeps & Stress) */}
+          <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/[0.08] bg-[#181A21]/92 px-5 py-3.5">
+            <div className="flex items-center gap-2.5 text-xs">
+              {leanSuite.allPassed ? (
+                <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-400" />
+              ) : (
+                <ShieldAlert className="h-4 w-4 shrink-0 text-amber-400" />
+              )}
+              <span className="font-semibold text-white">
+                {leanSuite.passedCount}/{leanSuite.totalCount} Lean 4 Runtime Bounds Verified
+              </span>
+              <span className="font-mono text-[11px] text-[#8E93A2] tabular-nums">
+                · 0x{leanSuite.auditDigestHex.slice(0, 12)} · {leanSuite.sorryAxCount} sorryAx
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={onRunStressAudit}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.12] bg-[#111319] px-3 py-1.5 text-xs font-medium text-white hover:border-[#FF5516]/60 whitespace-nowrap"
+            >
+              <span>Inspect Theorems &amp; Run 200k Stress</span>
+              <ArrowRight className="h-3.5 w-3.5 text-[#FF5516]" />
+            </button>
+          </section>
+
+          {/* TorchLean IBP + Worst-Case evaluatetile4d Slab Inspector & ZK-Gating Verifier */}
+          <div className="grid grid-cols-1 items-stretch gap-6 lg:grid-cols-12">
+            <section className="rounded-xl border border-white/[0.09] bg-[#181A21]/92 p-5 lg:col-span-6">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Zap className="h-4 w-4 text-[#FF5516]" />
+                  <h2 className="font-display text-base font-semibold text-white">
+                    TorchLean IBP &amp; Worst-Case evaluatetile4d
+                  </h2>
+                </div>
+                <span className="font-mono text-[11px] text-emerald-400 tabular-nums">
+                  {analysis.eval4d.decoderLatencyNs} ns / 1,000 ns
+                </span>
+              </div>
+
+              {/* Colocated Perturbation Epsilon Slider */}
+              <div className="mt-3.5 border-y border-white/[0.07] py-2.5">
+                <div className="flex justify-between text-xs">
+                  <span className="text-[#D4D4DC]">TorchLean Perturbation Radius ε</span>
+                  <span className="font-mono text-[#FF5516] tabular-nums">ε={epsilonRadius.toFixed(2)}</span>
+                </div>
+                <input
+                  type="range"
+                  min={0.01}
+                  max={0.2}
+                  step={0.01}
+                  value={epsilonRadius}
+                  onChange={(e) => setEpsilonRadius(Number(e.target.value))}
+                  aria-label="TorchLean perturbation epsilon radius"
+                  className="mt-1.5 w-full accent-[#FF5516]"
+                />
+              </div>
+
+              <div className="mt-4 grid grid-cols-2 gap-4 font-mono text-xs tabular-nums">
+                <div className="space-y-1.5 border-r border-white/[0.06] pr-3">
+                  <div className="text-[11px] text-[#8E8E98]">TorchLean IBP / CROWN</div>
+                  <div className="text-white">
+                    Margin [{analysis.torchLean.ibpLowerMarginQ15}, {analysis.torchLean.ibpUpperMarginQ15}] Q15
+                  </div>
+                  <div className="text-[#FF5516]">
+                    CROWN tightness {analysis.torchLean.crownTightnessPct}%
+                  </div>
+                  <div className={analysis.torchLean.soundnessCertified ? 'text-emerald-400' : 'text-amber-400'}>
+                    {analysis.torchLean.soundnessCertified ? 'Q15 Overflow-Free Certified' : 'Margin Tight — Resync Armed'}
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="text-[11px] text-[#8E8E98]">
+                    Worst Tile (#{analysis.eval4d.tileId} of {analysis.eval4d.scannedTileCount})
+                  </div>
+                  <div className="text-white">
+                    combined_q15 = {analysis.eval4d.combinedQ15}
+                  </div>
+                  <div className="text-[#D4D4DC]">
+                    steps = {analysis.eval4d.stepsInSlab}/{envelope.maxResyncTicks} · {analysis.eval4d.divergentTileCount} divergent
+                  </div>
+                  <div className={analysis.eval4d.needsExactOrResync ? 'text-amber-400' : 'text-emerald-400'}>
+                    {analysis.eval4d.needsExactOrResync ? 'Exact Resync Triggered' : 'Fast Neural Advance'}
+                  </div>
+                </div>
+              </div>
+
+              {/* Quantum Hoare Logic Spec (Non-Truncated) */}
+              <div className="mt-4 border-t border-white/[0.07] pt-3 font-mono text-[11px] text-[#9499A8]">
+                <div className="flex items-center justify-between text-xs font-sans">
+                  <span className="font-medium text-white">Quantum Hoare Logic Pre/Post Guard</span>
+                  <span className={leanSuite.allPassed && analysis.torchLean.soundnessCertified ? 'font-mono text-[11px] text-emerald-400' : 'font-mono text-[11px] text-amber-400'}>
+                    {leanSuite.allPassed && analysis.torchLean.soundnessCertified ? 'Certified' : 'Bounded Fallback'}
+                  </span>
+                </div>
+                <div className="mt-1.5 break-all">Pre: {analysis.formalQhl.precondition}</div>
+                <div className="mt-0.5 break-all">Post: {analysis.formalQhl.postcondition}</div>
+              </div>
+
+              {/* Speculative Decoding Top-K */}
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.07] pt-3.5">
+                <div>
+                  <div className="text-xs font-medium text-white">Quantum Speculative Decoding (Top-K)</div>
+                  <div className="font-mono text-[11px] text-[#8E8E98] tabular-nums">
+                    Hit rate {analysis.speculativeHitRatePct}% · {analysis.qpuRoundtripHiddenMs} ms QPU roundtrip hidden
+                  </div>
+                </div>
+                <div className="inline-flex rounded-lg bg-white/[0.04] p-0.5 font-mono text-[11px]">
+                  {([2, 4, 8, 16] as const).map((k) => (
+                    <button
+                      key={k}
+                      type="button"
+                      onClick={() => setSpeculativeK(k)}
+                      className={`rounded px-2.5 py-1 transition-colors whitespace-nowrap ${
+                        speculativeK === k ? 'bg-[#FF5516] text-white font-medium' : 'text-[#8E8E98] hover:text-white'
+                      }`}
+                    >
+                      K={k}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </section>
+
+            {/* ZK-Gating Receipt Verifier & QuantumTwin + Physical Noise Matrix */}
+            <section className="flex flex-col justify-between rounded-xl border border-white/[0.09] bg-[#181A21]/92 p-5 lg:col-span-6">
+              <div>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Lock className="h-4 w-4 text-[#FF5516]" />
+                    <h2 className="font-display text-base font-semibold text-white">
+                      ZK-Gating Commitment &amp; QuantumTwin
+                    </h2>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleVerifyZk}
+                    className="rounded-lg border border-white/[0.12] bg-[#111319] px-3 py-1.5 text-xs font-medium text-white hover:border-[#FF5516] whitespace-nowrap"
+                  >
+                    {activeZkCheck
+                      ? activeZkCheck.valid
+                        ? 'Re-Verify Commitment'
+                        : 'Verification Failed — Retry'
+                      : 'Verify SNARK Commitment'}
+                  </button>
+                </div>
+
+                <div className="mt-4 grid grid-cols-2 gap-4 font-mono text-xs tabular-nums">
+                  <div className="space-y-1.5 border-r border-white/[0.06] pr-3">
+                    <div className="text-[11px] text-[#8E8E98]">Succinct Proof (~1.8 KB)</div>
+                    <div className="text-white">
+                      {analysis.zkReceipt.proofBytes} B · {activeZkCheck ? `${activeZkCheck.verifyMs} ms live` : `${analysis.zkReceipt.verifyMs} ms est`}
+                    </div>
+                    <div className="break-all text-[10.5px] text-[#FF5516]">
+                      0x{analysis.zkReceipt.commitmentHex}
+                    </div>
+                    <div className="flex items-center gap-1.5 text-[11px] text-emerald-400">
+                      <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                      <span>{analysis.zkReceipt.skippedCalls} QPU skips attested</span>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] text-[#8E8E98]">QuantumTwin ({analysis.quantumTwin.backendId})</div>
+                    <div className="text-white">
+                      T1 {analysis.quantumTwin.t1MedianUs} µs · T2 {analysis.quantumTwin.t2MedianUs} µs
+                    </div>
+                    <div className="text-[#D4D4DC]">
+                      2Q Error {analysis.quantumTwin.mean2QErrorPct}% · Health {analysis.quantumTwin.syncHealthPct}%
+                    </div>
+                    <div className="text-[11px] text-amber-400">
+                      Bypassed q[{analysis.selfHealing.bypassedQubits.join(', ')}] (-{analysis.selfHealing.cnotReductionPct}% CNOT)
+                    </div>
+                  </div>
+                </div>
+
+                {activeZkCheck && (
+                  <div
+                    className={`mt-3 rounded-lg border px-3 py-2 font-mono text-[11px] ${
+                      activeZkCheck.valid
+                        ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+                        : 'border-rose-500/30 bg-rose-500/10 text-rose-300'
+                    }`}
+                  >
+                    {activeZkCheck.valid ? 'VERIFIED: ' : 'REJECTED: '}
+                    {activeZkCheck.reason}
+                  </div>
+                )}
+              </div>
+
+              {/* Five Physical Noise Mitigators */}
+              <div className="mt-5 border-t border-white/[0.08] pt-4">
+                <h3 className="text-xs font-semibold text-white">Five Physical Noise Mitigators (p &lt; p_th)</h3>
+                <div className="mt-2.5 overflow-x-auto">
+                  <table className="w-full text-left font-mono text-[11px] tabular-nums">
+                    <thead>
+                      <tr className="border-b border-white/[0.08] text-[#8E8E98]">
+                        <th className="py-1.5 pr-3 font-medium">Challenge</th>
+                        <th className="py-1.5 pr-3 font-medium">Mechanism</th>
+                        <th className="py-1.5 text-right font-medium">Telemetry</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-white/[0.06]">
+                      {analysis.noiseMitigators.map((row) => (
+                        <tr key={row.challenge}>
+                          <td className="py-2 pr-3 align-top text-white">{row.challenge}</td>
+                          <td className="py-2 pr-3 align-top text-[#8E8E98]">{row.mechanism}</td>
+                          <td
+                            className={`py-2 text-right align-top ${
+                              row.status === 'critical'
+                                ? 'text-rose-400'
+                                : row.status === 'advisory'
+                                ? 'text-amber-400'
+                                : 'text-emerald-400'
+                            }`}
+                          >
+                            {row.liveMetric}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </section>
+          </div>
         </div>
       )}
 
@@ -1293,315 +1537,25 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
         </div>
       )}
 
-      {/* =================================================================== */}
-      {/* WORKSPACE 3: LEAN 4 GUARDRAILS & NOISE PROOF                        */}
-      {/* =================================================================== */}
-      {activeWorkspace === 'guardrails' && (
-        <div className="space-y-6">
-          {/* Live Lean 4 Runtime Theorem Suite (Unified with leanSpecs.ts) */}
-          <section className="rounded-xl border border-white/[0.09] bg-[#181A21]/92 p-5">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <div className="flex items-center gap-2 text-xs font-medium text-[#FF5516]">
-                  {leanSuite.allPassed ? (
-                    <ShieldCheck className="h-4 w-4 text-emerald-400" />
-                  ) : (
-                    <ShieldAlert className="h-4 w-4 text-amber-400" />
-                  )}
-                  <span>Live Lean 4 Guardrails &amp; #print axioms Runtime Verifier</span>
-                </div>
-                <h2 className="mt-1 font-display text-base font-semibold text-white">
-                  {leanSuite.passedCount} of {leanSuite.totalCount} Formal Invariants Verified Against Live State
-                </h2>
-                <p className="mt-0.5 font-mono text-[11px] text-[#9499A8] tabular-nums">
-                  Digest 0x{leanSuite.auditDigestHex.slice(0, 16)} · {leanSuite.sorryAxCount} sorryAx · Envelope ±{envelope.epsQ15} / Δmax ±{envelope.maxDeltaQ15} / resync {envelope.maxResyncTicks}t
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={onRunStressAudit}
-                className="rounded-lg border border-white/[0.12] bg-[#111319] px-3 py-1.5 text-xs font-medium text-white hover:border-[#FF5516]/60 whitespace-nowrap"
-              >
-                Open Full Formal Audit
-              </button>
-            </div>
-
-            <div className="mt-4 divide-y divide-white/[0.07] border-t border-white/[0.08]">
-              {leanSuite.evaluations.map((ev) => {
-                const isOpen = expandedTheoremId === ev.theorem.id;
-                return (
-                  <div key={ev.theorem.id} className="py-2.5">
-                    <button
-                      type="button"
-                      onClick={() => setExpandedTheoremId(isOpen ? null : ev.theorem.id)}
-                      className="flex w-full flex-wrap items-center justify-between gap-2 text-left"
-                    >
-                      <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-0.5">
-                        <span
-                          className={`font-mono text-xs font-semibold ${
-                            ev.passed ? 'text-emerald-400' : 'text-rose-400'
-                          }`}
-                        >
-                          {ev.passed ? 'PASS' : 'FAIL'}
-                        </span>
-                        <span className="text-xs font-medium text-white">{ev.theorem.title}</span>
-                        <span className="truncate font-mono text-[11px] text-[#8E8E98]">
-                          {ev.theorem.module}.{ev.theorem.name}
-                        </span>
-                      </div>
-                      <div className="flex shrink-0 items-center gap-2.5 font-mono text-[11px] tabular-nums">
-                        <span className="text-[#D4D6DF]">{ev.observedValue}</span>
-                        <span className="hidden sm:inline text-[#787D8C]">{ev.marginText}</span>
-                        {isOpen ? (
-                          <ChevronUp className="h-3.5 w-3.5 text-[#8E8E98]" />
-                        ) : (
-                          <ChevronDown className="h-3.5 w-3.5 text-[#8E8E98]" />
-                        )}
-                      </div>
-                    </button>
-
-                    {isOpen && (
-                      <div className="mt-2.5 grid grid-cols-1 gap-3 rounded-lg border border-white/[0.07] bg-[#111319] p-3 lg:grid-cols-12">
-                        <div className="space-y-1.5 text-xs lg:col-span-5">
-                          <p className="leading-relaxed text-[#B4B8C5]">{ev.theorem.plainSummary}</p>
-                          <div className="font-mono text-[11px] text-[#9499A8] tabular-nums">
-                            <div>
-                              {ev.observedLabel}: <span className="text-white">{ev.observedValue}</span>
-                            </div>
-                            <div>
-                              {ev.boundLabel}: <span className="text-emerald-400">{ev.boundValue}</span>
-                            </div>
-                            <div className="mt-1 text-cyan-300">{ev.printAxiomsOutput}</div>
-                          </div>
-                        </div>
-                        <pre className="max-h-[140px] overflow-auto rounded border border-white/[0.06] bg-[#0B0D12] p-2.5 font-mono text-[10.5px] leading-relaxed text-[#D4D6DF] lg:col-span-7">
-                          {ev.theorem.code}
-                        </pre>
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          </section>
-
-          {/* Row 2: TorchLean IBP + Worst-Case evaluatetile4d Slab Inspector & ZK-Gating Verifier */}
-          <div className="grid grid-cols-1 items-stretch gap-6 lg:grid-cols-12">
-            <section className="rounded-xl border border-white/[0.09] bg-[#181A21]/92 p-5 lg:col-span-6">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <Zap className="h-4 w-4 text-[#FF5516]" />
-                  <h2 className="font-display text-base font-semibold text-white">
-                    TorchLean IBP &amp; Worst-Case evaluatetile4d
-                  </h2>
-                </div>
-                <span className="font-mono text-[11px] text-emerald-400 tabular-nums">
-                  {analysis.eval4d.decoderLatencyNs} ns / 1,000 ns
-                </span>
-              </div>
-
-              {/* Colocated Perturbation Epsilon Slider */}
-              <div className="mt-3.5 border-y border-white/[0.07] py-2.5">
-                <div className="flex justify-between text-xs">
-                  <span className="text-[#D4D4DC]">TorchLean Perturbation Radius ε</span>
-                  <span className="font-mono text-[#FF5516] tabular-nums">ε={epsilonRadius.toFixed(2)}</span>
-                </div>
-                <input
-                  type="range"
-                  min={0.01}
-                  max={0.2}
-                  step={0.01}
-                  value={epsilonRadius}
-                  onChange={(e) => setEpsilonRadius(Number(e.target.value))}
-                  aria-label="TorchLean perturbation epsilon radius"
-                  className="mt-1.5 w-full accent-[#FF5516]"
-                />
-              </div>
-
-              <div className="mt-4 grid grid-cols-2 gap-4 font-mono text-xs tabular-nums">
-                <div className="space-y-1.5 border-r border-white/[0.06] pr-3">
-                  <div className="text-[11px] text-[#8E8E98]">TorchLean IBP / CROWN</div>
-                  <div className="text-white">
-                    Margin [{analysis.torchLean.ibpLowerMarginQ15}, {analysis.torchLean.ibpUpperMarginQ15}] Q15
-                  </div>
-                  <div className="text-[#FF5516]">
-                    CROWN tightness {analysis.torchLean.crownTightnessPct}%
-                  </div>
-                  <div className={analysis.torchLean.soundnessCertified ? 'text-emerald-400' : 'text-amber-400'}>
-                    {analysis.torchLean.soundnessCertified ? 'Q15 Overflow-Free Certified' : 'Margin Tight — Resync Armed'}
-                  </div>
-                </div>
-
-                <div className="space-y-1.5">
-                  <div className="text-[11px] text-[#8E8E98]">
-                    Worst Tile (#{analysis.eval4d.tileId} of {analysis.eval4d.scannedTileCount})
-                  </div>
-                  <div className="text-white">
-                    combined_q15 = {analysis.eval4d.combinedQ15}
-                  </div>
-                  <div className="text-[#D4D4DC]">
-                    steps = {analysis.eval4d.stepsInSlab}/{envelope.maxResyncTicks} · {analysis.eval4d.divergentTileCount} divergent
-                  </div>
-                  <div className={analysis.eval4d.needsExactOrResync ? 'text-amber-400' : 'text-emerald-400'}>
-                    {analysis.eval4d.needsExactOrResync ? 'Exact Resync Triggered' : 'Fast Neural Advance'}
-                  </div>
-                </div>
-              </div>
-
-              {/* Quantum Hoare Logic Spec (Non-Truncated) */}
-              <div className="mt-4 border-t border-white/[0.07] pt-3 font-mono text-[11px] text-[#9499A8]">
-                <div className="flex items-center justify-between text-xs font-sans">
-                  <span className="font-medium text-white">Quantum Hoare Logic Pre/Post Guard</span>
-                  <span className={leanSuite.allPassed && analysis.torchLean.soundnessCertified ? 'font-mono text-[11px] text-emerald-400' : 'font-mono text-[11px] text-amber-400'}>
-                    {leanSuite.allPassed && analysis.torchLean.soundnessCertified ? 'Certified' : 'Bounded Fallback'}
-                  </span>
-                </div>
-                <div className="mt-1.5 break-all">Pre: {analysis.formalQhl.precondition}</div>
-                <div className="mt-0.5 break-all">Post: {analysis.formalQhl.postcondition}</div>
-              </div>
-
-              {/* Speculative Decoding Top-K */}
-              <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.07] pt-3.5">
-                <div>
-                  <div className="text-xs font-medium text-white">Quantum Speculative Decoding (Top-K)</div>
-                  <div className="font-mono text-[11px] text-[#8E8E98] tabular-nums">
-                    Hit rate {analysis.speculativeHitRatePct}% · {analysis.qpuRoundtripHiddenMs} ms QPU roundtrip hidden
-                  </div>
-                </div>
-                <div className="inline-flex rounded-lg bg-white/[0.04] p-0.5 font-mono text-[11px]">
-                  {([2, 4, 8, 16] as const).map((k) => (
-                    <button
-                      key={k}
-                      type="button"
-                      onClick={() => setSpeculativeK(k)}
-                      className={`rounded px-2.5 py-1 transition-colors whitespace-nowrap ${
-                        speculativeK === k ? 'bg-[#FF5516] text-white font-medium' : 'text-[#8E8E98] hover:text-white'
-                      }`}
-                    >
-                      K={k}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </section>
-
-            {/* ZK-Gating Receipt Verifier & QuantumTwin + Physical Noise Matrix */}
-            <section className="flex flex-col justify-between rounded-xl border border-white/[0.09] bg-[#181A21]/92 p-5 lg:col-span-6">
-              <div>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <Lock className="h-4 w-4 text-[#FF5516]" />
-                    <h2 className="font-display text-base font-semibold text-white">
-                      ZK-Gating Commitment &amp; QuantumTwin
-                    </h2>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleVerifyZk}
-                    className="rounded-lg border border-white/[0.12] bg-[#111319] px-3 py-1.5 text-xs font-medium text-white hover:border-[#FF5516] whitespace-nowrap"
-                  >
-                    {activeZkCheck
-                      ? activeZkCheck.valid
-                        ? 'Re-Verify Commitment'
-                        : 'Verification Failed — Retry'
-                      : 'Verify SNARK Commitment'}
-                  </button>
-                </div>
-
-                <div className="mt-4 grid grid-cols-2 gap-4 font-mono text-xs tabular-nums">
-                  <div className="space-y-1.5 border-r border-white/[0.06] pr-3">
-                    <div className="text-[11px] text-[#8E8E98]">Succinct Proof (~1.8 KB)</div>
-                    <div className="text-white">
-                      {analysis.zkReceipt.proofBytes} B · {activeZkCheck ? `${activeZkCheck.verifyMs} ms live` : `${analysis.zkReceipt.verifyMs} ms est`}
-                    </div>
-                    <div className="break-all text-[10.5px] text-[#FF5516]">
-                      0x{analysis.zkReceipt.commitmentHex}
-                    </div>
-                    <div className="flex items-center gap-1.5 text-[11px] text-emerald-400">
-                      <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-                      <span>{analysis.zkReceipt.skippedCalls} QPU skips attested</span>
-                    </div>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <div className="text-[11px] text-[#8E8E98]">QuantumTwin ({analysis.quantumTwin.backendId})</div>
-                    <div className="text-white">
-                      T1 {analysis.quantumTwin.t1MedianUs} µs · T2 {analysis.quantumTwin.t2MedianUs} µs
-                    </div>
-                    <div className="text-[#D4D4DC]">
-                      2Q Error {analysis.quantumTwin.mean2QErrorPct}% · Health {analysis.quantumTwin.syncHealthPct}%
-                    </div>
-                    <div className="text-[11px] text-amber-400">
-                      Bypassed q[{analysis.selfHealing.bypassedQubits.join(', ')}] (-{analysis.selfHealing.cnotReductionPct}% CNOT)
-                    </div>
-                  </div>
-                </div>
-
-                {activeZkCheck && (
-                  <div
-                    className={`mt-3 rounded-lg border px-3 py-2 font-mono text-[11px] ${
-                      activeZkCheck.valid
-                        ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
-                        : 'border-rose-500/30 bg-rose-500/10 text-rose-300'
-                    }`}
-                  >
-                    {activeZkCheck.valid ? 'VERIFIED: ' : 'REJECTED: '}
-                    {activeZkCheck.reason}
-                  </div>
-                )}
-              </div>
-
-              {/* Five Physical Noise Mitigators */}
-              <div className="mt-5 border-t border-white/[0.08] pt-4">
-                <h3 className="text-xs font-semibold text-white">Five Physical Noise Mitigators (p &lt; p_th)</h3>
-                <div className="mt-2.5 overflow-x-auto">
-                  <table className="w-full text-left font-mono text-[11px] tabular-nums">
-                    <thead>
-                      <tr className="border-b border-white/[0.08] text-[#8E8E98]">
-                        <th className="py-1.5 pr-3 font-medium">Challenge</th>
-                        <th className="py-1.5 pr-3 font-medium">Mechanism</th>
-                        <th className="py-1.5 text-right font-medium">Telemetry</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-white/[0.06]">
-                      {analysis.noiseMitigators.map((row) => (
-                        <tr key={row.challenge}>
-                          <td className="py-2 pr-3 align-top text-white">{row.challenge}</td>
-                          <td className="py-2 pr-3 align-top text-[#8E8E98]">{row.mechanism}</td>
-                          <td
-                            className={`py-2 text-right align-top ${
-                              row.status === 'critical'
-                                ? 'text-rose-400'
-                                : row.status === 'advisory'
-                                ? 'text-amber-400'
-                                : 'text-emerald-400'
-                            }`}
-                          >
-                            {row.liveMetric}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            </section>
-          </div>
-        </div>
-      )}
-
       {activeWorkspace === 'agent_fabric' && (
-        <AgentJepaCommandCenter
-          fabric={agentJepaFabric}
-          envelope={envelope}
-          onRunFlywheelRound={onRunAgentJepaFlywheel}
-          onSelectDomain={onSelectUniversalDomain}
-          onImportCustomTrajectory={onImportCustomTrajectory}
-          onDispatchShardApi={onDispatchJepaShardWindow}
-          onVerifyReceiptReplay={onVerifyFabricReceiptReplay}
-          onResetGenesis={onResetAgentJepaGenesis}
-          onApplyAgentEnvelope={onApplyAgentProposedEnvelope}
-        />
+        <div className="space-y-6">
+          <AgentJepaCommandCenter
+            fabric={agentJepaFabric}
+            envelope={envelope}
+            onRunFlywheelRound={onRunAgentJepaFlywheel}
+            onSelectDomain={onSelectUniversalDomain}
+            onImportCustomTrajectory={onImportCustomTrajectory}
+            onDispatchShardApi={onDispatchJepaShardWindow}
+            onVerifyReceiptReplay={onVerifyFabricReceiptReplay}
+            onResetGenesis={onResetAgentJepaGenesis}
+            onApplyAgentEnvelope={onApplyAgentProposedEnvelope}
+          />
+          <OpenAiMathJepaPanel
+            corpus={openAiMathCorpus}
+            fabric={agentJepaFabric}
+            onIngestBatch={onIngestOpenAiMath}
+          />
+        </div>
       )}
     </div>
   );

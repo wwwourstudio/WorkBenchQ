@@ -487,11 +487,11 @@
   animation: wb-template-panel-enter 210ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
-/* Smooth GPU-composited Quantum Computer card entrance, hover lift & active beam shimmer */
+/* Smooth GPU-composited Quantum Computer card entrance, pointer hover lighting & live telemetry pulse */
 @keyframes wb-qpu-card-enter {
   0% {
     opacity: 0;
-    transform: translateY(10px) scale(0.988);
+    transform: translateY(14px) scale(0.985);
   }
   100% {
     opacity: 1;
@@ -516,6 +516,21 @@
   }
 }
 
+@keyframes wb-telemetry-pulse {
+  0% {
+    transform: scale(0.9);
+    opacity: 0.85;
+  }
+  70% {
+    transform: scale(2.25);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(2.25);
+    opacity: 0;
+  }
+}
+
 @keyframes wb-stage-enter {
   0% {
     opacity: 0;
@@ -534,16 +549,21 @@
 .wb-qpu-card {
   position: relative;
   overflow: hidden;
+  --wb-mx: 72%;
+  --wb-my: 12%;
+  --wb-brand-rgb: 255, 85, 22;
   transition:
-    transform 180ms cubic-bezier(0.16, 1, 0.3, 1),
-    border-color 180ms cubic-bezier(0.16, 1, 0.3, 1),
-    background-color 180ms cubic-bezier(0.16, 1, 0.3, 1);
-  animation: wb-qpu-card-enter 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
-  animation-delay: min(calc(var(--wb-idx, 0) * 24ms), 220ms);
+    transform 200ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 200ms cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 200ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 220ms cubic-bezier(0.16, 1, 0.3, 1);
+  animation: wb-qpu-card-enter 320ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation-delay: min(calc(var(--wb-idx, 0) * 28ms), 260ms);
 }
 
 .wb-qpu-card:hover {
   transform: translateY(-2px);
+  box-shadow: 0 16px 34px -18px rgba(0, 0, 0, 0.9);
 }
 
 .wb-qpu-card::before {
@@ -551,10 +571,33 @@
   position: absolute;
   inset: 0;
   background: radial-gradient(
-    420px circle at 85% 0%,
-    rgba(255, 85, 22, 0.09),
-    transparent 62%
+    480px circle at var(--wb-mx) var(--wb-my),
+    rgba(var(--wb-brand-rgb), 0.14),
+    rgba(255, 85, 22, 0.05) 44%,
+    transparent 72%
   );
+  opacity: 0;
+  transition: opacity 200ms cubic-bezier(0.16, 1, 0.3, 1);
+  pointer-events: none;
+}
+
+.wb-qpu-card::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  background: radial-gradient(
+    340px circle at var(--wb-mx) var(--wb-my),
+    rgba(var(--wb-brand-rgb), 0.65),
+    rgba(255, 140, 90, 0.25) 48%,
+    rgba(255, 255, 255, 0.06) 76%
+  );
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
   opacity: 0;
   transition: opacity 200ms cubic-bezier(0.16, 1, 0.3, 1);
   pointer-events: none;
@@ -563,6 +606,14 @@
 .wb-qpu-card:hover::before,
 .wb-qpu-card--selected::before {
   opacity: 1;
+}
+
+.wb-qpu-card:hover::after {
+  opacity: 1;
+}
+
+.wb-qpu-card--selected::after {
+  opacity: 0.78;
 }
 
 .wb-qpu-card--selected {
@@ -576,6 +627,7 @@
   left: 0;
   height: 2px;
   width: 45%;
+  z-index: 20;
   pointer-events: none;
   background: linear-gradient(
     90deg,
@@ -597,6 +649,66 @@
     transparent
   );
   animation-duration: 1.25s;
+}
+
+.wb-qpu-telemetry-dot {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 8px;
+  height: 8px;
+  flex-shrink: 0;
+}
+
+.wb-qpu-telemetry-dot__core {
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  position: relative;
+  z-index: 1;
+}
+
+.wb-qpu-telemetry-dot__ring {
+  position: absolute;
+  inset: -1px;
+  border-radius: 9999px;
+  animation: wb-telemetry-pulse 2.4s cubic-bezier(0, 0, 0.2, 1) infinite;
+  will-change: transform, opacity;
+}
+
+.wb-qpu-telemetry-dot--live .wb-qpu-telemetry-dot__core {
+  background-color: #34d399;
+}
+
+.wb-qpu-telemetry-dot--live .wb-qpu-telemetry-dot__ring {
+  background-color: rgba(52, 211, 153, 0.55);
+  animation-duration: 2.2s;
+}
+
+.wb-qpu-telemetry-dot--probing .wb-qpu-telemetry-dot__core {
+  background-color: #22d3ee;
+}
+
+.wb-qpu-telemetry-dot--probing .wb-qpu-telemetry-dot__ring {
+  background-color: rgba(34, 211, 238, 0.65);
+  animation-duration: 1.05s;
+}
+
+.wb-qpu-telemetry-dot--standby .wb-qpu-telemetry-dot__core {
+  background-color: #787e8f;
+}
+
+.wb-qpu-telemetry-dot--standby .wb-qpu-telemetry-dot__ring {
+  display: none;
+}
+
+.wb-qpu-telemetry-dot--offline .wb-qpu-telemetry-dot__core {
+  background-color: #fbbf24;
+}
+
+.wb-qpu-telemetry-dot--offline .wb-qpu-telemetry-dot__ring {
+  display: none;
 }
 
 /* Scoped JEPA learned module policies */

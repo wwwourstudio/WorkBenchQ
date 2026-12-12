@@ -66,7 +66,7 @@ export interface ImportedMeshTelemetrySignal {
   sourceLabel: string;
 }
 
-interface MegascaleArchitectViewProps {
+export interface FtqcBackwardsPanelProps {
   userProfile: UserProfileDoc | null;
   liveEnvelope: GateEnvelope;
   importedMeshSignal?: ImportedMeshTelemetrySignal | null;
@@ -142,7 +142,7 @@ function downloadTextFile(filename: string, content: string, mime: string): void
   URL.revokeObjectURL(url);
 }
 
-export const MegascaleArchitectView: React.FC<MegascaleArchitectViewProps> = ({
+export const FtqcBackwardsPanel: React.FC<FtqcBackwardsPanelProps> = ({
   userProfile,
   liveEnvelope,
   importedMeshSignal,
@@ -167,13 +167,11 @@ export const MegascaleArchitectView: React.FC<MegascaleArchitectViewProps> = ({
   const [importedNotice, setImportedNotice] = useState<string | null>(null);
   const [lastImportedSeq, setLastImportedSeq] = useState<number>(0);
 
-  // Saved scenarios (localStorage)
   const [savedScenarios, setSavedScenarios] = useState<SavedArchitectScenario[]>(() =>
     loadSavedArchitectScenarios(),
   );
   const [scenarioDraftName, setScenarioDraftName] = useState('');
 
-  // Lean 4 verification & Wiki export state
   const [verifyingLean, setVerifyingLean] = useState(false);
   const [compileResult, setCompileResult] = useState<LeanCompileRepairResponse | null>(null);
   const [teachResult, setTeachResult] = useState<JepaTeachResult | null>(null);
@@ -184,7 +182,6 @@ export const MegascaleArchitectView: React.FC<MegascaleArchitectViewProps> = ({
   const [copiedLean, setCopiedLean] = useState(false);
   const [showQasmPreview, setShowQasmPreview] = useState(false);
 
-  // Import live Mesh telemetry when user navigates from Mesh Supercomputer
   useEffect(() => {
     if (!importedMeshSignal || importedMeshSignal.seq === lastImportedSeq) return;
     setLastImportedSeq(importedMeshSignal.seq);
@@ -197,7 +194,6 @@ export const MegascaleArchitectView: React.FC<MegascaleArchitectViewProps> = ({
     );
   }, [importedMeshSignal, lastImportedSeq]);
 
-  // Live deterministic backwards solve across all 5 architectures
   const bundle = useMemo(() => solveMegascaleBackwards(spec), [spec]);
 
   const selectedSolution = useMemo(
@@ -223,7 +219,6 @@ export const MegascaleArchitectView: React.FC<MegascaleArchitectViewProps> = ({
   const isCompileResultFresh =
     compileResult !== null && verifiedSignature === currentProofSignature;
 
-  // Clear stale published id when architecture or spec changes
   useEffect(() => {
     if (verifiedSignature && verifiedSignature !== currentProofSignature) {
       setPublishedPaperId(null);
@@ -247,7 +242,9 @@ export const MegascaleArchitectView: React.FC<MegascaleArchitectViewProps> = ({
     const res = solveMinimumBreakthroughSpec(spec, selectedArchId);
     setSpec(res.nextSpec);
     setInverseFeedback(res.summary);
-    onShowToast(res.achievedFeasible ? 'Solved minimum feasible hardware spec' : 'Applied max physical limits');
+    onShowToast(
+      res.achievedFeasible ? 'Solved minimum feasible hardware spec' : 'Applied max physical limits',
+    );
   };
 
   const handleResetDefaults = () => {
@@ -403,7 +400,6 @@ export const MegascaleArchitectView: React.FC<MegascaleArchitectViewProps> = ({
     onShowToast('Exported blueprint JSON');
   };
 
-  // Scaling chart geometry
   const scalingChart = useMemo(() => {
     const width = 760;
     const height = 264;
@@ -524,7 +520,6 @@ export const MegascaleArchitectView: React.FC<MegascaleArchitectViewProps> = ({
     };
   }, [scalingMetric, scalingPoints, spec.maxFacilityPowerMw, spec.targetLogicalQubits]);
 
-  // Radar SVG geometry
   const radarGeometry = useMemo(() => {
     const cx = 155;
     const cy = 132;
@@ -581,7 +576,6 @@ export const MegascaleArchitectView: React.FC<MegascaleArchitectViewProps> = ({
 
   const controlsBody = (
     <div className="space-y-5">
-      {/* Mission Presets */}
       <section className="space-y-2">
         <div className="flex items-center justify-between">
           <h2 className="font-mono text-[10.5px] font-semibold uppercase tracking-[0.12em] text-[#8C919F]">
@@ -620,7 +614,6 @@ export const MegascaleArchitectView: React.FC<MegascaleArchitectViewProps> = ({
         )}
       </section>
 
-      {/* Destination Target Sliders */}
       <section className="space-y-3 border-t border-white/[0.08] pt-4">
         <h2 className="font-mono text-[10.5px] font-semibold uppercase tracking-[0.12em] text-[#8C919F]">
           Destination Target (Solve Backwards)
@@ -720,7 +713,9 @@ export const MegascaleArchitectView: React.FC<MegascaleArchitectViewProps> = ({
             step={1}
             value={Math.round(spec.physicalErrorRate * 10_000)}
             onChange={(e) =>
-              updateSpec({ physicalErrorRate: Number((Number(e.target.value) / 10_000).toFixed(5)) })
+              updateSpec({
+                physicalErrorRate: Number((Number(e.target.value) / 10_000).toFixed(5)),
+              })
             }
             className="h-1.5 w-full cursor-pointer accent-[#FF5516]"
           />
@@ -730,7 +725,9 @@ export const MegascaleArchitectView: React.FC<MegascaleArchitectViewProps> = ({
           <label className="block space-y-1">
             <div className="flex items-center justify-between text-[11.5px]">
               <span className="text-[#B8BCC8]">Erasure R_e</span>
-              <span className="font-mono tabular-nums text-white">{spec.erasureConversionPct}%</span>
+              <span className="font-mono tabular-nums text-white">
+                {spec.erasureConversionPct}%
+              </span>
             </div>
             <input
               type="range"
@@ -746,7 +743,9 @@ export const MegascaleArchitectView: React.FC<MegascaleArchitectViewProps> = ({
           <label className="block space-y-1">
             <div className="flex items-center justify-between text-[11.5px]">
               <span className="text-[#B8BCC8]">Compute Core</span>
-              <span className="font-mono tabular-nums text-white">{spec.activeComputeCorePct}%</span>
+              <span className="font-mono tabular-nums text-white">
+                {spec.activeComputeCorePct}%
+              </span>
             </div>
             <input
               type="range"
@@ -761,7 +760,6 @@ export const MegascaleArchitectView: React.FC<MegascaleArchitectViewProps> = ({
         </div>
       </section>
 
-      {/* Facility Ceilings & Inverse Solver */}
       <section className="space-y-3 border-t border-white/[0.08] pt-4">
         <h2 className="font-mono text-[10.5px] font-semibold uppercase tracking-[0.12em] text-[#8C919F]">
           Facility & Decoder Ceilings
@@ -771,7 +769,9 @@ export const MegascaleArchitectView: React.FC<MegascaleArchitectViewProps> = ({
           <label className="block space-y-1">
             <div className="flex items-center justify-between text-[11.5px]">
               <span className="text-[#B8BCC8]">Max Power</span>
-              <span className="font-mono tabular-nums text-white">{spec.maxFacilityPowerMw} MW</span>
+              <span className="font-mono tabular-nums text-white">
+                {spec.maxFacilityPowerMw} MW
+              </span>
             </div>
             <input
               type="range"
@@ -787,7 +787,9 @@ export const MegascaleArchitectView: React.FC<MegascaleArchitectViewProps> = ({
           <label className="block space-y-1">
             <div className="flex items-center justify-between text-[11.5px]">
               <span className="text-[#B8BCC8]">20 mK Cryo</span>
-              <span className="font-mono tabular-nums text-white">{spec.maxCryoBudgetWatts} W</span>
+              <span className="font-mono tabular-nums text-white">
+                {spec.maxCryoBudgetWatts} W
+              </span>
             </div>
             <input
               type="range"
@@ -803,7 +805,9 @@ export const MegascaleArchitectView: React.FC<MegascaleArchitectViewProps> = ({
           <label className="block space-y-1">
             <div className="flex items-center justify-between text-[11.5px]">
               <span className="text-[#B8BCC8]">Decode Cap</span>
-              <span className="font-mono tabular-nums text-white">{spec.maxDecoderLatencyUs} µs</span>
+              <span className="font-mono tabular-nums text-white">
+                {spec.maxDecoderLatencyUs} µs
+              </span>
             </div>
             <input
               type="range"
@@ -849,7 +853,6 @@ export const MegascaleArchitectView: React.FC<MegascaleArchitectViewProps> = ({
         )}
       </section>
 
-      {/* 6 Non-Convex Wall-Breaker Toggles */}
       <section className="space-y-2 border-t border-white/[0.08] pt-4">
         <div className="flex items-center justify-between">
           <h2 className="font-mono text-[10.5px] font-semibold uppercase tracking-[0.12em] text-[#8C919F]">
@@ -886,7 +889,6 @@ export const MegascaleArchitectView: React.FC<MegascaleArchitectViewProps> = ({
         </div>
       </section>
 
-      {/* Saved Scenarios */}
       <section className="space-y-2 border-t border-white/[0.08] pt-4">
         <h2 className="font-mono text-[10.5px] font-semibold uppercase tracking-[0.12em] text-[#8C919F]">
           Saved Scenarios
@@ -937,23 +939,21 @@ export const MegascaleArchitectView: React.FC<MegascaleArchitectViewProps> = ({
   );
 
   return (
-    <div className="mx-auto w-full max-w-[1600px] px-4 py-5 sm:px-6 lg:px-8">
-      {/* Top Action Ribbon */}
-      <header className="flex flex-wrap items-center justify-between gap-4 border-b border-white/[0.08] pb-4">
+    <div className="space-y-5">
+      {/* Compact Embedded FTQC Action Ribbon */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/[0.08] bg-[#141720] px-4 py-3.5">
         <div className="min-w-0 space-y-1">
           <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-            <Compass className="h-5 w-5 text-[#FF5516] shrink-0" />
-            <h1 className="text-lg font-semibold tracking-tight text-white sm:text-xl">
-              10k-Qubit Backwards Architect
-            </h1>
+            <Compass className="h-4 w-4 text-[#FF5516] shrink-0" />
+            <h2 className="text-sm font-semibold tracking-tight text-white">
+              FTQC Scale &amp; Backwards Solver ({spec.targetLogicalQubits.toLocaleString()} Logical Qubits)
+            </h2>
             <span className="font-mono text-xs text-[#7E8494]">·</span>
             <span className={`font-mono text-xs font-semibold ${selectedStatus.colorClass}`}>
               {selectedStatus.symbol} {selectedStatus.label}
             </span>
           </div>
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[11.5px] tabular-nums text-[#9AA0B0]">
-            <span>{spec.targetLogicalQubits.toLocaleString()} Logical</span>
-            <span className="text-[#565B6B]">·</span>
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[11px] tabular-nums text-[#9AA0B0]">
             <span>p_L 10⁻{spec.targetLogicalErrorExp}</span>
             <span className="text-[#565B6B]">·</span>
             <span>10^{spec.tGateBudgetExp} T-gates</span>
@@ -1014,10 +1014,10 @@ export const MegascaleArchitectView: React.FC<MegascaleArchitectViewProps> = ({
             ) : (
               <Network className="h-3.5 w-3.5" />
             )}
-            Deploy to Mesh &amp; JEPA
+            Deploy Rack Fleet to Mesh
           </button>
         </div>
-      </header>
+      </div>
 
       {/* Mobile Controls Drawer */}
       {mobileControlsOpen && (
@@ -1045,15 +1045,12 @@ export const MegascaleArchitectView: React.FC<MegascaleArchitectViewProps> = ({
       )}
 
       {/* Asymmetric Split Console */}
-      <div className="mt-5 grid grid-cols-1 gap-6 lg:grid-cols-[336px_minmax(0,1fr)]">
-        {/* Desktop Left Precision Control Rail */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[336px_minmax(0,1fr)]">
         <aside className="hidden lg:block rounded-xl border border-white/[0.08] bg-[#141720] p-4 self-start">
           {controlsBody}
         </aside>
 
-        {/* Main Architectural Stage */}
         <div className="min-w-0 space-y-5">
-          {/* Persistent 4-Architecture Non-Convex Selector Strip */}
           <section aria-label="Non-convex architecture stacks" className="space-y-2.5">
             <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-4">
               {bundle.architectures.map((arch) => {
@@ -1072,7 +1069,7 @@ export const MegascaleArchitectView: React.FC<MegascaleArchitectViewProps> = ({
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span
-                        className="h-2 w-2 rounded-full shrink-0"
+                        className="h-2 w-2 rounded-[2px] shrink-0"
                         style={{ backgroundColor: ARCH_COLORS[arch.id] }}
                       />
                       <span className="min-w-0 flex-1 truncate text-xs font-semibold text-white">
@@ -1106,12 +1103,14 @@ export const MegascaleArchitectView: React.FC<MegascaleArchitectViewProps> = ({
               })}
             </div>
 
-            {/* Planar Surface-Code Convex-Hull Baseline Strip */}
             <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-lg border border-white/[0.08] bg-[#12141B] px-3.5 py-2 font-mono text-[11.5px] tabular-nums">
               <div className="flex flex-wrap items-center gap-x-2 text-[#B8BCC8]">
                 <span className="text-rose-400 font-semibold">✖ Planar Baseline (Convex Hull)</span>
                 <span className="text-[#565B6B]">·</span>
-                <span>{formatCompactNumber(bundle.baseline.totalPhysQubits)} phys ({bundle.baseline.physicalPerLogical}/L)</span>
+                <span>
+                  {formatCompactNumber(bundle.baseline.totalPhysQubits)} phys (
+                  {bundle.baseline.physicalPerLogical}/L)
+                </span>
                 <span className="text-[#565B6B]">·</span>
                 <span>{bundle.baseline.facilityPowerMw.toFixed(1)} MW</span>
                 <span className="text-[#565B6B]">·</span>
@@ -1120,14 +1119,20 @@ export const MegascaleArchitectView: React.FC<MegascaleArchitectViewProps> = ({
                 <span>ρ={bundle.baseline.terhalRatioRho.toFixed(1)}</span>
               </div>
               <span className="text-emerald-400">
-                Selected saves {formatCompactNumber(Math.max(0, bundle.baseline.totalPhysQubits - selectedSolution.totalPhysQubits))} physical qubits
+                Selected saves{' '}
+                {formatCompactNumber(
+                  Math.max(0, bundle.baseline.totalPhysQubits - selectedSolution.totalPhysQubits),
+                )}{' '}
+                physical qubits
               </span>
             </div>
           </section>
 
-          {/* Focused 3-Tab Sub-Navigation */}
           <div className="flex items-center justify-between gap-3 border-b border-white/[0.08]">
-            <nav className="flex items-center gap-1 overflow-x-auto no-scrollbar" aria-label="Architect views">
+            <nav
+              className="flex items-center gap-1 overflow-x-auto no-scrollbar"
+              aria-label="FTQC Solver views"
+            >
               {(
                 [
                   { id: 'blueprint', label: 'Backwards Blueprint & Walls', icon: Layers },
@@ -1172,10 +1177,8 @@ export const MegascaleArchitectView: React.FC<MegascaleArchitectViewProps> = ({
             </div>
           </div>
 
-          {/* TAB 1: BACKWARDS BLUEPRINT & SIX PHYSICAL WALLS */}
           {activeTab === 'blueprint' && (
             <div className="space-y-5">
-              {/* Interactive Backwards Constraint Flow SVG */}
               <section className="rounded-xl border border-white/[0.08] bg-[#141720] p-4">
                 <div className="flex flex-wrap items-baseline justify-between gap-2 pb-3">
                   <div>
@@ -1185,7 +1188,8 @@ export const MegascaleArchitectView: React.FC<MegascaleArchitectViewProps> = ({
                     <p className="text-xs text-[#8C919F]">{selectedSolution.tagline}</p>
                   </div>
                   <div className="font-mono text-[11px] tabular-nums text-[#9AA0B0]">
-                    d={selectedSolution.codeDistance} · {selectedSolution.physicalPerLogical} phys/L · {selectedSolution.moduleCount} racks
+                    d={selectedSolution.codeDistance} · {selectedSolution.physicalPerLogical} phys/L ·{' '}
+                    {selectedSolution.moduleCount} racks
                   </div>
                 </div>
 
@@ -1196,7 +1200,6 @@ export const MegascaleArchitectView: React.FC<MegascaleArchitectViewProps> = ({
                     role="img"
                     aria-label="Backwards architecture constraint flow diagram"
                   >
-                    {/* Connector Lines */}
                     <path
                       d="M 205 103 L 245 103 M 445 103 L 485 103 M 685 103 L 725 103"
                       stroke="rgba(255,255,255,0.22)"
@@ -1208,7 +1211,6 @@ export const MegascaleArchitectView: React.FC<MegascaleArchitectViewProps> = ({
                     <polygon points="485,99 493,103 485,107" fill="#22D3EE" />
                     <polygon points="725,99 733,103 725,107" fill="#34D399" />
 
-                    {/* Stage 1: Destination Target */}
                     <rect
                       x="8"
                       y="14"
@@ -1222,7 +1224,14 @@ export const MegascaleArchitectView: React.FC<MegascaleArchitectViewProps> = ({
                     <text x="22" y="36" fill="#FF8C5A" fontSize="10" fontFamily="monospace">
                       01 · DESTINATION TARGET
                     </text>
-                    <text x="22" y="64" fill="#FFFFFF" fontSize="20" fontWeight="700" fontFamily="monospace">
+                    <text
+                      x="22"
+                      y="64"
+                      fill="#FFFFFF"
+                      fontSize="20"
+                      fontWeight="700"
+                      fontFamily="monospace"
+                    >
                       {spec.targetLogicalQubits.toLocaleString()} Q_L
                     </text>
                     <text x="22" y="90" fill="#B8BCC8" fontSize="11" fontFamily="monospace">
@@ -1235,13 +1244,13 @@ export const MegascaleArchitectView: React.FC<MegascaleArchitectViewProps> = ({
                       Wall-clock ≤ {spec.targetRuntimeHours} h
                     </text>
                     <text x="22" y="156" fill="#8C919F" fontSize="10" fontFamily="monospace">
-                      p_phys={(spec.physicalErrorRate * 100).toFixed(3)}% · R_e={spec.erasureConversionPct}%
+                      p_phys={(spec.physicalErrorRate * 100).toFixed(3)}% · R_e=
+                      {spec.erasureConversionPct}%
                     </text>
                     <text x="22" y="176" fill="#22D3EE" fontSize="10" fontFamily="monospace">
                       Code distance d = {selectedSolution.codeDistance}
                     </text>
 
-                    {/* Stage 2: Tiered Compute Core + Cold qLDPC RAM + Magic */}
                     <rect
                       x="253"
                       y="14"
@@ -1254,26 +1263,49 @@ export const MegascaleArchitectView: React.FC<MegascaleArchitectViewProps> = ({
                     <text x="267" y="36" fill="#22D3EE" fontSize="10" fontFamily="monospace">
                       02 · TIERED MEMORY + T
                     </text>
-                    <text x="267" y="62" fill="#FFFFFF" fontSize="12" fontWeight="600" fontFamily="monospace">
+                    <text
+                      x="267"
+                      y="62"
+                      fill="#FFFFFF"
+                      fontSize="12"
+                      fontWeight="600"
+                      fontFamily="monospace"
+                    >
                       Compute Core ({spec.activeComputeCorePct}%)
                     </text>
                     <text x="267" y="79" fill="#9AA0B0" fontSize="10.5" fontFamily="monospace">
-                      {formatCompactNumber(selectedSolution.computeCoreLogical)} L → {formatCompactNumber(selectedSolution.computeCorePhysQubits)} phys
+                      {formatCompactNumber(selectedSolution.computeCoreLogical)} L →{' '}
+                      {formatCompactNumber(selectedSolution.computeCorePhysQubits)} phys
                     </text>
-                    <text x="267" y="106" fill="#FFFFFF" fontSize="12" fontWeight="600" fontFamily="monospace">
+                    <text
+                      x="267"
+                      y="106"
+                      fill="#FFFFFF"
+                      fontSize="12"
+                      fontWeight="600"
+                      fontFamily="monospace"
+                    >
                       Cold qLDPC RAM
                     </text>
                     <text x="267" y="123" fill="#9AA0B0" fontSize="10.5" fontFamily="monospace">
-                      {formatCompactNumber(selectedSolution.coldRamLogical)} L → {formatCompactNumber(selectedSolution.coldRamPhysQubits)} phys
+                      {formatCompactNumber(selectedSolution.coldRamLogical)} L →{' '}
+                      {formatCompactNumber(selectedSolution.coldRamPhysQubits)} phys
                     </text>
-                    <text x="267" y="150" fill="#FFFFFF" fontSize="12" fontWeight="600" fontFamily="monospace">
+                    <text
+                      x="267"
+                      y="150"
+                      fill="#FFFFFF"
+                      fontSize="12"
+                      fontWeight="600"
+                      fontFamily="monospace"
+                    >
                       Magic Cultivation (×{selectedSolution.magicFactoryCount})
                     </text>
                     <text x="267" y="167" fill="#9AA0B0" fontSize="10.5" fontFamily="monospace">
-                      {formatCompactNumber(selectedSolution.magicPhysQubits)} phys · {selectedSolution.effectiveRuntimeHours.toFixed(1)}h
+                      {formatCompactNumber(selectedSolution.magicPhysQubits)} phys ·{' '}
+                      {selectedSolution.effectiveRuntimeHours.toFixed(1)}h
                     </text>
 
-                    {/* Stage 3: Physical Racks & Syndrome Decoder */}
                     <rect
                       x="493"
                       y="14"
@@ -1286,7 +1318,14 @@ export const MegascaleArchitectView: React.FC<MegascaleArchitectViewProps> = ({
                     <text x="507" y="36" fill="#A78BFA" fontSize="10" fontFamily="monospace">
                       03 · MODULAR RACKS
                     </text>
-                    <text x="507" y="64" fill="#FFFFFF" fontSize="18" fontWeight="700" fontFamily="monospace">
+                    <text
+                      x="507"
+                      y="64"
+                      fill="#FFFFFF"
+                      fontSize="18"
+                      fontWeight="700"
+                      fontFamily="monospace"
+                    >
                       {formatCompactNumber(selectedSolution.totalPhysQubits)} phys
                     </text>
                     <text x="507" y="86" fill="#34D399" fontSize="11" fontFamily="monospace">
@@ -1302,10 +1341,10 @@ export const MegascaleArchitectView: React.FC<MegascaleArchitectViewProps> = ({
                       20 mK: {selectedSolution.cryoHeatWatts20mK.toFixed(2)} W
                     </text>
                     <text x="507" y="170" fill="#B8BCC8" fontSize="10.5" fontFamily="monospace">
-                      JEPA: {selectedSolution.rawSyndromeGbps}→{selectedSolution.preDecodedSyndromeGbps} Gbps
+                      JEPA: {selectedSolution.rawSyndromeGbps}→
+                      {selectedSolution.preDecodedSyndromeGbps} Gbps
                     </text>
 
-                    {/* Stage 4: 6 Physical Walls Verdict */}
                     <rect
                       x="733"
                       y="14"
@@ -1350,9 +1389,7 @@ export const MegascaleArchitectView: React.FC<MegascaleArchitectViewProps> = ({
                 </div>
               </section>
 
-              {/* Qubit Compression Waterfall + Sensitivity Ranker */}
               <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
-                {/* Waterfall */}
                 <section className="rounded-xl border border-white/[0.08] bg-[#141720] p-4 xl:col-span-6">
                   <div className="flex items-center justify-between pb-3">
                     <h2 className="text-sm font-semibold text-white">
@@ -1422,7 +1459,6 @@ export const MegascaleArchitectView: React.FC<MegascaleArchitectViewProps> = ({
                   </div>
                 </section>
 
-                {/* Live Bottleneck Sensitivity Ranker */}
                 <section className="rounded-xl border border-white/[0.08] bg-[#141720] p-4 xl:col-span-6">
                   <div className="flex items-center justify-between gap-2 pb-3">
                     <div>
@@ -1502,7 +1538,6 @@ export const MegascaleArchitectView: React.FC<MegascaleArchitectViewProps> = ({
                 </section>
               </div>
 
-              {/* Six Physical Walls Hairline Telemetry Grid */}
               <section className="overflow-hidden rounded-xl border border-white/[0.08] bg-white/[0.08]">
                 <div className="grid grid-cols-1 gap-px md:grid-cols-2 xl:grid-cols-3">
                   {selectedSolution.walls.map((wall) => {
@@ -1537,10 +1572,8 @@ export const MegascaleArchitectView: React.FC<MegascaleArchitectViewProps> = ({
             </div>
           )}
 
-          {/* TAB 2: SCALING CURVES & HEAD-TO-HEAD COMPARISON */}
           {activeTab === 'scaling' && (
             <div className="space-y-5">
-              {/* Log-Log Scaling Chart */}
               <section className="rounded-xl border border-white/[0.08] bg-[#141720] p-4">
                 <div className="flex flex-wrap items-center justify-between gap-3 pb-3">
                   <div>
@@ -1577,7 +1610,6 @@ export const MegascaleArchitectView: React.FC<MegascaleArchitectViewProps> = ({
                   </div>
                 </div>
 
-                {/* Live Hover Readout Bar */}
                 {hoveredCurveIdx !== null && scalingPoints[hoveredCurveIdx] && (
                   <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border border-white/[0.07] bg-[#101218] px-3 py-2 font-mono text-[11px] tabular-nums">
                     <span className="font-semibold text-white">
@@ -1588,7 +1620,7 @@ export const MegascaleArchitectView: React.FC<MegascaleArchitectViewProps> = ({
                       return (
                         <span key={s.id} className="inline-flex items-center gap-1.5 text-[#C8CCD8]">
                           <span
-                            className="h-2 w-2 rounded-full"
+                            className="h-2 w-2 rounded-[2px]"
                             style={{ backgroundColor: s.color }}
                           />
                           <span>{s.label}:</span>
@@ -1610,7 +1642,6 @@ export const MegascaleArchitectView: React.FC<MegascaleArchitectViewProps> = ({
                     role="img"
                     aria-label="Log-log scaling curve comparing architectures from 100 to 100,000 logical qubits"
                   >
-                    {/* Horizontal Y gridlines */}
                     {scalingChart.yTicks.map((val) => {
                       const y = scalingChart.mapY(val);
                       return (
@@ -1636,7 +1667,6 @@ export const MegascaleArchitectView: React.FC<MegascaleArchitectViewProps> = ({
                       );
                     })}
 
-                    {/* Power ceiling line */}
                     {scalingChart.powerCeilingY !== null && (
                       <g>
                         <line
@@ -1661,7 +1691,6 @@ export const MegascaleArchitectView: React.FC<MegascaleArchitectViewProps> = ({
                       </g>
                     )}
 
-                    {/* Current Target Vertical Marker */}
                     <line
                       x1={scalingChart.targetX}
                       y1={scalingChart.padT}
@@ -1681,7 +1710,6 @@ export const MegascaleArchitectView: React.FC<MegascaleArchitectViewProps> = ({
                       Target {formatCompactNumber(spec.targetLogicalQubits)}L
                     </text>
 
-                    {/* Series Lines */}
                     {scalingChart.series.map((s) => (
                       <path
                         key={s.id}
@@ -1696,7 +1724,6 @@ export const MegascaleArchitectView: React.FC<MegascaleArchitectViewProps> = ({
                       />
                     ))}
 
-                    {/* Interactive X Stops */}
                     {scalingPoints.map((pt, idx) => {
                       const x = scalingChart.mapX(pt.logicalQubits);
                       const isHovered = hoveredCurveIdx === idx;
@@ -1748,9 +1775,7 @@ export const MegascaleArchitectView: React.FC<MegascaleArchitectViewProps> = ({
                 </div>
               </section>
 
-              {/* 6-Axis Trade-Off Radar + Head-to-Head Diff */}
               <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
-                {/* Radar */}
                 <section className="rounded-xl border border-white/[0.08] bg-[#141720] p-4 xl:col-span-5">
                   <div className="flex items-center justify-between gap-2 pb-2">
                     <h2 className="text-sm font-semibold text-white">6-Axis Engineering Radar</h2>
@@ -1820,14 +1845,14 @@ export const MegascaleArchitectView: React.FC<MegascaleArchitectViewProps> = ({
                     <div className="flex flex-wrap items-center justify-center gap-4 font-mono text-[11px]">
                       <span className="inline-flex items-center gap-1.5 text-white">
                         <span
-                          className="h-2.5 w-2.5 rounded-full"
+                          className="h-2.5 w-2.5 rounded-[2px]"
                           style={{ backgroundColor: ARCH_COLORS[selectedSolution.id] }}
                         />
                         {selectedSolution.shortName}
                       </span>
                       <span className="inline-flex items-center gap-1.5 text-[#9AA0B0]">
                         <span
-                          className="h-2.5 w-2.5 rounded-full"
+                          className="h-2.5 w-2.5 rounded-[2px]"
                           style={{ backgroundColor: ARCH_COLORS[compareSolution.id] }}
                         />
                         {compareSolution.shortName}
@@ -1845,10 +1870,11 @@ export const MegascaleArchitectView: React.FC<MegascaleArchitectViewProps> = ({
                   </div>
                 </section>
 
-                {/* Head-to-Head Diff */}
                 <section className="rounded-xl border border-white/[0.08] bg-[#141720] p-4 xl:col-span-7">
                   <div className="flex flex-wrap items-center justify-between gap-2 pb-3">
-                    <h2 className="text-sm font-semibold text-white">Head-to-Head Architecture Diff</h2>
+                    <h2 className="text-sm font-semibold text-white">
+                      Head-to-Head Architecture Diff
+                    </h2>
                     <div className="flex items-center gap-2 text-xs">
                       <span className="font-mono text-[#8C919F]">Compare against:</span>
                       <select
@@ -1977,7 +2003,6 @@ export const MegascaleArchitectView: React.FC<MegascaleArchitectViewProps> = ({
                 </section>
               </div>
 
-              {/* Full 5-Architecture Comparison Matrix */}
               <section className="rounded-xl border border-white/[0.08] bg-[#141720] p-4">
                 <h2 className="pb-3 text-sm font-semibold text-white">
                   Full 5-Stack Engineering Matrix ({spec.targetLogicalQubits.toLocaleString()} Logical Qubits)
@@ -2018,7 +2043,7 @@ export const MegascaleArchitectView: React.FC<MegascaleArchitectViewProps> = ({
                           >
                             <td className="py-2.5 pr-3 font-sans font-medium whitespace-nowrap">
                               <span
-                                className="mr-2 inline-block h-2 w-2 rounded-full"
+                                className="mr-2 inline-block h-2 w-2 rounded-[2px]"
                                 style={{ backgroundColor: ARCH_COLORS[arch.id] }}
                               />
                               {arch.shortName}
@@ -2045,7 +2070,9 @@ export const MegascaleArchitectView: React.FC<MegascaleArchitectViewProps> = ({
                             <td className="py-2.5 px-2.5 text-right">
                               {arch.effectiveRuntimeHours.toFixed(1)}h
                             </td>
-                            <td className={`py-2.5 pl-2.5 text-right font-semibold whitespace-nowrap ${st.colorClass}`}>
+                            <td
+                              className={`py-2.5 pl-2.5 text-right font-semibold whitespace-nowrap ${st.colorClass}`}
+                            >
                               {st.symbol} {arch.wallsBrokenCount}/6
                             </td>
                           </tr>
@@ -2058,10 +2085,8 @@ export const MegascaleArchitectView: React.FC<MegascaleArchitectViewProps> = ({
             </div>
           )}
 
-          {/* TAB 3: LEAN 4 FORMAL FEASIBILITY PROOF & LIVE DEPLOYMENT */}
           {activeTab === 'proof' && (
             <div className="space-y-5">
-              {/* Pre-Check & Trigger Bar */}
               <section className="rounded-xl border border-white/[0.08] bg-[#141720] p-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="min-w-0 space-y-1">
@@ -2126,9 +2151,7 @@ export const MegascaleArchitectView: React.FC<MegascaleArchitectViewProps> = ({
                 )}
               </section>
 
-              {/* Code & Verification Receipt Split */}
               <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
-                {/* Lean 4 Source & Witness */}
                 <section className="rounded-xl border border-white/[0.08] bg-[#141720] p-4 xl:col-span-7 space-y-3">
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-mono text-[11px] uppercase tracking-wider text-[#8C919F]">
@@ -2155,7 +2178,6 @@ export const MegascaleArchitectView: React.FC<MegascaleArchitectViewProps> = ({
                   </pre>
                 </section>
 
-                {/* Compilation Receipt & JEPA Teaching */}
                 <section className="rounded-xl border border-white/[0.08] bg-[#141720] p-4 xl:col-span-5 space-y-3">
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-mono text-[11px] uppercase tracking-wider text-[#8C919F]">
@@ -2200,7 +2222,9 @@ export const MegascaleArchitectView: React.FC<MegascaleArchitectViewProps> = ({
                           <div className="text-white">{compileResult.compileDurationMs} ms</div>
                         </div>
                         <div className="col-span-2 border-t border-white/[0.06] pt-2">
-                          <div className="text-[10px] uppercase text-[#787E8F]">Statement SHA-256</div>
+                          <div className="text-[10px] uppercase text-[#787E8F]">
+                            Statement SHA-256
+                          </div>
                           <div className="truncate text-[11px] text-[#B8BCC8]">
                             {compileResult.statementSha256}
                           </div>
@@ -2235,7 +2259,6 @@ export const MegascaleArchitectView: React.FC<MegascaleArchitectViewProps> = ({
                 </section>
               </div>
 
-              {/* Action & Handoff Dock */}
               <section className="rounded-xl border border-white/[0.08] bg-[#141720] p-4 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h2 className="text-sm font-semibold text-white">

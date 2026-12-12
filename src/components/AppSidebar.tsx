@@ -3,7 +3,6 @@ import {
   BookOpen,
   Box,
   BrainCircuit,
-  Compass,
   Cpu,
   History,
   Loader2,
@@ -16,7 +15,6 @@ import {
   Server,
   Settings,
   ShieldCheck,
-  SlidersHorizontal,
 } from 'lucide-react';
 import { NavTab } from '../types/workbench';
 
@@ -55,16 +53,18 @@ const RAIL_GROUPS: Array<{
   {
     name: 'Quantum Compute',
     items: [
-      { id: 'qpus', label: 'Quantum Studio', shortLabel: 'Quantum', shortcutDigit: '3', icon: Cpu, group: 'Quantum Compute' },
+      { id: 'qpus', label: 'Quantum Hardware', shortLabel: 'QPUs', shortcutDigit: '3', icon: Server, group: 'Quantum Compute' },
+      { id: 'mesh', label: 'Mesh & FTQC Scale', shortLabel: 'Mesh', shortcutDigit: '4', icon: Network, group: 'Quantum Compute' },
+      { id: 'viewport', label: '4D Viewport', shortLabel: '4D', shortcutDigit: '5', icon: Box, group: 'Quantum Compute' },
+      { id: 'compiler', label: 'Compiler & QPU', shortLabel: 'Compiler', shortcutDigit: '6', icon: Cpu, group: 'Quantum Compute' },
     ],
   },
   {
     name: 'Agents & Proof',
     items: [
-      { id: 'neural', label: 'Neural Engine', shortLabel: 'JEPA', shortcutDigit: '7', icon: BrainCircuit, group: 'Agents & Proof' },
-      { id: 'sweeps', label: 'Sweeps & CLI', shortLabel: 'Sweeps', shortcutDigit: '8', icon: SlidersHorizontal, group: 'Agents & Proof' },
-      { id: 'audit', label: 'Audit & Stress', shortLabel: 'Audit', shortcutDigit: '9', icon: ShieldCheck, group: 'Agents & Proof' },
-      { id: 'releases', label: 'Releases & Backups', shortLabel: 'Releases', shortcutDigit: '0', icon: History, group: 'Agents & Proof' },
+      { id: 'neural', label: 'JEPA & Neural Engine', shortLabel: 'JEPA', shortcutDigit: '7', icon: BrainCircuit, group: 'Agents & Proof' },
+      { id: 'audit', label: 'Proof, Sweeps & Stress', shortLabel: 'Proof', shortcutDigit: '8', icon: ShieldCheck, group: 'Agents & Proof' },
+      { id: 'releases', label: 'Releases & Backups', shortLabel: 'Releases', shortcutDigit: '9', icon: History, group: 'Agents & Proof' },
     ],
   },
 ];
@@ -127,8 +127,6 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
           '4': 'mesh',
           '5': 'viewport',
           '6': 'compiler',
-          a: 'architect',
-          A: 'architect',
         };
         if (quantumShortcutMap[e.key]) {
           e.preventDefault();
@@ -164,15 +162,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
   }, []);
 
   useEffect(() => {
-    const mappedTab: NavTab =
-      activeTab === 'research'
-        ? 'overview'
-        : activeTab === 'architect' ||
-            activeTab === 'mesh' ||
-            activeTab === 'viewport' ||
-            activeTab === 'compiler'
-          ? 'qpus'
-          : activeTab;
+    const mappedTab: NavTab = activeTab === 'research' ? 'overview' : activeTab;
     const activeEl = mobileItemRefs.current[mappedTab];
     if (activeEl && typeof window !== 'undefined' && window.innerWidth < 768) {
       activeEl.scrollIntoView({ behavior: 'smooth', inline: 'nearest', block: 'nearest' });
@@ -183,7 +173,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
     if (id === 'overview' && typeof wikiPaperCount === 'number' && wikiPaperCount > 0) {
       return wikiPaperCount;
     }
-    if (id === 'qpus' && typeof syncedQpuCount === 'number' && syncedQpuCount > 0) {
+    if (id === 'mesh' && typeof syncedQpuCount === 'number' && syncedQpuCount > 0) {
       return syncedQpuCount;
     }
     if (id === 'releases' && typeof releaseCount === 'number' && releaseCount > 0) {
@@ -278,16 +268,9 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                 <div className="flex flex-col gap-1">
                   {group.items.map((item) => {
                     const Icon = item.icon;
-                    const isQuantumComputeTab =
-                      activeTab === 'qpus' ||
-                      activeTab === 'compiler' ||
-                      activeTab === 'mesh' ||
-                      activeTab === 'viewport' ||
-                      activeTab === 'architect';
                     const active =
                       activeTab === item.id ||
-                      (item.id === 'overview' && activeTab === 'research') ||
-                      (item.id === 'qpus' && isQuantumComputeTab);
+                      (item.id === 'overview' && activeTab === 'research');
                     const numericCue = getNumericCue(item.id);
                     const showResearchSpinner = item.id === 'overview' && researchRunning;
 
@@ -524,16 +507,9 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
           >
             {FLAT_RAIL_ITEMS.map((item) => {
               const Icon = item.icon;
-              const isQuantumComputeTab =
-                activeTab === 'qpus' ||
-                activeTab === 'compiler' ||
-                activeTab === 'mesh' ||
-                activeTab === 'viewport' ||
-                activeTab === 'architect';
               const active =
                 activeTab === item.id ||
-                (item.id === 'overview' && activeTab === 'research') ||
-                (item.id === 'qpus' && isQuantumComputeTab);
+                (item.id === 'overview' && activeTab === 'research');
               const showResearchSpinner = item.id === 'overview' && researchRunning;
               return (
                 <button

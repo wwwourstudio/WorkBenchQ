@@ -8,14 +8,18 @@ import {
   DispatchJournalEntry,
   FederatedNodeState,
   GateEnvelope,
+  JepaMeshRecommendation,
+  JepaRefinementMode,
   MeshBitFlipMode,
   MeshDecoderMode,
   ModalityKind,
   MonteCarloAuditResult,
   NavTab,
   PauliBasis,
+  QpuCatalogSystem,
   QpuConnectionProfile,
   QpuDispatchLogEntry,
+  QpuJobRecord,
   QpuProviderId,
   QuantumMeshDoc,
   QuantumMeshOpDoc,
@@ -25,10 +29,17 @@ import {
   StepBatchReport,
   TileFrame4D,
   TokenActionKey,
+  TokenPurchaseSettlementReceipt,
   UserProfileDoc,
   WgpuAdapterDiagnostics,
   WgpuTransportMode,
 } from '../types/workbench';
+import {
+  PROBLEM_PRESET_PROMPTS,
+  QPU_SYSTEM_BY_ID,
+  solveJepaProblemToMesh,
+} from '../engine/qpuCatalogAndPricing';
+import { getWorkbenchSessionId } from '../lib/sessionId';
 import {
   formatTokenCount,
   getTotalAvailableTokens,
@@ -126,6 +137,102 @@ import {
   buildModularRackFleetNodes,
 } from '../engine/megascaleArchitectEngine';
 
+export interface OpenAiMathIngestedFileSummary {
+  path: string;
+  area: string;
+  moduleName: string;
+  lineCount: number;
+  declarationsCount: number;
+  sorryCount: number;
+  importsCount: number;
+  q15SignatureHex: string;
+  sha256: string;
+}
+
+export interface OpenAiMathCorpusState {
+  totalIndexedFiles: number;
+  ingestedFilesCount: number;
+  verifiedFilesCount: number;
+  sorryFilesCount: number;
+  totalDeclarationsIngested: number;
+  trainedAreas: string[];
+  recentFiles: OpenAiMathIngestedFileSummary[];
+  lastIngestAtMs: number | null;
+  lastSummary: string | null;
+  ingesting: boolean;
+}
+
+const OPENAI_MATH_CORPUS_STORAGE_KEY = 'workbench_openai_math_jepa_v1';
+
+function loadSavedOpenAiMathCorpus(): OpenAiMathCorpusState {
+  const base: OpenAiMathCorpusState = {
+    totalIndexedFiles: 211637,
+    ingestedFilesCount: 0,
+    verifiedFilesCount: 0,
+    sorryFilesCount: 0,
+    totalDeclarationsIngested: 0,
+    trainedAreas: [],
+    recentFiles: [],
+    lastIngestAtMs: null,
+    lastSummary: null,
+    ingesting: false,
+  };
+  if (typeof window === 'undefined' || !window.localStorage) return base;
+  try {
+    const raw = window.localStorage.getItem(OPENAI_MATH_CORPUS_STORAGE_KEY);
+    if (!raw || raw.length > 64_000) return base;
+    const parsed = JSON.parse(raw) as Partial<OpenAiMathCorpusState>;
+    if (!parsed || typeof parsed !== 'object') return base;
+    return {
+      totalIndexedFiles:
+        typeof parsed.totalIndexedFiles === 'number' && parsed.totalIndexedFiles > 0
+          ? parsed.totalIndexedFiles
+          : 211637,
+      ingestedFilesCount:
+        typeof parsed.ingestedFilesCount === 'number' && parsed.ingestedFilesCount >= 0
+          ? parsed.ingestedFilesCount
+          : 0,
+      verifiedFilesCount:
+        typeof parsed.verifiedFilesCount === 'number' && parsed.verifiedFilesCount >= 0
+          ? parsed.verifiedFilesCount
+          : 0,
+      sorryFilesCount:
+        typeof parsed.sorryFilesCount === 'number' && parsed.sorryFilesCount >= 0
+          ? parsed.sorryFilesCount
+          : 0,
+      totalDeclarationsIngested:
+        typeof parsed.totalDeclarationsIngested === 'number' && parsed.totalDeclarationsIngested >= 0
+          ? parsed.totalDeclarationsIngested
+          : 0,
+      trainedAreas: Array.isArray(parsed.trainedAreas)
+        ? parsed.trainedAreas.filter((a): a is string => typeof a === 'string').slice(0, 64)
+        : [],
+      recentFiles: Array.isArray(parsed.recentFiles) ? parsed.recentFiles.slice(0, 40) : [],
+      lastIngestAtMs: typeof parsed.lastIngestAtMs === 'number' ? parsed.lastIngestAtMs : null,
+      lastSummary: typeof parsed.lastSummary === 'string' ? parsed.lastSummary : null,
+      ingesting: false,
+    };
+  } catch {
+    return base;
+  }
+}
+
+function saveOpenAiMathCorpus(state: OpenAiMathCorpusState): void {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    window.localStorage.setItem(
+      OPENAI_MATH_CORPUS_STORAGE_KEY,
+      JSON.stringify({
+        ...state,
+        ingesting: false,
+        recentFiles: state.recentFiles.slice(0, 32),
+      }),
+    );
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
 export interface SimulationState {
   activeTab: NavTab;
   backend: ComputeBackendKind;
@@ -173,6 +280,41 @@ export interface SimulationState {
   meshStressRunning: boolean;
   meshStressProgress: number;
   agentJepaFabric: AgentJepaFabricState;
+  selectedCatalogIds: string[];
+  jepaProblemQuery: string;
+  jepaRefinement: JepaRefinementMode;
+  includeUpcomingInJepa: boolean;
+  jepaRecommendation: JepaMeshRecommendation;
+  jepaHistory: Array<{
+    id: string;
+    prompt: string;
+    refinement: JepaRefinementMode;
+    recommendation: JepaMeshRecommendation;
+  }>;
+  configuredProviders: Record<string, boolean>;
+  qpuProbeResults: Record<
+    string,
+    {
+      providerId: string;
+      reachable: boolean;
+      status: number;
+      latencyMs: number;
+      endpoint: string;
+    }
+  >;
+  lastDispatchSummary: string | null;
+  qpuJobs: QpuJobRecord[];
+  settlementReceipts: TokenPurchaseSettlementReceipt[];
+  settlementTotals: {
+    totalGrossUsd: number;
+    totalPlatformFeeUsd: number;
+    totalQpuApiPayoutUsd: number;
+    receiptCount: number;
+  };
+  checkoutMode: 'pack' | 'custom';
+  selectedPackId: string;
+  shotThousands: number;
+  openAiMathCorpus: OpenAiMathCorpusState;
 }
 
 const HIGH_RATE_TABS = new Set<NavTab>([
@@ -181,7 +323,6 @@ const HIGH_RATE_TABS = new Set<NavTab>([
   'viewport',
   'compiler',
   'neural',
-  'sweeps',
   'audit',
 ]);
 
@@ -365,6 +506,46 @@ class SimulationStore {
       meshStressRunning: false,
       meshStressProgress: 0,
       agentJepaFabric: loadFabricCheckpoint(),
+      selectedCatalogIds: ['ibm_marrakesh_156q', 'quantinuum_h2_1'],
+      jepaProblemQuery: PROBLEM_PRESET_PROMPTS[0].prompt,
+      jepaRefinement: 'balanced',
+      includeUpcomingInJepa: false,
+      jepaRecommendation: (() =>
+        solveJepaProblemToMesh(PROBLEM_PRESET_PROMPTS[0].prompt, {
+          includeUpcoming: false,
+          maxNodes: 2,
+          refinement: 'balanced',
+        }))(),
+      jepaHistory: (() => {
+        const rec = solveJepaProblemToMesh(PROBLEM_PRESET_PROMPTS[0].prompt, {
+          includeUpcoming: false,
+          maxNodes: 2,
+          refinement: 'balanced',
+        });
+        return [
+          {
+            id: 'jepa-init',
+            prompt: PROBLEM_PRESET_PROMPTS[0].prompt,
+            refinement: 'balanced' as const,
+            recommendation: rec,
+          },
+        ];
+      })(),
+      configuredProviders: { local_wgpu: true },
+      qpuProbeResults: {},
+      lastDispatchSummary: null,
+      qpuJobs: [],
+      settlementReceipts: [],
+      settlementTotals: {
+        totalGrossUsd: 0,
+        totalPlatformFeeUsd: 0,
+        totalQpuApiPayoutUsd: 0,
+        receiptCount: 0,
+      },
+      checkoutMode: 'pack',
+      selectedPackId: 'pack_50k',
+      shotThousands: 4,
+      openAiMathCorpus: loadSavedOpenAiMathCorpus(),
     };
   }
 
@@ -2284,6 +2465,219 @@ class SimulationStore {
     this.onToast?.(parsed.summary);
   };
 
+  ingestOpenAiMathIntoJepa = async (opts: {
+    paths?: string[];
+    area?: string;
+    kind?: string;
+    limit?: number;
+  }): Promise<{
+    ok: boolean;
+    ingestedCount: number;
+    verifiedCount: number;
+    sorryCount: number;
+    totalDeclarations: number;
+    promoted: boolean;
+    generation: number;
+    error?: string;
+  }> => {
+    const prevCorpus = this.state.openAiMathCorpus;
+    this.patch({
+      openAiMathCorpus: { ...prevCorpus, ingesting: true },
+    });
+
+    try {
+      const resp = await fetch('/api/openai-math/ingest-batch', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(opts),
+      });
+      const json = (await resp.json()) as {
+        ok?: boolean;
+        error?: string;
+        totalCorpusLeanFiles?: number;
+        ingestedCount?: number;
+        totalDeclarations?: number;
+        sorryCount?: number;
+        verifiedCount?: number;
+        trajectoryFramesQ15?: number[][];
+        files?: Array<{
+          path: string;
+          area: string;
+          moduleName: string;
+          lineCount: number;
+          declarations: Array<{ kind: string; name: string }>;
+          sorryCount: number;
+          importsCount: number;
+          q15SignatureHex: string;
+          sha256: string;
+        }>;
+      };
+
+      if (!resp.ok || !json.ok || !Array.isArray(json.trajectoryFramesQ15) || json.trajectoryFramesQ15.length === 0) {
+        const msg = json.error || `HTTP ${resp.status} during Lean ingestion`;
+        this.patch({
+          openAiMathCorpus: { ...this.state.openAiMathCorpus, ingesting: false },
+        });
+        this.onToast?.(msg);
+        return {
+          ok: false,
+          ingestedCount: 0,
+          verifiedCount: 0,
+          sorryCount: 0,
+          totalDeclarations: 0,
+          promoted: false,
+          generation: this.state.agentJepaFabric.generation,
+          error: msg,
+        };
+      }
+
+      const rawRows = json.trajectoryFramesQ15;
+      const frames: Array<{ stateQ15: number[]; targetQ15: number[] }> = [];
+      for (let i = 0; i < rawRows.length; i++) {
+        const cur = rawRows[i];
+        const nxt = rawRows[(i + 1) % rawRows.length];
+        if (Array.isArray(cur) && Array.isArray(nxt) && cur.length > 0 && nxt.length > 0) {
+          frames.push({ stateQ15: cur, targetQ15: nxt });
+        }
+      }
+
+      const curFabric = this.state.agentJepaFabric;
+      const baseFabric: AgentJepaFabricState =
+        curFabric.domainId === 'openai_math_lean'
+          ? { ...curFabric, customTrajectory: frames }
+          : {
+              ...createInitialAgentJepaFabricState('openai_math_lean'),
+              round: curFabric.round,
+              generation: curFabric.generation,
+              promotionsCount: curFabric.promotionsCount,
+              rollbacksCount: curFabric.rollbacksCount,
+              windowNonce: curFabric.windowNonce,
+              prevWindowHash: curFabric.prevWindowHash,
+              onlineEncQ15: [...curFabric.onlineEncQ15],
+              targetEncQ15: [...curFabric.targetEncQ15],
+              predK1Q15: [...curFabric.predK1Q15],
+              predK4Q15: [...curFabric.predK4Q15],
+              predK16Q15: [...curFabric.predK16Q15],
+              riskMlpQ15: [...curFabric.riskMlpQ15],
+              hallOfFameVectors: [...curFabric.hallOfFameVectors],
+              receiptChain: [...curFabric.receiptChain],
+              customTrajectory: frames,
+            };
+
+      const leanEnv: GateEnvelope = {
+        ...this.state.envelope,
+        epsQ15: UNIVERSAL_DOMAIN_SPECS.openai_math_lean.defaultEnvelope.epsQ15,
+        maxSqErrQ15: UNIVERSAL_DOMAIN_SPECS.openai_math_lean.defaultEnvelope.maxSqErrQ15,
+        minMarginQ15: UNIVERSAL_DOMAIN_SPECS.openai_math_lean.defaultEnvelope.minMarginQ15,
+        clampAlphaQ15: UNIVERSAL_DOMAIN_SPECS.openai_math_lean.defaultEnvelope.clampAlphaQ15,
+        subEpsDriftCapQ15: UNIVERSAL_DOMAIN_SPECS.openai_math_lean.defaultEnvelope.subEpsDriftCapQ15,
+      };
+      leanEnv.envelopeHash = computeEnvelopeHash(leanEnv);
+
+      let workingFabric = baseFabric;
+      let latestWeights = this.state.weightsQ15;
+      let promotedAny = false;
+      const rounds = Math.min(4, Math.max(2, frames.length));
+      for (let r = 0; r < rounds; r++) {
+        const res = runAgentJepaFlywheelRound(workingFabric, leanEnv, 15);
+        workingFabric = res.nextState;
+        if (workingFabric.lastLeagueReport?.promoted) {
+          promotedAny = true;
+          latestWeights = res.syncedSixWeightsQ15;
+        }
+      }
+
+      const incomingFiles: OpenAiMathIngestedFileSummary[] = (json.files ?? []).map((f) => ({
+        path: f.path,
+        area: f.area,
+        moduleName: f.moduleName,
+        lineCount: f.lineCount,
+        declarationsCount: Array.isArray(f.declarations) ? f.declarations.length : 0,
+        sorryCount: f.sorryCount,
+        importsCount: f.importsCount,
+        q15SignatureHex: f.q15SignatureHex,
+        sha256: f.sha256,
+      }));
+
+      const seenMap = new Map<string, OpenAiMathIngestedFileSummary>();
+      for (const f of incomingFiles) seenMap.set(f.path, f);
+      for (const f of prevCorpus.recentFiles) {
+        if (!seenMap.has(f.path)) seenMap.set(f.path, f);
+      }
+      const mergedRecent = Array.from(seenMap.values()).slice(0, 40);
+      const areaSet = new Set<string>(prevCorpus.trainedAreas);
+      for (const f of incomingFiles) areaSet.add(f.area);
+
+      const ingestedCount = json.ingestedCount ?? incomingFiles.length;
+      const verifiedCount = json.verifiedCount ?? incomingFiles.filter((f) => f.sorryCount === 0).length;
+      const sorryCount = json.sorryCount ?? incomingFiles.reduce((acc, f) => acc + f.sorryCount, 0);
+      const totalDeclarations = json.totalDeclarations ?? 0;
+
+      const summary = `Trained JEPA on ${ingestedCount} openai/math Lean 4 files (${totalDeclarations} decls, ${verifiedCount} sorry-free) → Gen-${workingFabric.generation}`;
+
+      const nextCorpus: OpenAiMathCorpusState = {
+        totalIndexedFiles: json.totalCorpusLeanFiles ?? prevCorpus.totalIndexedFiles,
+        ingestedFilesCount: prevCorpus.ingestedFilesCount + ingestedCount,
+        verifiedFilesCount: prevCorpus.verifiedFilesCount + verifiedCount,
+        sorryFilesCount: prevCorpus.sorryFilesCount + incomingFiles.filter((f) => f.sorryCount > 0).length,
+        totalDeclarationsIngested: prevCorpus.totalDeclarationsIngested + totalDeclarations,
+        trainedAreas: Array.from(areaSet).sort(),
+        recentFiles: mergedRecent,
+        lastIngestAtMs: Date.now(),
+        lastSummary: summary,
+        ingesting: false,
+      };
+
+      saveOpenAiMathCorpus(nextCorpus);
+      workingFabric.lastShardSyncMessage = summary;
+      saveFabricCheckpoint(workingFabric);
+
+      this.patch({
+        openAiMathCorpus: nextCorpus,
+        agentJepaFabric: workingFabric,
+        weightsQ15: promotedAny ? latestWeights : this.state.weightsQ15,
+        distillationGen: Math.max(this.state.distillationGen, workingFabric.generation),
+        jepaState: promotedAny
+          ? {
+              ...this.state.jepaState,
+              onlineEncoderWeightsQ15: [...workingFabric.onlineEncQ15],
+              targetEncoderWeightsQ15: [...workingFabric.targetEncQ15],
+              predictorWeightsQ15: [...workingFabric.predK1Q15],
+            }
+          : this.state.jepaState,
+      });
+
+      this.recordJournalEvent('lean_audit', summary, workingFabric.prevWindowHash);
+      this.onToast?.(summary);
+
+      return {
+        ok: true,
+        ingestedCount,
+        verifiedCount,
+        sorryCount,
+        totalDeclarations,
+        promoted: promotedAny,
+        generation: workingFabric.generation,
+      };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'OpenAI Math Lean ingestion failed';
+      this.patch({
+        openAiMathCorpus: { ...this.state.openAiMathCorpus, ingesting: false },
+      });
+      this.onToast?.(msg);
+      return {
+        ok: false,
+        ingestedCount: 0,
+        verifiedCount: 0,
+        sorryCount: 0,
+        totalDeclarations: 0,
+        promoted: false,
+        generation: this.state.agentJepaFabric.generation,
+        error: msg,
+      };
+    }
+  };
+
   applyAgentProposedEnvelope = (): void => {
     const plan = this.state.agentJepaFabric.lastAgentPlan;
     if (!plan) return;
@@ -2447,7 +2841,7 @@ class SimulationStore {
         epsQ15: env.epsQ15,
         maxDeltaQ15: env.maxDeltaQ15,
         maxResyncTicks: env.maxResyncTicks,
-        hardwareLabel: `10k Architect · ${solution.shortName}`,
+        hardwareLabel: `FTQC Solver · ${solution.shortName}`,
       },
       userProfile,
     );
@@ -2491,13 +2885,200 @@ class SimulationStore {
 
     this.recordJournalEvent(
       'mesh_sync',
-      `10k Architect deployed ${solution.shortName} (${spec.targetLogicalQubits.toLocaleString()}L -> ${solution.totalPhysQubits.toLocaleString()} phys, ${rackNodes.length} racks, ε=${env.epsQ15})`,
+      `FTQC Solver deployed ${solution.shortName} (${spec.targetLogicalQubits.toLocaleString()}L -> ${solution.totalPhysQubits.toLocaleString()} phys, ${rackNodes.length} racks, ε=${env.epsQ15})`,
       envelopeHash,
     );
 
     this.onToast?.(
       `Deployed ${solution.shortName} (${rackNodes.length} synced racks, ε=${env.epsQ15} Q15) to Mesh Supercomputer`,
     );
+  };
+
+  setSelectedCatalogIds = (updater: string[] | ((prev: string[]) => string[])): void => {
+    const nextIds =
+      typeof updater === 'function' ? updater(this.state.selectedCatalogIds) : updater;
+    this.patch({ selectedCatalogIds: nextIds });
+  };
+
+  setJepaProblemQuery = (jepaProblemQuery: string): void => {
+    this.patch({ jepaProblemQuery });
+  };
+
+  setJepaRefinement = (jepaRefinement: JepaRefinementMode): void => {
+    this.patch({ jepaRefinement });
+  };
+
+  setIncludeUpcomingInJepa = (includeUpcomingInJepa: boolean): void => {
+    this.patch({ includeUpcomingInJepa });
+  };
+
+  applyJepaRecommendation = (
+    rec: JepaMeshRecommendation,
+    promptText: string,
+    refinement: JepaRefinementMode,
+    allowRoadmapQpus: boolean,
+    maxMeshQpus: number,
+  ): void => {
+    const filteredRecIds = rec.recommendedSystemIds
+      .filter((id) => {
+        const sys = QPU_SYSTEM_BY_ID[id];
+        if (!sys) return false;
+        if (!allowRoadmapQpus && sys.availability === 'upcoming') return false;
+        return true;
+      })
+      .slice(0, maxMeshQpus);
+
+    const finalIds =
+      filteredRecIds.length > 0
+        ? filteredRecIds
+        : ['ibm_marrakesh_156q', 'quantinuum_h2_1'].slice(0, maxMeshQpus);
+
+    this.patch({
+      jepaRecommendation: rec,
+      selectedCatalogIds: finalIds,
+      jepaHistory: [
+        {
+          id: `jepa-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          prompt: promptText,
+          refinement,
+          recommendation: rec,
+        },
+        ...this.state.jepaHistory.filter((item) => item.prompt !== promptText),
+      ].slice(0, 6),
+    });
+  };
+
+  setCheckoutMode = (checkoutMode: 'pack' | 'custom'): void => {
+    this.patch({ checkoutMode });
+  };
+
+  setSelectedPackId = (selectedPackId: string): void => {
+    this.patch({ selectedPackId });
+  };
+
+  setShotThousands = (shotThousands: number): void => {
+    this.patch({ shotThousands });
+  };
+
+  setConfiguredProviders = (configuredProviders: Record<string, boolean>): void => {
+    this.patch({ configuredProviders });
+  };
+
+  mergeQpuProbeResults = (
+    results: Array<{
+      providerId: string;
+      reachable: boolean;
+      status: number;
+      latencyMs: number;
+      endpoint: string;
+    }>,
+  ): void => {
+    const next = { ...this.state.qpuProbeResults };
+    for (const r of results) {
+      next[r.providerId] = r;
+    }
+    this.patch({ qpuProbeResults: next });
+  };
+
+  setLastDispatchSummary = (lastDispatchSummary: string | null): void => {
+    this.patch({ lastDispatchSummary });
+  };
+
+  setQpuJobs = (updater: QpuJobRecord[] | ((prev: QpuJobRecord[]) => QpuJobRecord[])): void => {
+    const next = typeof updater === 'function' ? updater(this.state.qpuJobs) : updater;
+    this.patch({ qpuJobs: next });
+  };
+
+  setActiveQpuTarget = (node: {
+    providerId: QpuProviderId;
+    providerName: string;
+    backendId: string;
+    modality: ModalityKind;
+    endpointUrl: string;
+    wgpuVerified?: boolean;
+    measuredGpuUs?: number;
+    lastWindowHash?: string;
+  }): void => {
+    const handshakeTime = new Date().toLocaleTimeString([], {
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    });
+    this.patch({
+      modality: node.modality,
+      qpuConnection: {
+        ...this.state.qpuConnection,
+        connected: true,
+        providerId: node.providerId,
+        providerName: node.providerName,
+        backendId: node.backendId,
+        modality: node.modality,
+        endpointUrl: node.endpointUrl,
+        wgpuVerified: node.wgpuVerified ?? this.state.qpuConnection.wgpuVerified,
+        measuredGpuUs: node.measuredGpuUs ?? this.state.qpuConnection.measuredGpuUs,
+        lastWindowHash:
+          node.lastWindowHash ??
+          this.state.latestReport?.traceHash ??
+          this.state.qpuConnection.lastWindowHash,
+        lastHandshakeAt: handshakeTime,
+      },
+    });
+  };
+
+  syncDeployedPrimaryQpuConnection = (primary: QpuCatalogSystem, winHash: string): void => {
+    this.setActiveQpuTarget({
+      providerId: primary.providerId,
+      providerName: primary.vendorName,
+      backendId: primary.backendId,
+      modality: primary.meshModality,
+      endpointUrl: primary.endpointUrl,
+      wgpuVerified: this.state.wgpuDiagnostics?.supported ?? true,
+      measuredGpuUs: this.state.wgpuDiagnostics?.probeDispatchUs ?? this.state.qpuConnection.measuredGpuUs,
+      lastWindowHash: winHash,
+    });
+  };
+
+  refreshQpuServerState = async (): Promise<void> => {
+    if (typeof fetch === 'undefined') return;
+    const sessionHeaders = { 'x-wb-session-id': getWorkbenchSessionId() };
+    try {
+      const [catRes, ledgerRes, jobsRes] = await Promise.all([
+        fetch('/api/qpu/catalog', { headers: sessionHeaders }),
+        fetch('/api/qpu/settlement-ledger', { headers: sessionHeaders }),
+        fetch('/api/qpu/jobs', { headers: sessionHeaders }),
+      ]);
+      const patchObj: Partial<SimulationState> = {};
+      if (catRes.ok) {
+        const catJson = (await catRes.json()) as {
+          configuredProviders?: Record<string, boolean>;
+        };
+        if (catJson.configuredProviders) {
+          patchObj.configuredProviders = catJson.configuredProviders;
+        }
+      }
+      if (ledgerRes.ok) {
+        const lJson = (await ledgerRes.json()) as {
+          totals?: {
+            totalGrossUsd: number;
+            totalPlatformFeeUsd: number;
+            totalQpuApiPayoutUsd: number;
+            receiptCount: number;
+          };
+          receipts?: TokenPurchaseSettlementReceipt[];
+        };
+        if (lJson.totals) patchObj.settlementTotals = lJson.totals;
+        if (Array.isArray(lJson.receipts)) patchObj.settlementReceipts = lJson.receipts;
+      }
+      if (jobsRes.ok) {
+        const jJson = (await jobsRes.json()) as { jobs?: QpuJobRecord[] };
+        if (Array.isArray(jJson.jobs)) patchObj.qpuJobs = jJson.jobs;
+      }
+      if (Object.keys(patchObj).length > 0) {
+        this.patch(patchObj);
+      }
+    } catch {
+      // Keep local fallback state if offline
+    }
   };
 }
 

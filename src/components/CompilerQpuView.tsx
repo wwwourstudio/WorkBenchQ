@@ -1,17 +1,18 @@
-import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowUpDown,
   Check,
   ChevronDown,
   ChevronUp,
   Code2,
   Copy,
-  Cpu,
   Download,
+  FileCheck2,
   Globe,
   Network,
   Play,
-  Plug,
+  RefreshCw,
   RotateCcw,
   Send,
   ShieldCheck,
@@ -62,6 +63,10 @@ import {
   ivlExpQ15,
 } from '../engine/formalMath';
 import { runFullNeuroQuantumAnalysis } from '../engine/neuralQuantumEngine';
+import {
+  CircuitLeanProofReport,
+  runAutomatedCircuitLeanVerification,
+} from '../engine/circuitLeanVerifier';
 import { getWorkbenchSessionId } from '../lib/sessionId';
 
 import { OpenQasmExportModal } from './OpenQasmExportModal';
@@ -72,7 +77,7 @@ const BlochSphereModal = lazy(() =>
 
 const DEFAULT_Q15_WEIGHTS = [320, -140, 210, 95];
 
-type CompilerWorkspace = 'circuit' | 'hardware' | 'qec';
+type CompilerWorkspace = 'circuit' | 'qec';
 type PresetSortBy = 'default' | 'gates_asc' | 'gates_desc' | 'err_asc' | 'err_desc';
 type GateCountFilter = 'all' | 'shallow' | 'medium';
 type ErrorThresholdFilter = 'all' | 'strict' | 'tolerant';
@@ -95,11 +100,8 @@ interface CompilerQpuViewProps {
   onChangeShots: (shots: number) => void;
   onRunSolver: () => void;
   modality: ModalityKind;
-  onChangeModality: (m: ModalityKind) => void;
   driftIntensity: number;
-  onChangeDrift: (v: number) => void;
   crosstalkActive: boolean;
-  onToggleCrosstalk: () => void;
   qirNoiseGateEnabled?: boolean;
   onToggleQirNoiseGate?: (enabled: boolean) => void;
   qirJitterThresholdRad?: number;
@@ -113,12 +115,25 @@ interface CompilerQpuViewProps {
   abBenchmark: AbBenchmarkComparison;
   qpuConnection: QpuConnectionProfile;
   fleetNodes: ConnectedQpuNode[];
+  qpuJobs: QpuJobRecord[];
+  onUpdateQpuJobs: (updater: QpuJobRecord[] | ((prev: QpuJobRecord[]) => QpuJobRecord[])) => void;
+  onSelectActiveQpuNode?: (node: {
+    providerId: ConnectedQpuNode['providerId'];
+    providerName: string;
+    backendId: string;
+    modality: ModalityKind;
+    endpointUrl: string;
+    wgpuVerified?: boolean;
+    measuredGpuUs?: number;
+    lastWindowHash?: string;
+  }) => void;
+  onRefreshServerQpuState?: () => Promise<void>;
+  selectedCatalogIds?: string[];
   envelope: GateEnvelope;
   tiles: TileFrame4D[];
   weightsQ15?: number[];
   wgpuDiagnostics?: WgpuAdapterDiagnostics | null;
   parityVerified: boolean;
-  onOpenQpuConnect: () => void;
   onOpenMeshSync: () => void;
   onDispatchDistributedRun: () => Promise<void>;
   onRecordJournalEvent: (kind: 'qpu_submit' | 'gate_envelope', summary: string, digest: string) => string;
@@ -148,12 +163,6 @@ const ROT_ANGLE_PRESETS: Array<{ label: string; rad: number }> = [
   { label: '-π/4', rad: -Math.PI / 4 },
 ];
 
-const MODALITY_SHORT_LABELS: Record<ModalityKind, string> = {
-  superconducting_50q: 'Superconducting 50Q',
-  trapped_ion_32q: 'Trapped-Ion 32Q',
-  neutral_atom_64q: 'Neutral-Atom 64Q',
-};
-
 const DIALECT_OPTIONS: Array<{ id: DialectKind; label: string }> = [
   { id: 'openqasm3', label: 'OpenQASM 3.0' },
   { id: 'cirq', label: 'Cirq' },
@@ -172,11 +181,8 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
   onChangeShots,
   onRunSolver,
   modality,
-  onChangeModality,
   driftIntensity,
-  onChangeDrift,
   crosstalkActive,
-  onToggleCrosstalk,
   qirNoiseGateEnabled = true,
   onToggleQirNoiseGate,
   qirJitterThresholdRad = 0.06,
@@ -190,12 +196,16 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
   abBenchmark,
   qpuConnection,
   fleetNodes,
+  qpuJobs,
+  onUpdateQpuJobs,
+  onSelectActiveQpuNode,
+  onRefreshServerQpuState,
+  selectedCatalogIds = [],
   envelope,
   tiles,
   weightsQ15,
   wgpuDiagnostics = null,
   parityVerified,
-  onOpenQpuConnect,
   onOpenMeshSync,
   onDispatchDistributedRun,
   onRecordJournalEvent,
@@ -230,11 +240,18 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
   const presetFilterRef = useRef<HTMLDivElement | null>(null);
   const prevPresetIdRef = useRef<string>(selectedPresetId);
 
-  // Live REST QPU Job Queue
-  const [qpuJobs, setQpuJobs] = useState<QpuJobRecord[]>([]);
+  // Live REST QPU Job Queue actions
   const [submittingJob, setSubmittingJob] = useState(false);
   const [dispatchingFleet, setDispatchingFleet] = useState(false);
   const [jobMessage, setJobMessage] = useState<string | null>(null);
+
+  // Automated Lean 4 Proof Verification step for the compilation pipeline
+  const [leanAutoVerifyEnabled, setLeanAutoVerifyEnabled] = useState(true);
+  const [leanVerifying, setLeanVerifying] = useState(false);
+  const [leanProofReport, setLeanProofReport] = useState<CircuitLeanProofReport | null>(null);
+  const [leanDetailsExpanded, setLeanDetailsExpanded] = useState(false);
+  const [leanSourceOpen, setLeanSourceOpen] = useState(false);
+  const leanVerifyAbortRef = useRef<AbortController | null>(null);
 
   const activePresetMeta = useMemo(
     () => QUANTUM_CIRCUIT_PRESETS.find((p) => p.id === selectedPresetId) ?? null,
@@ -456,14 +473,14 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
       .then((res) => (res.ok ? res.json() : null))
       .then((data: { jobs?: QpuJobRecord[] } | null) => {
         if (!controller.signal.aborted && data && Array.isArray(data.jobs)) {
-          setQpuJobs(data.jobs);
+          onUpdateQpuJobs(data.jobs);
         }
       })
       .catch(() => {
         // Ignore abort / network errors on initial hydration
       });
     return () => controller.abort();
-  }, []);
+  }, [onUpdateQpuJobs]);
 
   // Poll QPU job queue only while active jobs exist and tab is visible
   useEffect(() => {
@@ -489,7 +506,7 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
         if (res.ok) {
           const data = (await res.json()) as { jobs?: QpuJobRecord[] };
           if (active && Array.isArray(data.jobs)) {
-            setQpuJobs(data.jobs);
+            onUpdateQpuJobs(data.jobs);
           }
         }
       } catch {
@@ -506,7 +523,94 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
       abortCtrl?.abort();
       if (timerId !== null) window.clearTimeout(timerId);
     };
-  }, [hasActiveJobs]);
+  }, [hasActiveJobs, onUpdateQpuJobs]);
+
+  const leanVerificationInput = useMemo(
+    () => ({
+      presetId: selectedPresetId,
+      dialect,
+      modality,
+      qasmSource,
+      numQubits: gridData.numQubits,
+      ops: gridData.ops,
+      transpiled,
+      qirArtifact,
+      solverResult,
+      envelope,
+      jitterThresholdRad: qirJitterThresholdRad,
+    }),
+    [
+      selectedPresetId,
+      dialect,
+      modality,
+      qasmSource,
+      gridData.numQubits,
+      gridData.ops,
+      transpiled,
+      qirArtifact,
+      solverResult,
+      envelope,
+      qirJitterThresholdRad,
+    ],
+  );
+
+  const executeCircuitLeanVerification = useCallback(async (): Promise<CircuitLeanProofReport | null> => {
+    leanVerifyAbortRef.current?.abort();
+    const controller = new AbortController();
+    leanVerifyAbortRef.current = controller;
+    setLeanVerifying(true);
+    try {
+      const report = await runAutomatedCircuitLeanVerification(
+        leanVerificationInput,
+        controller.signal,
+      );
+      if (!controller.signal.aborted) {
+        setLeanProofReport(report);
+        setLeanVerifying(false);
+      }
+      return report;
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        return null;
+      }
+      if (!controller.signal.aborted) {
+        setLeanVerifying(false);
+      }
+      return null;
+    }
+  }, [leanVerificationInput]);
+
+  useEffect(() => {
+    if (!leanAutoVerifyEnabled) return;
+    const timer = window.setTimeout(() => {
+      void executeCircuitLeanVerification();
+    }, 260);
+    return () => {
+      window.clearTimeout(timer);
+      leanVerifyAbortRef.current?.abort();
+    };
+  }, [leanAutoVerifyEnabled, executeCircuitLeanVerification]);
+
+  const handleDownloadLeanProof = () => {
+    if (!leanProofReport) return;
+    const content = [
+      leanProofReport.leanSource,
+      '',
+      leanProofReport.witnessSource,
+      '',
+      `#print axioms ${leanProofReport.theoremName}`,
+      '',
+    ].join('\n');
+    const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${selectedPresetId}_${dialect}_proof.lean`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
 
   const isRotGate = activeGate === 'Rx' || activeGate === 'Ry' || activeGate === 'Rz';
 
@@ -559,10 +663,21 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
     setSubmittingJob(true);
     setJobMessage(null);
     try {
+      const verifiedReport = await executeCircuitLeanVerification();
+      if (verifiedReport && !verifiedReport.allPassed) {
+        setLeanDetailsExpanded(true);
+        setJobMessage(
+          `Blocked dispatch: Lean 4 proof test failed (${verifiedReport.passedCount}/${verifiedReport.totalCount}) — ${verifiedReport.diagnostics[0] ?? 'invariant violation'}`,
+        );
+        return;
+      }
+      const leanTag = verifiedReport
+        ? ` · Lean ${verifiedReport.passedCount}/${verifiedReport.totalCount} (${verifiedReport.statementSha256.slice(0, 8)})`
+        : '';
       const jHash = onRecordJournalEvent(
         'qpu_submit',
-        `${qpuConnection.backendId} · ${dialect.toUpperCase()} · ${shots} shots (risk ${(dispatchRisk.riskScore * 100).toFixed(0)}%)`,
-        envelope.envelopeHash,
+        `${qpuConnection.backendId} · ${dialect.toUpperCase()} · ${shots} shots (risk ${(dispatchRisk.riskScore * 100).toFixed(0)}%)${leanTag}`,
+        verifiedReport?.statementSha256 ?? envelope.envelopeHash,
       );
       const res = await fetch('/api/qpu/submit', {
         method: 'POST',
@@ -580,14 +695,19 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
           journalHash: jHash,
           expectationZ: solverResult.expectationZ,
           topBitstring: solverResult.topBitstrings[0]?.bitstring ?? '0000',
+          selectedSystemIds: selectedCatalogIds,
+          problemQuery: activePresetName,
         }),
       });
       const data = (await res.json()) as { job?: QpuJobRecord; error?: string };
       if (!res.ok || !data.job) {
         setJobMessage(data.error ?? 'Failed to queue QPU job.');
       } else {
-        setQpuJobs((prev) => [data.job!, ...prev.slice(0, 14)]);
-        setJobMessage(`Queued ${data.job.jobId} (${data.job.executionMode.replace(/_/g, ' ')})`);
+        onUpdateQpuJobs((prev) => [data.job!, ...prev.slice(0, 14)]);
+        setJobMessage(
+          `Queued ${data.job.jobId} -> ${qpuConnection.backendId} (${data.job.executionMode.replace(/_/g, ' ')})${leanTag}`,
+        );
+        void onRefreshServerQpuState?.();
       }
     } catch {
       setJobMessage('Network error submitting job to QPU runner.');
@@ -610,6 +730,10 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
     if (exportingQir) return;
     setExportingQir(true);
     try {
+      const verifiedReport = await executeCircuitLeanVerification();
+      if (verifiedReport && !verifiedReport.allPassed) {
+        setLeanDetailsExpanded(true);
+      }
       let artifact: QirCompileArtifact | null = null;
       if (onExportQir) {
         artifact = await onExportQir(format);
@@ -619,12 +743,21 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
       }
       if (artifact) {
         const suffix = format === 'both' ? '.bc + .ll' : `.${format}`;
-        setExportedQirLabel(`${suffix} (${artifact.byteLength}B)`);
+        setExportedQirLabel(
+          verifiedReport?.allPassed
+            ? `${suffix} · Lean ✓`
+            : `${suffix} (${artifact.byteLength}B)`,
+        );
         window.setTimeout(() => setExportedQirLabel(null), 2200);
       }
     } finally {
       setExportingQir(false);
     }
+  };
+
+  const handleExecuteAndVerify = () => {
+    onRunSolver();
+    void executeCircuitLeanVerification();
   };
 
   const composerCols = Math.min(24, Math.max(8, gridData.maxCols + 1));
@@ -637,7 +770,6 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
           {(
             [
               { id: 'circuit', label: 'Circuit & Transpiler' },
-              { id: 'hardware', label: 'Hardware & Queue' },
               { id: 'qec', label: 'QEC & Benchmarks' },
             ] as const
           ).map((tab) => (
@@ -664,8 +796,26 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
             <span aria-hidden="true">·</span>
             <span className="text-cyan-300">{qirArtifact.optimization.estimatedLatencyNs} ns</span>
             <span aria-hidden="true">·</span>
+            <span
+              className={
+                leanVerifying
+                  ? 'text-cyan-300'
+                  : leanProofReport?.allPassed
+                    ? 'text-emerald-400'
+                    : leanProofReport
+                      ? 'text-rose-400'
+                      : 'text-[#8E8E98]'
+              }
+            >
+              {leanVerifying
+                ? 'Lean verifying...'
+                : leanProofReport
+                  ? `Lean ${leanProofReport.passedCount}/${leanProofReport.totalCount}`
+                  : 'Lean pending'}
+            </span>
+            <span aria-hidden="true">·</span>
             <span className="text-emerald-400">
-              {syncedNodes.length} QPU{syncedNodes.length === 1 ? '' : 's'} ({pooledQubits}Q)
+              {qpuConnection.backendId} ({syncedNodes.length} QPU{syncedNodes.length === 1 ? '' : 's'} · {pooledQubits}Q)
             </span>
           </div>
 
@@ -683,33 +833,20 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={onRunSolver}
+                  onClick={() => void handleSubmitQpuJob()}
+                  disabled={submittingJob}
+                  className="flex flex-1 sm:flex-initial items-center justify-center gap-1.5 rounded-lg border border-emerald-400/35 bg-emerald-500/10 px-3 py-2 sm:py-1.5 text-xs font-medium text-emerald-200 whitespace-nowrap transition-colors hover:bg-emerald-500/20 disabled:opacity-50"
+                >
+                  <Send className="h-3.5 w-3.5" />
+                  <span>{submittingJob ? 'Sending...' : `Dispatch ${dialect.toUpperCase()}`}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleExecuteAndVerify}
                   className="flex flex-1 sm:flex-initial items-center justify-center gap-1.5 rounded-lg bg-[#FF5516] px-3.5 py-2 sm:py-1.5 text-xs font-medium text-white whitespace-nowrap transition-colors hover:bg-[#FF6A33]"
                 >
                   <Play className="h-3.5 w-3.5" />
                   <span>Execute &amp; Pin</span>
-                </button>
-              </>
-            )}
-
-            {workspace === 'hardware' && (
-              <>
-                <button
-                  type="button"
-                  onClick={onOpenMeshSync}
-                  className="flex flex-1 sm:flex-initial items-center justify-center gap-1.5 rounded-lg border border-white/[0.12] bg-[#12141A] px-3 py-2 sm:py-1.5 text-xs font-medium text-[#D4D4DC] whitespace-nowrap transition-colors hover:border-white/30 hover:text-white"
-                >
-                  <Network className="h-3.5 w-3.5 text-emerald-400" />
-                  <span>Online Mesh</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleSubmitQpuJob()}
-                  disabled={submittingJob}
-                  className="flex flex-1 sm:flex-initial items-center justify-center gap-1.5 rounded-lg bg-[#FF5516] px-3.5 py-2 sm:py-1.5 text-xs font-medium text-white whitespace-nowrap transition-colors hover:bg-[#FF6A33] disabled:opacity-50"
-                >
-                  <Send className="h-3.5 w-3.5" />
-                  <span>{submittingJob ? 'Submitting...' : `Submit ${dialect.toUpperCase()}`}</span>
                 </button>
               </>
             )}
@@ -1489,6 +1626,191 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
                   </div>
                 )}
               </div>
+
+              {/* Automated Lean 4 Proof Verification Step for the Compilation Pipeline */}
+              <div className="mt-4 border-t border-white/[0.07] pt-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2.5">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-[11px] tabular-nums">
+                    <span className="font-sans text-xs font-medium text-white">
+                      Lean 4 Proof Verification
+                    </span>
+                    {leanVerifying ? (
+                      <span className="text-cyan-300">Running 5 formal circuit checks...</span>
+                    ) : leanProofReport ? (
+                      <>
+                        <span
+                          className={
+                            leanProofReport.allPassed ? 'text-emerald-400' : 'text-rose-400'
+                          }
+                        >
+                          {leanProofReport.allPassed ? '● Verified' : '✖ Failed'}{' '}
+                          {leanProofReport.passedCount}/{leanProofReport.totalCount}
+                        </span>
+                        <span className="text-[#686875]" aria-hidden="true">
+                          ·
+                        </span>
+                        <span className="text-[#9BA1B0]">
+                          {leanProofReport.compilerMode === 'lean4_kernel'
+                            ? 'lean4 kernel'
+                            : 'Pure AST'}
+                        </span>
+                        <span className="text-[#686875]" aria-hidden="true">
+                          ·
+                        </span>
+                        <span
+                          className={
+                            leanProofReport.sorryAxCount === 0
+                              ? 'text-emerald-300'
+                              : 'text-rose-300'
+                          }
+                        >
+                          {leanProofReport.sorryAxCount} sorryAx
+                        </span>
+                        <span className="hidden sm:inline text-[#686875]" aria-hidden="true">
+                          ·
+                        </span>
+                        <span className="hidden sm:inline text-[#7C8293]">
+                          SHA {leanProofReport.statementSha256.slice(0, 8)} ·{' '}
+                          {leanProofReport.compileDurationMs} ms
+                        </span>
+                      </>
+                    ) : (
+                      <span className="text-[#8E8E98]">Pending compilation</span>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={leanAutoVerifyEnabled}
+                      onClick={() => setLeanAutoVerifyEnabled((v) => !v)}
+                      title="Automatically run Lean 4 proof tests whenever the circuit compiles"
+                      className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 font-mono text-[11px] whitespace-nowrap transition-colors ${
+                        leanAutoVerifyEnabled
+                          ? 'border-cyan-500/40 bg-cyan-500/12 text-cyan-200'
+                          : 'border-white/[0.1] bg-[#111319] text-[#8E8E98] hover:text-white'
+                      }`}
+                    >
+                      <FileCheck2 className="h-3.5 w-3.5 shrink-0" />
+                      <span>{leanAutoVerifyEnabled ? 'Auto-Verify On' : 'Auto Off'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={leanVerifying}
+                      onClick={() => void executeCircuitLeanVerification()}
+                      title="Run automated Lean 4 proof test suite now"
+                      className="inline-flex items-center gap-1 rounded-md border border-white/[0.1] bg-[#111319] px-2.5 py-1 font-mono text-[11px] text-[#D4D4DC] whitespace-nowrap transition-colors hover:border-[#FF5516]/50 hover:text-white disabled:opacity-50"
+                    >
+                      <RefreshCw
+                        className={`h-3 w-3 shrink-0 ${leanVerifying ? 'animate-spin text-cyan-300' : 'text-[#FF8C5A]'}`}
+                      />
+                      <span>Verify</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setLeanDetailsExpanded((v) => !v)}
+                      aria-expanded={leanDetailsExpanded}
+                      className="inline-flex items-center gap-1 rounded-md border border-white/[0.1] bg-[#111319] px-2.5 py-1 text-xs text-[#D4D4DC] whitespace-nowrap hover:text-white"
+                    >
+                      <span>{leanDetailsExpanded ? 'Hide Tests' : 'Proof Tests'}</span>
+                      {leanDetailsExpanded ? (
+                        <ChevronUp className="h-3.5 w-3.5 text-[#8E8E98]" />
+                      ) : (
+                        <ChevronDown className="h-3.5 w-3.5 text-[#8E8E98]" />
+                      )}
+                    </button>
+                  </div>
+                </div>
+
+                {leanProofReport && !leanProofReport.allPassed && (
+                  <div className="mt-2.5 flex items-start gap-2 rounded-lg border border-rose-500/35 bg-rose-500/10 px-3 py-2 font-mono text-[11px] text-rose-200">
+                    <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-400" />
+                    <span className="min-w-0">
+                      {leanProofReport.diagnostics[0] ??
+                        'Compiled circuit violated formal Lean 4 safety/topology invariants.'}
+                    </span>
+                  </div>
+                )}
+
+                {leanDetailsExpanded && leanProofReport && (
+                  <div className="mt-3 space-y-3 border-t border-white/[0.06] pt-3 font-mono text-[11px] tabular-nums">
+                    <div className="divide-y divide-white/[0.06] rounded-lg border border-white/[0.07] bg-[#111319]">
+                      {leanProofReport.tests.map((test) => (
+                        <div
+                          key={test.id}
+                          className="flex flex-col gap-1 px-3 py-2 sm:flex-row sm:items-center sm:justify-between"
+                        >
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                              <span
+                                className={
+                                  test.passed
+                                    ? 'font-semibold text-emerald-400'
+                                    : 'font-semibold text-rose-400'
+                                }
+                              >
+                                {test.passed ? 'PASS' : 'FAIL'}
+                              </span>
+                              <span className="font-sans text-xs font-medium text-white">
+                                {test.name}
+                              </span>
+                              <span className="hidden truncate text-[10.5px] text-[#787E8F] md:inline">
+                                {test.theoremSymbol}
+                              </span>
+                            </div>
+                            <div className="mt-0.5 truncate text-[10.5px] text-[#8E93A2]">
+                              {test.detail}
+                            </div>
+                          </div>
+
+                          <div className="shrink-0 text-left sm:text-right">
+                            <div className="text-white">{test.observed}</div>
+                            <div className="text-[10.5px] text-[#787E8F]">Bound {test.bound}</div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[10.5px] text-[#8E8E98]">
+                      <span>
+                        Theorem <code className="text-cyan-300">{leanProofReport.theoremName}</code> ·
+                        Axioms:{' '}
+                        {leanProofReport.axioms.length > 0
+                          ? leanProofReport.axioms.join(', ')
+                          : 'none'}
+                      </span>
+
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setLeanSourceOpen((v) => !v)}
+                          className="inline-flex items-center gap-1 rounded border border-white/[0.1] bg-[#111319] px-2 py-1 text-[#D4D4DC] hover:text-white whitespace-nowrap"
+                        >
+                          <Code2 className="h-3 w-3 text-[#FF8C5A]" />
+                          <span>{leanSourceOpen ? 'Hide .lean' : 'Inspect .lean'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleDownloadLeanProof}
+                          className="inline-flex items-center gap-1 rounded border border-white/[0.1] bg-[#111319] px-2 py-1 text-cyan-300 hover:border-cyan-400/50 whitespace-nowrap"
+                        >
+                          <Download className="h-3 w-3" />
+                          <span>.lean</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {leanSourceOpen && (
+                      <pre className="max-h-48 overflow-auto rounded-lg border border-white/[0.08] bg-[#0D0F14] p-3 text-[11px] leading-relaxed text-[#D4D4DC]">
+                        {`${leanProofReport.leanSource}\n\n${leanProofReport.witnessSource}`}
+                      </pre>
+                    )}
+                  </div>
+                )}
+              </div>
             </section>
 
             {/* Measurement, Reduced Density & DRAG Pulse Readout */}
@@ -1667,321 +1989,96 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
                   </div>
                 </div>
               )}
-            </section>
-          </div>
-        </div>
-      )}
 
-      {/* ===================================================================== */}
-      {/* WORKSPACE 2: HARDWARE TOPOLOGY, NOISE ROUTING & LIVE QPU QUEUE        */}
-      {/* ===================================================================== */}
-      {workspace === 'hardware' && (
-        <div className="space-y-5">
-          <section className="rounded-xl border border-white/[0.085] bg-[#181A21]/92 p-4 sm:p-5">
-            <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-              <div>
-                <h2 className="font-display text-sm sm:text-base font-semibold text-white">
-                  Hardware Topology &amp; Self-Healing Router
-                </h2>
-                <p className="mt-0.5 text-xs text-[#8E8E98]">
-                  Routes around T1/T2 drift and coupler crosstalk using Lean 4 equivalence templates.
-                </p>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="flex max-w-full items-center gap-0.5 overflow-x-auto rounded-lg bg-white/[0.04] p-0.5 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                  {(Object.keys(MODALITY_SHORT_LABELS) as ModalityKind[]).map((m) => (
-                    <button
-                      key={m}
-                      type="button"
-                      onClick={() => onChangeModality(m)}
-                      className={`shrink-0 rounded-md px-2.5 py-1.5 sm:py-1 text-xs font-medium whitespace-nowrap transition-colors ${
-                        modality === m
-                          ? 'bg-[#FF5516] text-white'
-                          : 'text-[#8E8E98] hover:text-white'
-                      }`}
+              {/* Compact Inline Mesh Dispatch, Target Selector, 3D Bloch Gimbal & Job Strip */}
+              <div className="mt-4 space-y-2.5 border-t border-white/[0.07] pt-3.5">
+                {fleetNodes.length > 0 && onSelectActiveQpuNode && (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono text-[10.5px] uppercase tracking-wider text-[#8E8E98] shrink-0">
+                      Target QPU
+                    </span>
+                    <select
+                      aria-label="Select deployed target QPU backend"
+                      value={
+                        fleetNodes.find((n) => n.backendId === qpuConnection.backendId)?.id ??
+                        fleetNodes[0].id
+                      }
+                      onChange={(e) => {
+                        const match = fleetNodes.find((n) => n.id === e.target.value);
+                        if (match) {
+                          onSelectActiveQpuNode(match);
+                        }
+                      }}
+                      className="min-w-0 max-w-[240px] flex-1 rounded-md border border-white/[0.12] bg-[#111319] px-2.5 py-1 font-mono text-[11px] text-white focus:border-[#FF5516] focus:outline-none"
                     >
-                      {MODALITY_SHORT_LABELS[m]}
-                    </button>
-                  ))}
-                </div>
-
-                <button
-                  type="button"
-                  onClick={onOpenQpuConnect}
-                  className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors ${
-                    qpuConnection.connected
-                      ? 'border-emerald-500/40 bg-emerald-950/30 text-emerald-300'
-                      : 'border-white/[0.12] bg-[#111319] text-white hover:border-[#FF5516]'
-                  }`}
-                >
-                  <Plug className="h-3.5 w-3.5" />
-                  <span>
-                    {qpuConnection.connected ? `Linked: ${qpuConnection.backendId}` : 'Link QPU'}
-                  </span>
-                </button>
-              </div>
-            </div>
-
-            {/* Drift & Crosstalk Calibration Controls */}
-            <div className="mt-4 grid grid-cols-1 gap-4 border-y border-white/[0.06] py-3.5 md:grid-cols-2">
-              <div>
-                <div className="flex justify-between text-xs">
-                  <span className="text-[#D4D4DC]">Live T1 / T2 Calibration Drift</span>
-                  <span className="font-mono text-[#FF5516] tabular-nums">
-                    {Math.round(driftIntensity * 100)}%
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min={0}
-                  max={0.9}
-                  step={0.05}
-                  value={driftIntensity}
-                  onChange={(e) => onChangeDrift(Number(e.target.value))}
-                  className="mt-1.5 w-full accent-[#FF5516]"
-                />
-              </div>
-
-              <div className="flex items-center justify-between gap-3">
-                <div>
-                  <div className="text-xs text-[#D4D4DC]">Correlated Crosstalk Patch</div>
-                  <div className="font-mono text-[11px] text-[#8E8E98]">
-                    Qubits q12..q21 coupler spike
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={onToggleCrosstalk}
-                  className={`rounded-lg border px-3 py-2 sm:py-1.5 text-xs font-medium whitespace-nowrap transition-colors ${
-                    crosstalkActive
-                      ? 'border-rose-500/60 bg-rose-500/15 text-rose-300'
-                      : 'border-white/[0.1] bg-[#111319] text-[#8E8E98] hover:text-white'
-                  }`}
-                >
-                  {crosstalkActive ? 'Crosstalk Active' : 'Inject Crosstalk'}
-                </button>
-              </div>
-            </div>
-
-            {/* Topology Map + Qubit/Template Inspector */}
-            <div className="mt-4 grid grid-cols-1 gap-5 lg:grid-cols-12">
-              <div className="lg:col-span-8">
-                <div className="rounded-lg border border-white/[0.06] bg-[#111319] p-3">
-                  <svg viewBox="0 0 420 220" className="h-[220px] sm:h-[260px] w-full">
-                    {topology.edges.map((e, idx) => {
-                      const a = topology.nodes[e.from];
-                      const b = topology.nodes[e.to];
-                      if (!a || !b) return null;
-                      return (
-                        <line
-                          key={idx}
-                          x1={26 + a.x * 368}
-                          y1={26 + a.y * 168}
-                          x2={26 + b.x * 368}
-                          y2={26 + b.y * 168}
-                          stroke={e.active ? '#FF5516' : 'rgba(255,255,255,0.12)'}
-                          strokeWidth={e.active ? 1.8 : 1}
-                        />
-                      );
-                    })}
-                    {topology.nodes.map((node) => {
-                      const fill =
-                        node.role === 'anchor'
-                          ? '#FF5516'
-                          : node.role === 'recycled'
-                          ? '#10B981'
-                          : node.role === 'noisy'
-                          ? '#EF4444'
-                          : '#3F3F46';
-                      const isSelected = activeQubitNode?.qubitId === node.qubitId;
-                      return (
-                        <g
-                          key={node.qubitId}
-                          onClick={() => setSelectedQubitId(node.qubitId)}
-                          onDoubleClick={() => {
-                            setSelectedQubitId(node.qubitId);
-                            setBlochModalOpen(true);
-                          }}
-                          className="cursor-pointer"
-                        >
-                          <circle
-                            cx={26 + node.x * 368}
-                            cy={26 + node.y * 168}
-                            r={isSelected ? 8.5 : node.role === 'anchor' ? 7 : 5.5}
-                            fill={fill}
-                            stroke={isSelected ? '#FFFFFF' : '#050505'}
-                            strokeWidth={isSelected ? 2 : 1.25}
-                          />
-                        </g>
-                      );
-                    })}
-                  </svg>
-                </div>
-                <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] text-[#8E8E98]">
-                  <div className="flex flex-wrap items-center gap-4">
-                    <span className="text-[#FF5516]">Anchor Subgraph</span>
-                    <span className="text-emerald-400">Recycled</span>
-                    <span className="text-rose-400">Parked Noisy</span>
-                    <span className="text-[#6B6B76]">Idle</span>
-                  </div>
-                  <span>Tap a qubit to inspect</span>
-                </div>
-              </div>
-
-              <div className="flex flex-col justify-between gap-4 lg:col-span-4">
-                {activeQubitNode && (
-                  <div className="space-y-2.5 font-mono text-xs tabular-nums">
-                    <div className="flex items-baseline justify-between border-b border-white/[0.06] pb-2">
-                      <span className="font-display text-sm font-semibold text-white">
-                        Physical q[{activeQubitNode.qubitId}]
-                      </span>
-                      <span className="text-[11px] text-[#8E8E98]">{activeQubitNode.role}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-[#8E8E98]">T1 / T2</span>
-                      <span className="text-white">
-                        {activeQubitNode.t1Us} µs / {activeQubitNode.t2Us} µs
-                      </span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-[#8E8E98]">2Q Gate Error</span>
-                      <span className="text-white">
-                        {(activeQubitNode.gateErr2Q * 100).toFixed(2)}%
-                      </span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-[#8E8E98]">Health Score</span>
-                      <span className="text-white">{activeQubitNode.healthScoreQ15} Q15</span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setBlochModalOpen(true)}
-                      className="mt-1 flex w-full items-center justify-center gap-1.5 rounded-lg border border-[#FF5516]/60 bg-[#FF5516]/15 px-3 py-2 font-sans text-xs font-medium text-white transition-colors hover:bg-[#FF5516]"
-                    >
-                      <Globe className="h-3.5 w-3.5" />
-                      <span>Open 3D Bloch Gimbal</span>
-                    </button>
+                      {fleetNodes.map((node) => (
+                        <option key={node.id} value={node.id}>
+                          {node.providerName} · {node.backendId} ({node.qubitCapacity}Q)
+                        </option>
+                      ))}
+                    </select>
                   </div>
                 )}
 
-                <div className="border-t border-white/[0.07] pt-3.5 font-mono text-[11px] tabular-nums">
-                  <div className="text-[#FF5516]">Lean-Verified Rewrite Template</div>
-                  <div className="mt-1 font-sans text-xs font-medium text-white">
-                    {topology.selectedTemplate.name}
-                  </div>
-                  <div className="mt-2 space-y-1 text-[#8E8E98]">
-                    <div>Theorem: {topology.selectedTemplate.leanTheorem}</div>
-                    <div>
-                      SWAPs: {topology.rawSwaps} →{' '}
-                      <span className="text-emerald-400">{topology.routedSwaps}</span> (-
-                      {topology.selectedTemplate.swapReductionPct}%)
-                    </div>
-                    <div>
-                      Recycled: +{topology.recycledQubits} (Eff. {topology.effectiveCapacity}Q)
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </section>
-
-          {/* QPU REST Job Queue & Fleet Dispatch */}
-          <section
-            className={`wb-telemetry-card rounded-xl border border-white/[0.085] bg-[#181A21]/92 p-4 sm:p-5 ${
-              submittingJob || dispatchingFleet
-                ? 'wb-telemetry-card--pinging'
-                : qpuJobs.some((j) => j.status === 'running' || j.status === 'queued')
-                ? 'wb-telemetry-card--measuring'
-                : ''
-            }`}
-          >
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <div>
-                <div className="flex items-center gap-2">
-                  <Cpu className="h-4 w-4 text-[#FF5516]" />
-                  <h3 className="font-display text-sm font-semibold text-white">
-                    QPU Job Queue &amp; Fleet Dispatch
-                  </h3>
-                </div>
-                <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 font-mono text-[11px] tabular-nums">
-                  <span
-                    className={
-                      dispatchRisk.level === 'high'
-                        ? 'text-rose-400'
-                        : dispatchRisk.level === 'elevated'
-                        ? 'text-amber-400'
-                        : 'text-emerald-400'
-                    }
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setBlochModalOpen(true)}
+                    className="inline-flex items-center gap-1.5 rounded-md border border-white/[0.12] bg-[#111319] px-2.5 py-1.5 text-xs font-medium text-[#E4E6EC] whitespace-nowrap shrink-0 hover:border-[#FF5516]/60 hover:text-white"
                   >
-                    MLP Risk: {(dispatchRisk.riskScore * 100).toFixed(0)}% (
-                    {dispatchRisk.recommendedAction})
-                  </span>
-                  <span className="text-[#686875]" aria-hidden="true">
-                    ·
-                  </span>
-                  <span className="text-[#8E8E98]">{dispatchRisk.reasons.join(' · ')}</span>
+                    <Globe className="h-3.5 w-3.5 shrink-0 text-[#FF8C5A]" />
+                    <span>3D Bloch Gimbal</span>
+                  </button>
+
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={onOpenMeshSync}
+                      className="inline-flex items-center gap-1.5 rounded-md border border-white/[0.12] bg-[#111319] px-2.5 py-1.5 text-xs font-medium text-[#D4D4DC] whitespace-nowrap shrink-0 hover:border-white/30 hover:text-white"
+                    >
+                      <Network className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                      <span>Fleet ({syncedNodes.length})</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleFleetDispatch()}
+                      disabled={dispatchingFleet}
+                      className="inline-flex items-center gap-1.5 rounded-md border border-white/[0.12] bg-[#111319] px-2.5 py-1.5 text-xs font-medium text-white whitespace-nowrap shrink-0 hover:border-[#FF5516] disabled:opacity-50"
+                    >
+                      <span>{dispatchingFleet ? 'Running...' : `Broadcast ${shots}`}</span>
+                    </button>
+                  </div>
                 </div>
-              </div>
 
-              <button
-                type="button"
-                onClick={() => void handleFleetDispatch()}
-                disabled={dispatchingFleet}
-                className="w-full sm:w-auto rounded-lg border border-white/[0.12] bg-[#111319] px-3.5 py-2 sm:py-1.5 text-xs font-medium text-white whitespace-nowrap transition-colors hover:border-[#FF5516] disabled:opacity-50"
-              >
-                {dispatchingFleet
-                  ? 'Dispatching...'
-                  : `Dispatch ${shots} Shots Across Fleet`}
-              </button>
-            </div>
+                {jobMessage && (
+                  <div className="font-mono text-[11px] text-emerald-400">{jobMessage}</div>
+                )}
 
-            {jobMessage && (
-              <div className="mt-2.5 font-mono text-[11px] text-emerald-400">{jobMessage}</div>
-            )}
-
-            {qpuJobs.length > 0 ? (
-              <div className="mt-3.5 overflow-x-auto">
-                <table className="w-full min-w-[520px] text-left font-mono text-[11px] tabular-nums">
-                  <thead>
-                    <tr className="border-b border-white/[0.08] text-[#8E8E98]">
-                      <th className="py-2 font-medium">Job ID</th>
-                      <th className="py-2 font-medium">Backend</th>
-                      <th className="py-2 font-medium">Dialect</th>
-                      <th className="py-2 text-right font-medium">Shots</th>
-                      <th className="py-2 text-right font-medium">Status</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-white/[0.05]">
-                    {qpuJobs.slice(0, 8).map((j) => (
-                      <tr key={j.jobId}>
-                        <td className="py-2 text-white">{j.jobId}</td>
-                        <td className="py-2 text-[#8E8E98]">{j.backendId}</td>
-                        <td className="py-2 text-[#D4D4DC]">{j.dialect}</td>
-                        <td className="py-2 text-right text-[#8E8E98]">{j.shots}</td>
-                        <td
-                          className={`py-2 text-right ${
+                {qpuJobs.length > 0 && (
+                  <div className="divide-y divide-white/[0.06] border-t border-white/[0.06] pt-2 font-mono text-[11px] tabular-nums">
+                    {qpuJobs.slice(0, 3).map((j) => (
+                      <div key={j.jobId} className="flex items-center justify-between gap-2 py-1">
+                        <span className="truncate text-[#D4D4DC]">
+                          {j.jobId} · {j.backendId}
+                        </span>
+                        <span
+                          className={
                             j.status === 'completed'
                               ? 'text-emerald-400'
                               : j.status === 'running'
-                              ? 'text-[#FF5516]'
-                              : 'text-amber-400'
-                          }`}
+                                ? 'text-[#FF5516]'
+                                : 'text-amber-400'
+                          }
                         >
                           {j.status}
-                        </td>
-                      </tr>
+                        </span>
+                      </div>
                     ))}
-                  </tbody>
-                </table>
+                  </div>
+                )}
               </div>
-            ) : (
-              <div className="mt-3.5 border-t border-white/[0.06] pt-3 font-mono text-[11px] text-[#8E8E98]">
-                No jobs queued yet. Click Submit {dialect.toUpperCase()} above to run on{' '}
-                {qpuConnection.backendId}.
-              </div>
-            )}
-          </section>
+            </section>
+          </div>
         </div>
       )}
 

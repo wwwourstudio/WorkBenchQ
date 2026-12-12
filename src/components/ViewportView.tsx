@@ -1,17 +1,24 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Activity,
+  Box,
   Camera,
+  Cpu,
   Crosshair,
   Flame,
+  Grid,
   Layers,
   Maximize2,
   Minimize2,
   Orbit,
+  Pause,
+  Play,
   Radio,
+  RotateCcw,
   Search,
   SlidersHorizontal,
   Sparkles,
+  StepForward,
   Zap,
 } from 'lucide-react';
 import {
@@ -434,38 +441,89 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
             </div>
           </div>
 
-          {/* Right Quick Actions: Modality Segmented Switch, Anomaly Spike, Theater Toggle */}
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <div
-              role="group"
-              aria-label="QPU modality quick switch"
-              className="hidden md:inline-flex items-center gap-0.5 rounded-lg border border-white/[0.08] bg-[#0B0D12] p-0.5 font-mono text-[11px]"
-            >
-              {MODALITY_OPTIONS.map((m) => (
-                <button
-                  key={m.id}
-                  type="button"
-                  onClick={() => onChangeModality(m.id)}
-                  className={`h-[26px] rounded-md px-2 whitespace-nowrap transition-colors ${
-                    modality === m.id
-                      ? 'bg-white/[0.12] font-medium text-white'
-                      : 'text-[#858B9D] hover:text-white'
-                  }`}
-                >
-                  {m.label}
-                </button>
-              ))}
+          {/* Right Quick Actions: Inline Transport, Backend, 3D/2D Projection & Theater */}
+          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+            <div className="inline-flex items-center overflow-hidden rounded-lg border border-white/[0.08] bg-[#0B0D12]">
+              <button
+                type="button"
+                onClick={onTogglePlay}
+                className={`inline-flex h-[30px] items-center gap-1.5 px-2.5 text-[11px] font-medium whitespace-nowrap transition-colors ${
+                  isPlaying
+                    ? 'bg-[#FF5516] text-white'
+                    : 'text-[#D6DAE6] hover:bg-white/[0.05] hover:text-white'
+                }`}
+                title="Play or pause 4D stream (Space)"
+              >
+                {isPlaying ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}
+                <span>{isPlaying ? 'Live' : 'Paused'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={onStepOnce}
+                className="inline-flex h-[30px] items-center gap-1 border-l border-white/[0.08] px-2 text-[11px] text-[#9BA1B0] hover:bg-white/[0.05] hover:text-white"
+                title="Step single tick"
+              >
+                <StepForward className="h-3 w-3" />
+                <span className="hidden sm:inline">Step</span>
+              </button>
+              <button
+                type="button"
+                onClick={onResetStream}
+                className="inline-flex h-[30px] items-center px-2 border-l border-white/[0.08] text-[#9BA1B0] hover:bg-white/[0.05] hover:text-white"
+                title="Reset stream trace"
+              >
+                <RotateCcw className="h-3 w-3" />
+              </button>
             </div>
 
             <button
               type="button"
-              onClick={onInjectAnomaly}
-              className="inline-flex h-[30px] items-center gap-1.5 rounded-lg border border-white/[0.09] bg-[#181B24] px-2.5 text-[11px] font-medium text-[#D6DAE6] whitespace-nowrap shrink-0 transition-colors hover:border-[#FF5516]/45 hover:text-[#FF9A70]"
-              title="Inject a Q15 phase-drift anomaly into the lattice"
+              onClick={onToggleForceCpu}
+              className={`hidden md:inline-flex h-[30px] items-center gap-1.5 rounded-lg border px-2.5 font-mono text-[10.5px] whitespace-nowrap shrink-0 transition-colors ${
+                backend === 'webgpu' && !forceCpu
+                  ? 'border-emerald-400/35 bg-emerald-500/10 text-emerald-300'
+                  : 'border-white/[0.09] bg-[#181B24] text-[#9BA1B0] hover:text-white'
+              }`}
+              title={
+                wgpuAdapterName
+                  ? `Adapter: ${wgpuAdapterName} (click to switch compute backend)`
+                  : 'Switch compute backend (WebGPU / CPU)'
+              }
             >
-              <Zap className="h-3 w-3 text-[#FF7A45]" />
-              <span>Spike</span>
+              <Cpu className="h-3 w-3" />
+              <span>{backend === 'webgpu' && !forceCpu ? 'WebGPU' : 'CPU'}</span>
             </button>
+
+            <div
+              role="group"
+              aria-label="Viewport projection"
+              className="inline-flex items-center gap-0.5 rounded-lg border border-white/[0.08] bg-[#0B0D12] p-0.5 font-mono text-[10.5px]"
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  if (!viewMode3D) onToggleViewMode3D();
+                }}
+                className={`inline-flex h-[24px] items-center gap-1 rounded px-2 transition-colors ${
+                  viewMode3D ? 'bg-white/[0.14] text-white' : 'text-[#858B9D] hover:text-white'
+                }`}
+              >
+                <Box className="h-3 w-3" />
+                <span>3D</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (viewMode3D) onToggleViewMode3D();
+                }}
+                className={`inline-flex h-[24px] items-center gap-1 rounded px-2 transition-colors ${
+                  !viewMode3D ? 'bg-white/[0.14] text-white' : 'text-[#858B9D] hover:text-white'
+                }`}
+              >
+                <Grid className="h-3 w-3" />
+                <span>2D</span>
+              </button>
+            </div>
 
             <button
               type="button"
@@ -877,24 +935,6 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
               >
                 <Camera className="h-3 w-3" />
                 {snapshotFeedback ?? 'PNG'}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setTheaterMode((v) => !v)}
-                title="Toggle Theater Mode (T)"
-                className={`hidden lg:inline-flex min-h-[30px] items-center gap-1 rounded border px-2 py-1 transition-colors whitespace-nowrap shrink-0 ${
-                  theaterMode
-                    ? 'border-[#FF5516]/60 bg-[#FF5516] text-white'
-                    : 'border-white/[0.08] bg-transparent text-[#9AA0B0] hover:border-white/20 hover:text-white'
-                }`}
-              >
-                {theaterMode ? (
-                  <Minimize2 className="h-3 w-3" />
-                ) : (
-                  <Maximize2 className="h-3 w-3" />
-                )}
-                {theaterMode ? 'Exit' : 'Expand'}
               </button>
             </div>
           </div>

@@ -2,13 +2,11 @@ export type NavTab =
   | 'chat'
   | 'research'
   | 'qpus'
-  | 'architect'
   | 'mesh'
   | 'neural'
   | 'overview'
   | 'viewport'
   | 'compiler'
-  | 'sweeps'
   | 'audit'
   | 'releases'
   | 'account';

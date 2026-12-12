@@ -924,7 +924,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search papers, theorems, reports…"
+            placeholder="Search library…"
             aria-label="Search Knowledge Library"
             className="w-full rounded-lg border border-white/[0.09] bg-[#0D0F14] py-1.5 pl-8 pr-7 text-[12px] text-white placeholder-[#767B8A] focus:border-[#FF5516]/60 focus:outline-none"
           />
@@ -998,7 +998,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
                 value={domainFilter}
                 onChange={(e) => setDomainFilter(e.target.value as WikiDomainId | 'all')}
                 aria-label="Filter by domain"
-                className="min-w-0 flex-1 rounded-md border border-white/[0.08] bg-[#0D0F14] px-2 py-1 text-[11px] text-[#D4D6DF] focus:border-[#FF5516]/60 focus:outline-none"
+                className="min-w-0 flex-1 rounded-md border border-white/[0.08] bg-[#0D0F14] px-2 py-1.5 text-[11px] text-[#D4D6DF] focus:border-[#FF5516]/60 focus:outline-none"
               >
                 <option value="all">All domains</option>
                 {WIKI_DOMAINS.map((d) => (
@@ -1011,7 +1011,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
                 value={sortMode}
                 onChange={(e) => setSortMode(e.target.value as WikiSortMode)}
                 aria-label="Sort library"
-                className="w-[104px] shrink-0 rounded-md border border-white/[0.08] bg-[#0D0F14] px-2 py-1 text-[11px] text-[#D4D6DF] focus:border-[#FF5516]/60 focus:outline-none"
+                className="w-[96px] shrink-0 rounded-md border border-white/[0.08] bg-[#0D0F14] px-2 py-1.5 text-[11px] text-[#D4D6DF] focus:border-[#FF5516]/60 focus:outline-none"
               >
                 <option value="newest">Newest</option>
                 <option value="citations">Citations</option>
@@ -1841,7 +1841,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
       {/* 3-Pane Studio Body */}
       <div className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden">
         {/* Desktop & Landscape iPad Left Library Rail */}
-        <aside className="hidden lg:flex w-[252px] xl:w-[272px] 2xl:w-[292px] shrink-0 flex-col border-r border-white/[0.08]">
+        <aside className="hidden lg:flex w-[240px] xl:w-[252px] 2xl:w-[276px] shrink-0 flex-col border-r border-white/[0.08]">
           {renderLibraryPane(false)}
         </aside>
 
@@ -1870,19 +1870,19 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
             <div className="mx-auto max-w-4xl space-y-5">
               {/* Header + Prompt Composer */}
               <div className="rounded-xl border border-white/[0.08] bg-[#151821] p-4 sm:p-5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="min-w-0 flex-1">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                  <div className="min-w-0">
                     <h1 className="font-display text-lg font-semibold tracking-tight text-white sm:text-xl">
-                      Deep Research & Formal Synthesis
+                      Deep Research &amp; Formal Synthesis
                     </h1>
-                    <p className="mt-0.5 text-xs text-[#9BA1B0]">
+                    <p className="mt-1 text-xs leading-relaxed text-[#9BA1B0]">
                       Investigate architectures, QPU benchmarks, or Lean 4 specs—then certify straight into the Verified Wiki in one click.
                     </p>
                   </div>
                   <button
                     type="button"
                     onClick={() => setShowResearchOptions((v) => !v)}
-                    className="flex min-h-[38px] sm:h-8 items-center gap-1.5 rounded-lg border border-white/[0.09] bg-[#0F1117] px-2.5 text-xs font-medium text-[#C8CDD8] whitespace-nowrap shrink-0 hover:text-white"
+                    className="inline-flex min-h-[36px] w-fit shrink-0 items-center gap-1.5 rounded-lg border border-white/[0.09] bg-[#0F1117] px-3 text-xs font-medium text-[#C8CDD8] whitespace-nowrap transition-colors hover:border-white/25 hover:text-white"
                   >
                     <SlidersHorizontal className="h-3.5 w-3.5" />
                     <span>Options</span>
@@ -2580,17 +2580,24 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
           {/* STAGE 3: LEAN 4 COMPILER & SELF-REPAIR STUDIO */}
           {stage === 'compiler' && (
             <div className="mx-auto max-w-4xl space-y-5">
-              <div className="rounded-xl border border-white/[0.08] bg-[#151821] p-4 sm:p-5 space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="min-w-0 flex-1">
-                    <h1 className="font-display text-lg font-semibold text-white">
-                      Lean 4 Compiler & CEGIS Auto-Repair Studio
+              <div className="rounded-xl border border-white/[0.08] bg-[#151821] p-4 sm:p-6 space-y-5">
+                {/* Full-width Header Block + Clean Example Loader Strip */}
+                <div className="space-y-3 border-b border-white/[0.07] pb-4">
+                  <div className="space-y-1">
+                    <div className="font-mono text-[10.5px] uppercase tracking-[0.12em] text-[#FF8C5A]">
+                      Pure Lean 4 Core · Tier-1 Gate
+                    </div>
+                    <h1 className="font-display text-lg font-semibold leading-snug tracking-tight text-white sm:text-xl">
+                      Lean 4 Compiler &amp; CEGIS Auto-Repair Studio
                     </h1>
-                    <p className="mt-0.5 text-xs text-[#9BA1B0]">
-                      Draft or repair Pure Lean 4 Core theorems under Tier-1 axioms (`propext`, `Quot.sound`) and publish directly to the Knowledge Library.
+                    <p className="text-xs leading-relaxed text-[#9BA1B0]">
+                      Draft or auto-repair Pure Lean 4 Core theorems under Tier-1 axioms (
+                      <code className="font-mono text-[11px] text-cyan-300">propext</code>,{' '}
+                      <code className="font-mono text-[11px] text-cyan-300">Quot.sound</code>) and publish directly to the Knowledge Library.
                     </p>
                   </div>
-                  <div className="flex flex-wrap items-center gap-1.5">
+
+                  <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
                       onClick={() => {
@@ -2599,7 +2606,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
                         setStudioWitnessSource('');
                         setStudioResult(null);
                       }}
-                      className="min-h-[38px] sm:h-8 rounded-lg border border-white/[0.1] bg-[#0D0F14] px-2.5 text-xs text-[#C8CDD8] whitespace-nowrap hover:text-white"
+                      className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-amber-400/25 bg-amber-500/[0.08] px-3 text-xs font-medium text-amber-200 whitespace-nowrap transition-colors hover:border-amber-400/50 hover:bg-amber-500/15"
                     >
                       Load Broken Draft
                     </button>
@@ -2611,29 +2618,30 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
                         setStudioWitnessSource('');
                         setStudioResult(null);
                       }}
-                      className="min-h-[38px] sm:h-8 rounded-lg border border-white/[0.1] bg-[#0D0F14] px-2.5 text-xs text-[#C8CDD8] whitespace-nowrap hover:text-white"
+                      className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#0D0F14] px-3 text-xs font-medium text-[#D4D6DF] whitespace-nowrap transition-colors hover:border-white/25 hover:text-white"
                     >
                       Load Quarantine Probe
                     </button>
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                  <label className="sm:col-span-2 block space-y-1">
-                    <span className="font-mono text-[10.5px] text-[#8C919F]">Paper Title</span>
+                {/* Full-Room Title & Domain Fields */}
+                <div className="grid grid-cols-1 gap-3.5 md:grid-cols-12">
+                  <label className="block space-y-1.5 md:col-span-7">
+                    <span className="font-mono text-[11px] text-[#9BA1B0]">Paper Title</span>
                     <input
                       type="text"
                       value={studioTitle}
                       onChange={(e) => setStudioTitle(e.target.value)}
-                      className="h-9 w-full rounded-lg border border-white/[0.1] bg-[#0D0F14] px-3 text-xs text-white focus:border-[#FF5516]/60 focus:outline-none"
+                      className="min-h-[38px] w-full rounded-lg border border-white/[0.1] bg-[#0D0F14] px-3 text-xs text-white focus:border-[#FF5516]/60 focus:outline-none"
                     />
                   </label>
-                  <label className="block space-y-1">
-                    <span className="font-mono text-[10.5px] text-[#8C919F]">Domain</span>
+                  <label className="block space-y-1.5 md:col-span-5">
+                    <span className="font-mono text-[11px] text-[#9BA1B0]">Domain</span>
                     <select
                       value={studioDomain}
                       onChange={(e) => setStudioDomain(e.target.value as WikiDomainId)}
-                      className="h-9 w-full rounded-lg border border-white/[0.1] bg-[#0D0F14] px-2.5 text-xs text-white focus:outline-none"
+                      className="min-h-[38px] w-full rounded-lg border border-white/[0.1] bg-[#0D0F14] px-3 text-xs text-white focus:border-[#FF5516]/60 focus:outline-none"
                     >
                       {WIKI_DOMAINS.map((d) => (
                         <option key={d} value={d}>
@@ -2644,20 +2652,20 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
                   </label>
                 </div>
 
-                <label className="block space-y-1">
-                  <span className="font-mono text-[10.5px] text-[#8C919F]">Lean 4 Theorem Source</span>
+                <label className="block space-y-1.5">
+                  <span className="font-mono text-[11px] text-[#9BA1B0]">Lean 4 Theorem Source</span>
                   <textarea
                     rows={10}
                     value={studioLeanSource}
                     onChange={(e) => setStudioLeanSource(e.target.value)}
                     spellCheck={false}
-                    className="w-full rounded-lg border border-white/[0.1] bg-[#0B0D12] p-3 font-mono text-[12px] leading-relaxed text-[#E2E5F0] focus:border-[#FF5516]/60 focus:outline-none"
+                    className="w-full rounded-lg border border-white/[0.1] bg-[#0B0D12] p-3.5 font-mono text-[12px] leading-relaxed text-[#E2E5F0] focus:border-[#FF5516]/60 focus:outline-none"
                   />
                 </label>
 
-                <label className="block space-y-1">
-                  <span className="font-mono text-[10.5px] text-[#8C919F]">
-                    Optional NonVacuityAudit Witness (auto-synthesized if empty)
+                <label className="block space-y-1.5">
+                  <span className="font-mono text-[11px] text-[#9BA1B0]">
+                    NonVacuityAudit Witness <span className="text-[#6F7586]">(auto-synthesized if blank)</span>
                   </span>
                   <textarea
                     rows={4}
@@ -2665,33 +2673,38 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
                     onChange={(e) => setStudioWitnessSource(e.target.value)}
                     spellCheck={false}
                     placeholder="Leave blank to let CEGIS auto-repair synthesize a concrete witness…"
-                    className="w-full rounded-lg border border-white/[0.1] bg-[#0B0D12] p-3 font-mono text-[12px] leading-relaxed text-[#C9F2DE] placeholder-[#656B7A] focus:border-[#FF5516]/60 focus:outline-none"
+                    className="w-full rounded-lg border border-white/[0.1] bg-[#0B0D12] p-3.5 font-mono text-[12px] leading-relaxed text-[#C9F2DE] placeholder-[#656B7A] focus:border-[#FF5516]/60 focus:outline-none"
                   />
                 </label>
 
-                <div className="flex flex-wrap items-center justify-end gap-2">
-                  <button
-                    type="button"
-                    disabled={studioRunning || !studioLeanSource.trim()}
-                    onClick={() => void handleRunLeanStudio(false)}
-                    className="flex min-h-[38px] sm:h-9 items-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#181B24] px-3.5 text-xs font-medium text-white whitespace-nowrap hover:bg-[#232734] disabled:opacity-40"
-                  >
-                    {studioRunning ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <Play className="h-3.5 w-3.5" />
-                    )}
-                    <span>Compile & Repair Only</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={studioRunning || !studioLeanSource.trim()}
-                    onClick={() => void handleRunLeanStudio(true)}
-                    className="flex min-h-[38px] sm:h-9 items-center gap-1.5 rounded-lg bg-[#FF5516] px-4 text-xs font-medium text-white whitespace-nowrap hover:bg-[#FF6A33] disabled:opacity-40"
-                  >
-                    <ShieldCheck className="h-3.5 w-3.5" />
-                    <span>Certify, Teach JEPA & Publish</span>
-                  </button>
+                <div className="flex flex-col gap-2.5 border-t border-white/[0.07] pt-4 sm:flex-row sm:items-center sm:justify-between">
+                  <span className="font-mono text-[11px] text-[#8C919F]">
+                    Zero <code className="text-rose-300">sorryAx</code> · Witness checked before Wiki publish
+                  </span>
+                  <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+                    <button
+                      type="button"
+                      disabled={studioRunning || !studioLeanSource.trim()}
+                      onClick={() => void handleRunLeanStudio(false)}
+                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-white/[0.12] bg-[#181B24] px-3.5 text-xs font-medium text-white whitespace-nowrap transition-colors hover:border-white/25 hover:bg-[#232734] disabled:opacity-40"
+                    >
+                      {studioRunning ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Play className="h-3.5 w-3.5 text-cyan-300" />
+                      )}
+                      <span>Compile &amp; Repair Only</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={studioRunning || !studioLeanSource.trim()}
+                      onClick={() => void handleRunLeanStudio(true)}
+                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-[#FF5516] px-4 text-xs font-semibold text-white whitespace-nowrap transition-colors hover:bg-[#FF6A33] disabled:opacity-40"
+                    >
+                      <ShieldCheck className="h-3.5 w-3.5" />
+                      <span>Certify, Teach JEPA &amp; Publish</span>
+                    </button>
+                  </div>
                 </div>
 
                 {studioResult && (
@@ -2787,7 +2800,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
 
         {/* Desktop Collapsible Right Copilot & Inspector Dock */}
         {rightDockOpen && (
-          <aside className="hidden xl:flex w-[320px] 2xl:w-[356px] shrink-0 flex-col border-l border-white/[0.08]">
+          <aside className="hidden xl:flex w-[296px] 2xl:w-[336px] shrink-0 flex-col border-l border-white/[0.08]">
             {renderRightDockPane(false)}
           </aside>
         )}
