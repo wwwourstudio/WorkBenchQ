@@ -9,6 +9,7 @@ export type NavTab =
   | 'compiler'
   | 'audit'
   | 'releases'
+  | 'kernels'
   | 'account';
 
 export interface UserWorkspacePrefs {

@@ -5,6 +5,7 @@ import {
   BrainCircuit,
   Code2,
   Cpu,
+  Gem,
   History,
   Loader2,
   LogIn,
@@ -48,6 +49,7 @@ const RAIL_GROUPS: Array<{
     items: [
       { id: 'chat', label: 'Chat', shortLabel: 'Chat', shortcutDigit: '1', icon: MessageSquare, group: 'Knowledge' },
       { id: 'overview', label: 'Knowledge Studio', shortLabel: 'Knowledge', shortcutDigit: '2', icon: BookOpen, group: 'Knowledge' },
+      { id: 'kernels', label: 'Kernels of Truth', shortLabel: 'Kernels', shortcutDigit: '0', icon: Gem, group: 'Knowledge' },
     ],
   },
   {
