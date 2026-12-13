@@ -1823,7 +1823,7 @@ export const LeanWikiView: React.FC<LeanWikiViewProps> = ({
         </div>
       )}
 
-      {/* Slide-Over Local Wiki Agent + Exclusive Gemini Wiki Research Drawer */}
+      {/* Slide-Over Local Wiki Agent + local Wiki Research drawer */}
       {chatDrawerOpen && (
         <div
           className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-[2px]"
@@ -1837,7 +1837,7 @@ export const LeanWikiView: React.FC<LeanWikiViewProps> = ({
               <div>
                 <h2 className="text-[14px] font-semibold text-white">Wiki &amp; Agent Army Chat</h2>
                 <p className="font-mono text-[10.5px] text-[#858B9D]">
-                  100% local Q15 engine · optional Gemini strictly for Wiki Research
+                  100% local Q15 engine · Wiki Research runs on local sources
                 </p>
               </div>
               <button
@@ -1898,9 +1898,7 @@ export const LeanWikiView: React.FC<LeanWikiViewProps> = ({
                           content: data.summary || 'Wiki research brief completed.',
                           createdAtMs: Date.now(),
                           actionNote:
-                            data.source === 'gemini_wiki_research'
-                              ? 'Gemini Wiki Research'
-                              : 'Local JEPA Wiki Fallback',
+                            'Local Wiki Research',
                         },
                       ]);
                     } catch {
@@ -1918,7 +1916,7 @@ export const LeanWikiView: React.FC<LeanWikiViewProps> = ({
                   }}
                   className="min-h-[32px] rounded border border-cyan-400/30 bg-cyan-500/10 px-2.5 py-1 text-[11px] font-medium text-cyan-200 transition-colors hover:bg-cyan-500/20"
                 >
-                  Wiki Research Brief (Gemini)
+                  Wiki Research Brief (local)
                 </button>
               )}
             </div>

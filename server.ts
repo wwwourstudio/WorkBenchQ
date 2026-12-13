@@ -106,7 +106,8 @@ async function startServer() {
     res.json({
       ok: true,
       localEngineReady: true,
-      geminiConfigured: false,
+      // No cloud model is used anywhere; chat, research and Lean checks run locally.
+      cloudModels: false,
     });
   });
 
