@@ -14,6 +14,7 @@ import {
   Zap,
 } from 'lucide-react';
 import {
+  ChatKnowledgeAttachment,
   ConnectedQpuNode,
   GateEnvelope,
   MeshBitFlipMode,
@@ -23,6 +24,7 @@ import {
   QuantumMeshOpDoc,
   QuantumSolverResult,
   UserProfileDoc,
+  WikiPaperDoc,
 } from '../types/workbench';
 import {
   JEPA_AXIS_LABELS,
@@ -34,6 +36,10 @@ import {
 import { TOKEN_FEE_SCHEDULE } from '../config/tiers';
 import { MeshNeuralTopologyCanvas } from './MeshNeuralTopologyCanvas';
 import { TelemetrySeriesConfig, WebGpuTelemetryGraph } from './WebGpuTelemetryGraph';
+import { FtqcBackwardsPanel, type ImportedMeshTelemetrySignal } from './FtqcBackwardsPanel';
+import type { UniversalDomainId } from '../engine/agentJepaFabric';
+import type { JepaTeachResult } from '../engine/leanWikiEngine';
+import type { ArchitectureSolution, BackwardsTargetSpec } from '../engine/megascaleArchitectEngine';
 
 interface MeshSupercomputerViewProps {
   userProfile: UserProfileDoc | null;
@@ -57,17 +63,25 @@ interface MeshSupercomputerViewProps {
   onOpenQpuWizard: () => void;
   onOpenMeshSync: () => void;
   onOpenCompiler: () => void;
-  onOpenArchitect?: () => void;
   stressResult: MwpmVsJepaStressResult | null;
   stressRunning: boolean;
   stressProgress: number;
   onRunDecoderStress: (params: MwpmVsJepaStressParams) => Promise<void>;
   onRewarmShaderCache?: () => void;
+  onDeployFtqcToMesh?: (solution: ArchitectureSolution, spec: BackwardsTargetSpec) => Promise<void>;
+  onPublishWikiPaper?: (paper: WikiPaperDoc) => Promise<void>;
+  onOpenPublishedWikiPaper?: (paperId: string) => void;
+  onTeachJepa?: (fabricDomain: UniversalDomainId, repairedLeanSource: string) => JepaTeachResult;
+  onLoadQasmToCompiler?: (qasm: string) => void;
+  onDiscussInChat?: (attachment: ChatKnowledgeAttachment, prefillPrompt?: string) => void;
+  onShowToast?: (msg: string) => void;
 }
 
 type InspectorTab = 'lattice' | 'decoder' | 'stream';
+type MeshWorkspaceMode = 'cluster' | 'ftqc_solver';
 
 export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
+  userProfile,
   activeMesh,
   fleetNodes,
   meshOps,
@@ -85,13 +99,23 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
   onOpenQpuWizard,
   onOpenMeshSync,
   onOpenCompiler,
-  onOpenArchitect,
   stressResult,
   stressRunning,
   stressProgress,
   onRunDecoderStress,
   onRewarmShaderCache,
+  onDeployFtqcToMesh,
+  onPublishWikiPaper,
+  onOpenPublishedWikiPaper,
+  onTeachJepa,
+  onLoadQasmToCompiler,
+  onDiscussInChat,
+  onShowToast,
 }) => {
+  const [meshMode, setMeshMode] = useState<MeshWorkspaceMode>('cluster');
+  const [importedMeshSignal, setImportedMeshSignal] = useState<ImportedMeshTelemetrySignal | null>(
+    null,
+  );
   const [syncBusy, setSyncBusy] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
   const [showWgsl, setShowWgsl] = useState(false);
@@ -101,6 +125,24 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
   const [stressBitFlipPct, setStressBitFlipPct] = useState(8);
   const [stressYCrosstalkPct, setStressYCrosstalkPct] = useState(35);
   const [stressTrials, setStressTrials] = useState(240);
+
+  const handleEnterFtqcMode = () => {
+    const errVals = fleetNodes
+      .map((n) => n.gateErr2Q)
+      .filter((v): v is number => typeof v === 'number' && v > 0);
+    const avgErr =
+      errVals.length > 0
+        ? errVals.reduce((acc, v) => acc + v, 0) / errVals.length
+        : Math.max(0.0005, Math.min(0.005, envelope.epsQ15 / 128_000));
+    setImportedMeshSignal({
+      seq: Date.now(),
+      physicalErrorRate: avgErr,
+      epsQ15: envelope.epsQ15,
+      nodeCount: fleetNodes.length,
+      sourceLabel: activeMesh ? activeMesh.name : 'Live Mesh Fleet',
+    });
+    setMeshMode('ftqc_solver');
+  };
 
   const selectedPatch = useMemo(
     () =>
@@ -199,7 +241,7 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
   const hasAnyFaults = superState.anySyndromeDecoding || superState.anyThresholdBreached;
 
   return (
-    <div className="mx-auto grid max-w-[1560px] grid-cols-1 gap-4 px-4 py-4 sm:px-6">
+    <div className="mx-auto grid max-w-[1440px] grid-cols-1 gap-4 px-4 py-4 sm:px-6 sm:py-5">
       {/* ROW 1: Unified Command Header + 5-Cell Hairline Telemetry Grid */}
       <header className="grid grid-cols-1 gap-3">
         <div className="grid grid-cols-1 items-center gap-3 md:grid-cols-[minmax(0,1fr)_auto]">
@@ -246,16 +288,6 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
                 QEC Heal
               </button>
             )}
-            {onOpenArchitect && (
-              <button
-                type="button"
-                onClick={onOpenArchitect}
-                className="inline-flex min-h-[40px] sm:min-h-0 items-center gap-1.5 rounded-lg border border-white/10 bg-[#16181F] px-3 py-1.5 text-xs font-medium text-white hover:bg-white/[0.08] whitespace-nowrap"
-              >
-                <Compass className="h-3.5 w-3.5 text-[#FF5516]" />
-                10k Architect
-              </button>
-            )}
             <button
               type="button"
               onClick={onOpenQpuWizard}
@@ -284,7 +316,51 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
           </div>
         </div>
 
-        {/* 5-Cell Hairline Telemetry Strip (Always Visible, Zero Overlap) */}
+        {/* Workspace Mode Switcher: Live Cluster Constellation vs Merged FTQC Scale & Backwards Solver */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-y border-white/[0.07] py-2">
+          <div
+            role="tablist"
+            aria-label="Mesh supercomputer workspace mode"
+            className="inline-flex items-center gap-1 rounded-lg border border-white/[0.08] bg-[#12141B] p-0.5"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={meshMode === 'cluster'}
+              onClick={() => setMeshMode('cluster')}
+              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
+                meshMode === 'cluster'
+                  ? 'bg-[#FF5516] text-white'
+                  : 'text-[#8C919F] hover:text-white'
+              }`}
+            >
+              <Network className="h-3.5 w-3.5" />
+              <span>Live Cluster &amp; QEC Decoder</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={meshMode === 'ftqc_solver'}
+              onClick={handleEnterFtqcMode}
+              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
+                meshMode === 'ftqc_solver'
+                  ? 'bg-[#FF5516] text-white'
+                  : 'text-[#8C919F] hover:text-white'
+              }`}
+            >
+              <Compass className="h-3.5 w-3.5" />
+              <span>FTQC Scale &amp; Backwards Solver (100–100k Q_L)</span>
+            </button>
+          </div>
+          <span className="font-mono text-[11px] text-[#8C919F] tabular-nums">
+            {meshMode === 'ftqc_solver'
+              ? 'Inverse constraint solver · 5 non-convex stacks · Rack fleet deploy'
+              : `ε=${envelope.epsQ15} Q15 · d=${superState.compositeDistance} · ${superState.totalPhysicalQubits} phys → ${superState.logicalRegister.length}Q_L`}
+          </span>
+        </div>
+
+        {meshMode === 'cluster' && (
+        /* 5-Cell Hairline Telemetry Strip (Always Visible, Zero Overlap) */
         <div className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-white/[0.08] bg-white/[0.08] sm:grid-cols-3 lg:grid-cols-5">
           <div
             className={`wb-telemetry-card bg-[#151820] px-3.5 py-2.5 ${
@@ -433,8 +509,39 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
             );
           })()}
         </div>
+        )}
       </header>
 
+      {meshMode === 'ftqc_solver' ? (
+        <FtqcBackwardsPanel
+          userProfile={userProfile}
+          liveEnvelope={envelope}
+          importedMeshSignal={importedMeshSignal}
+          onDeployToMesh={async (solution, spec) => {
+            await onDeployFtqcToMesh?.(solution, spec);
+            setMeshMode('cluster');
+          }}
+          onPublishWikiPaper={async (paper) => {
+            await onPublishWikiPaper?.(paper);
+          }}
+          onOpenPublishedWikiPaper={(paperId) => onOpenPublishedWikiPaper?.(paperId)}
+          onTeachJepa={(fabricDomain, repairedLeanSource) => {
+            if (onTeachJepa) return onTeachJepa(fabricDomain, repairedLeanSource);
+            return {
+              taught: false,
+              promoted: false,
+              generation: 0,
+              oodBeforeQ15: 0,
+              oodAfterQ15: 0,
+              freivaldsPassed: true,
+            };
+          }}
+          onLoadQasmToCompiler={(qasm) => onLoadQasmToCompiler?.(qasm)}
+          onDiscussInChat={(attachment, prompt) => onDiscussInChat?.(attachment, prompt)}
+          onShowToast={(msg) => onShowToast?.(msg)}
+        />
+      ) : (
+      <>
       {/* ROW 2: Primary Split CSS Grid (3D WebGL Neural Stage + Unified QEC Inspector Rail) */}
       <div className="grid grid-cols-1 items-stretch gap-4 xl:grid-cols-[minmax(0,1.45fr)_minmax(390px,1fr)]">
         {/* 3D WebGL Constellation (Dedicated Non-Overlapping Grid Frame) */}
@@ -1673,6 +1780,8 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
           </div>
         </div>
       </section>
+      </>
+      )}
     </div>
   );
 };

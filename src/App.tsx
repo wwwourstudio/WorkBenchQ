@@ -19,10 +19,12 @@ import {
   ChatThreadDoc,
   ChatToolTraceItem,
   ConnectedQpuNode,
+  JepaMeshRecommendation,
   KnowledgeStudioStage,
   ModalityKind,
   NavTab,
   PaygTokenPack,
+  QpuCatalogSystem,
   QpuConnectionProfile,
   QpuProviderId,
   QuantumMeshDoc,
@@ -32,6 +34,7 @@ import {
   StudioModuleId,
   SubscriptionTier,
   TokenActionKey,
+  TokenPurchaseSettlementReceipt,
   UserProfileDoc,
   UserWorkspacePrefs,
   VerifiedQuantumRunDoc,
@@ -109,7 +112,6 @@ import { ChatFirstView, LocalChatMessage, ParsedWorkBenchAction } from './compon
 import type { CommandPaletteAction } from './components/CommandPalette';
 import {
   ConnectedAccountTab,
-  ConnectedArchitectTab,
   ConnectedAuditTab,
   ConnectedCompilerTab,
   ConnectedKnowledgeStudioTab,
@@ -117,12 +119,18 @@ import {
   ConnectedMeshTab,
   ConnectedNeuralTab,
   ConnectedQpuWizardModal,
-  ConnectedSweepsTab,
+  ConnectedQuantumHardwareTab,
   ConnectedTopBar,
   ConnectedViewportTab,
-  ConnectedWorkspaceToolbar,
 } from './components/ConnectedStudioViews';
-import type { ImportedMeshTelemetrySignal } from './components/MegascaleArchitectView';
+import {
+  QuantumComputeStudio,
+  type QuantumComputeTab,
+} from './components/QuantumComputeStudio';
+import {
+  QPU_CATALOG_SYSTEMS,
+  buildFleetNodesFromCatalogSelection,
+} from './engine/qpuCatalogAndPricing';
 import type {
   ArchitectureSolution,
   BackwardsTargetSpec,
@@ -151,13 +159,12 @@ const PREFS_STORAGE_KEY = 'workbench_user_prefs_v1';
 const VALID_NAV_TABS = new Set<NavTab>([
   'chat',
   'research',
-  'architect',
+  'qpus',
   'mesh',
   'neural',
   'overview',
   'viewport',
   'compiler',
-  'sweeps',
   'audit',
   'releases',
   'account',
@@ -294,8 +301,6 @@ export default function App() {
   const [cloudMeshOps, setCloudMeshOps] = useState<QuantumMeshOpDoc[]>([]);
   const meshNodesRef = useRef<ConnectedQpuNode[]>(meshNodes);
   meshNodesRef.current = meshNodes;
-  const [architectImportedSignal, setArchitectImportedSignal] =
-    useState<ImportedMeshTelemetrySignal | null>(null);
 
   const toastTimerRef = useRef<number | null>(null);
   const showToast = useCallback((msg: string) => {
@@ -336,13 +341,12 @@ export default function App() {
       chat: 'WorkBenchQ – Quantum Computing, WebGPU & Q15 JEPA Studio',
       overview: 'Knowledge Studio – Deep Research & Lean 4 Wiki | WorkBenchQ',
       research: 'Knowledge Studio – Deep Research & Lean 4 Wiki | WorkBenchQ',
-      architect: '10k-Qubit Backwards Architect | WorkBenchQ',
-      mesh: 'Multi-QPU Mesh Supercomputer | WorkBenchQ',
+      qpus: 'Quantum Matchmaker & Multi-QPU Mesh Selector | WorkBenchQ',
+      mesh: 'Multi-QPU Mesh Supercomputer & FTQC Solver | WorkBenchQ',
       viewport: '4D WebGPU Quantum Viewport | WorkBenchQ',
       compiler: 'OpenQASM 3.0 & QIR Compiler | WorkBenchQ',
-      neural: 'Q15 JEPA Neural Engine | WorkBenchQ',
-      sweeps: 'Quantum Sweeps & CLI Codegen | WorkBenchQ',
-      audit: 'Lean 4 Audit & 200k Stress Test | WorkBenchQ',
+      neural: 'Q15 JEPA Neural Engine & OpenAI Math Lean 4 | WorkBenchQ',
+      audit: 'Lean 4 Proof, Sweeps CLI & 200k Stress | WorkBenchQ',
       releases: 'JEPA Releases, Changelist & Backups | WorkBenchQ',
       account: 'Account, QPU Systems & Settings | WorkBenchQ',
     };
@@ -592,6 +596,13 @@ export default function App() {
     }
     simulationStore.setActiveTab(tab);
   }, []);
+
+  const handleNavigateModule = useCallback(
+    (moduleId: StudioModuleId) => {
+      handleSelectTab(moduleId === 'sweeps' ? 'audit' : moduleId);
+    },
+    [handleSelectTab],
+  );
 
   const closePalette = useCallback(() => setPaletteOpen(false), []);
   const closeAuthModal = useCallback(() => setAuthModalOpen(false), []);
@@ -964,44 +975,167 @@ export default function App() {
     }
   }, [callSandboxBilling, firebaseUser, isAdminAccount, showToast, userProfile]);
 
-  const handleBuyPaygTokens = useCallback(
-    async (pack: PaygTokenPack) => {
+  const handlePurchaseTokensWithSplit = useCallback(
+    async (params: {
+      packId: string;
+      selectedSystemIds: string[];
+      shotThousands?: number;
+      problemQuery?: string;
+    }): Promise<TokenPurchaseSettlementReceipt | null> => {
       if (!firebaseUser || !userProfile) {
         setAuthModalMode('signin');
         setAuthModalOpen(true);
-        return;
+        return null;
       }
       if (!hasActiveMembership(userProfile)) {
-        showToast('Active membership or 7-day trial required before purchasing PAYG tokens.');
+        showToast('Active membership or 7-day trial required before purchasing QPU tokens.');
         setPricingOpen(true);
-        return;
+        return null;
       }
       try {
+        const resp = await fetch('/api/qpu/purchase-tokens', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-wb-session-id': getWorkbenchSessionId(),
+          },
+          body: JSON.stringify({
+            packId: params.packId,
+            tier: userProfile.tier ?? 'free',
+            selectedSystemIds: params.selectedSystemIds,
+            shotThousands: params.shotThousands,
+            problemQuery: params.problemQuery,
+            currentPaygBalance: userProfile.paygTokenBalance,
+          }),
+        });
+        const data = (await resp.json().catch(() => ({}))) as {
+          ok?: boolean;
+          error?: string;
+          receipt?: TokenPurchaseSettlementReceipt;
+          nextPaygTokenBalance?: number;
+        };
+        if (!resp.ok || !data.ok || !data.receipt) {
+          throw new Error(data.error || 'Token settlement request failed.');
+        }
+
+        const tokensAdded = data.receipt.tokensAmount;
         if (isAdminAccount) {
-          const res = await purchasePaygTokenPack(firebaseUser.uid, userProfile, pack.tokens);
+          const res = await purchasePaygTokenPack(firebaseUser.uid, userProfile, tokensAdded);
           setUserProfile((prev) =>
             prev ? { ...prev, paygTokenBalance: res.paygTokenBalance } : prev,
           );
-          showToast(`Added +${formatTokenCount(pack.tokens)} PAYG tokens ($${pack.priceUsd})`);
-          return;
+        } else {
+          setSandboxBillingMode(true);
+          const nextPayg =
+            typeof data.nextPaygTokenBalance === 'number'
+              ? data.nextPaygTokenBalance
+              : userProfile.paygTokenBalance + tokensAdded;
+          setUserProfile((prev) =>
+            prev ? { ...prev, paygTokenBalance: nextPayg } : prev,
+          );
         }
-        const ent = await callSandboxBilling({
-          action: 'buy_payg',
-          uid: firebaseUser.uid,
-          packId: pack.id,
-          currentPaygBalance: userProfile.paygTokenBalance,
-        });
-        setSandboxBillingMode(true);
-        const nextPayg = ent.paygTokenBalance ?? userProfile.paygTokenBalance + pack.tokens;
-        setUserProfile((prev) =>
-          prev ? { ...prev, paygTokenBalance: nextPayg } : prev,
+
+        showToast(
+          `+${formatTokenCount(tokensAdded)} tok credited · $${data.receipt.qpuApiPayoutUsd.toFixed(2)} (75%) settled to QPU APIs · $${data.receipt.platformFeeUsd.toFixed(2)} (25%) WorkBenchQ`,
         );
-        showToast(`Sandbox Preview: +${formatTokenCount(pack.tokens)} PAYG tokens credited`);
-      } catch {
-        showToast('PAYG token purchase failed. Confirm an active membership and retry.');
+        return data.receipt;
+      } catch (err) {
+        showToast(
+          err instanceof Error
+            ? err.message
+            : 'QPU token checkout failed. Confirm active membership and retry.',
+        );
+        return null;
       }
     },
-    [callSandboxBilling, firebaseUser, isAdminAccount, showToast, userProfile],
+    [firebaseUser, isAdminAccount, showToast, userProfile],
+  );
+
+  const handleBuyPaygTokens = useCallback(
+    async (pack: PaygTokenPack) => {
+      const currentFleet = activeMesh ? meshNodesRef.current : simulationStore.getState().localFleetNodes;
+      const mappedIds = currentFleet
+        .map(
+          (n) =>
+            QPU_CATALOG_SYSTEMS.find(
+              (sys) => sys.backendId === n.backendId || sys.providerId === n.providerId,
+            )?.id,
+        )
+        .filter((id): id is string => Boolean(id));
+      await handlePurchaseTokensWithSplit({
+        packId: pack.id,
+        selectedSystemIds:
+          mappedIds.length > 0
+            ? mappedIds
+            : ['ibm_marrakesh_156q', 'quantinuum_h2_1', 'quera_aquila_256q'],
+      });
+    },
+    [activeMesh, handlePurchaseTokensWithSplit],
+  );
+
+  const handleDeploySelectionToMesh = useCallback(
+    async (
+      selectedSystems: QpuCatalogSystem[],
+      recommendation: JepaMeshRecommendation | null,
+      targetTab: 'mesh' | 'compiler',
+    ) => {
+      if (selectedSystems.length === 0) return;
+      const ownerId = firebaseUser?.uid ?? 'local_session';
+      const operatorName = userProfile?.displayName ?? 'WorkBenchQ Operator';
+      const winHash = simulationStore.getState().latestReport?.traceHash ?? '51545345314d565a';
+
+      if (recommendation) {
+        if (recommendation.recommendedCircuitPresetId) {
+          simulationStore.selectPreset(recommendation.recommendedCircuitPresetId);
+        }
+        simulationStore.autoConfigureByJepa(
+          {
+            modality: selectedSystems[0].meshModality,
+            tileCount: Math.max(128, Math.min(256, recommendation.estimatedQubitsNeeded)),
+            regime: recommendation.q15EnvelopeSuggestion.regime,
+            epsQ15: recommendation.q15EnvelopeSuggestion.epsQ15,
+            maxDeltaQ15: recommendation.q15EnvelopeSuggestion.maxDeltaQ15,
+            maxResyncTicks: recommendation.q15EnvelopeSuggestion.maxResyncTicks,
+            hardwareLabel: `${selectedSystems.length}-QPU JEPA Mesh`,
+          },
+          userProfile,
+        );
+      }
+
+      const nodes = buildFleetNodesFromCatalogSelection(
+        selectedSystems.map((s) => s.id),
+        ownerId,
+        operatorName,
+        winHash,
+      );
+      simulationStore.updateLocalFleetNodes(() => nodes);
+      simulationStore.syncDeployedPrimaryQpuConnection(selectedSystems[0], winHash);
+
+      if (activeMesh && firebaseUser?.emailVerified && firebaseUser.uid) {
+        try {
+          await Promise.all(
+            nodes.map((node) =>
+              upsertMeshQpuNode(activeMesh.id, { ...node, ownerId: firebaseUser.uid }),
+            ),
+          );
+        } catch {
+          // local cluster fleet is already updated
+        }
+      }
+
+      simulationStore.recordJournalEvent(
+        'mesh_sync',
+        `Deployed ${selectedSystems.length} QPUs (${selectedSystems.map((s) => s.name).join(', ')}) from Quantum Matchmaker`,
+        winHash,
+      );
+      showToast(
+        `Synced ${nodes.length} QPU${nodes.length === 1 ? '' : 's'} (${nodes
+          .reduce((sum, n) => sum + n.qubitCapacity, 0)
+          .toLocaleString('en-US')}Q total) into active workspace`,
+      );
+      simulationStore.setActiveTab(targetTab);
+    },
+    [activeMesh, firebaseUser?.emailVerified, firebaseUser?.uid, showToast, userProfile],
   );
 
   const handleSaveWorkspace = useCallback(
@@ -2037,18 +2171,17 @@ export default function App() {
         run: () => handleOpenKnowledgeStudio({ stage: 'research' }),
       },
       {
-        id: 'nav-architect',
-        label: 'Go to 10k-Qubit Backwards Architect',
-        detail: 'Compare 4 Non-Convex Stacks, Inverse Breakthrough Solver & Lean 4 Proof (Alt+3)',
-        run: () => handleSelectTab('architect'),
+        id: 'nav-qpus',
+        label: 'Go to Quantum Matchmaker & Multi-QPU Mesh',
+        detail: 'JEPA AI Assistant, QPU Catalog & 25/75 API Token Settlement (Alt+H)',
+        run: () => handleSelectTab('qpus'),
       },
-      { id: 'nav-mesh', label: 'Go to Mesh Supercomputer', detail: 'Unified Online Neural Net, QEC & Bit-Flip Control (Alt+4)', run: () => handleSelectTab('mesh') },
+      { id: 'nav-mesh', label: 'Go to Mesh & FTQC Scale', detail: 'Unified Online Neural Net, QEC & 100k-Q_L Backwards Solver (Alt+4)', run: () => handleSelectTab('mesh') },
       { id: 'nav-viewport', label: 'Go to 4D Viewport', detail: 'WGSL 3D Lattice & Branch-Tree (Alt+5)', run: () => handleSelectTab('viewport') },
       { id: 'nav-compiler', label: 'Go to Compiler & QPU', detail: 'OpenQASM, Cirq, Bloch Sphere & QEC (Alt+6)', run: () => handleSelectTab('compiler') },
-      { id: 'nav-neural', label: 'Go to Neural Engine', detail: 'SimSelect, OpenFermion, Qualtran, qsim & TorchLean (Alt+7)', run: () => handleSelectTab('neural') },
-      { id: 'nav-sweeps', label: 'Go to Sweeps & CLI', detail: 'Prompt, .bin/.json & Codegen (Alt+8)', run: () => handleSelectTab('sweeps') },
-      { id: 'nav-audit', label: 'Go to Audit & Stress', detail: 'Lean 4, 3-Node Chain & 200k (Alt+9)', run: () => handleSelectTab('audit') },
-      { id: 'nav-releases', label: 'Go to Releases & Backups', detail: 'Transparent JEPA Changelist, Live Diffs & Point-in-Time Restore (Alt+0)', run: () => handleSelectTab('releases') },
+      { id: 'nav-neural', label: 'Go to JEPA & Neural Engine', detail: 'Agent-JEPA, OpenAI Math Lean 4, SimSelect & TorchLean (Alt+7)', run: () => handleSelectTab('neural') },
+      { id: 'nav-audit', label: 'Go to Proof, Sweeps & Stress', detail: 'Lean 4 Axioms, Envelope Sweeps CLI, Statechain & 200k Stress (Alt+8)', run: () => handleSelectTab('audit') },
+      { id: 'nav-releases', label: 'Go to Releases & Backups', detail: 'Transparent JEPA Changelist, Live Diffs & Point-in-Time Restore (Alt+9)', run: () => handleSelectTab('releases') },
       {
         id: 'jepa-backup',
         label: 'Create Pinned JEPA Backup',
@@ -2159,29 +2292,10 @@ export default function App() {
         />
 
         <div
-          className={`flex-1 min-w-0 flex flex-col overflow-x-hidden ${
+          className={`flex-1 min-w-0 flex flex-col overflow-x-clip ${
             isFullHeightStudio ? 'min-h-0' : ''
           }`}
         >
-          {activeTab !== 'chat' &&
-            activeTab !== 'research' &&
-            activeTab !== 'account' &&
-            activeTab !== 'architect' &&
-            activeTab !== 'mesh' &&
-            activeTab !== 'overview' &&
-            activeTab !== 'releases' && (
-            <ConnectedWorkspaceToolbar
-              activeMesh={activeMesh}
-              meshNodes={meshNodes}
-              viewMode3D={viewMode3D}
-              onToggleViewMode={() => setViewMode3D((v) => !v)}
-              onOpenCommandPalette={() => setPaletteOpen(true)}
-              onOpenQpuConnect={() => setQpuWizardOpen(true)}
-              onOpenMeshSync={() => setMeshModalOpen(true)}
-              userProfile={userProfile}
-            />
-          )}
-
           <main
             className={`flex-1 min-w-0 ${
               isFullHeightStudio
@@ -2287,77 +2401,115 @@ export default function App() {
               </JepaModuleShell>
             )}
 
-            {activeTab === 'architect' && (
-              <JepaModuleShell
-                moduleId="mesh"
-                onOpenInspector={openJepaInspector}
-                onOpenReleases={() => handleSelectTab('releases')}
+            {(activeTab === 'qpus' ||
+              activeTab === 'compiler' ||
+              activeTab === 'mesh' ||
+              activeTab === 'viewport') && (
+              <QuantumComputeStudio
+                activeTab={activeTab as QuantumComputeTab}
+                onSelectTab={handleSelectTab}
+                userProfile={userProfile}
+                isSignedIn={Boolean(isSignedIn)}
+                activeMesh={activeMesh}
+                fleetNodes={fleetNodes}
+                onOpenMeshSync={() => setMeshModalOpen(true)}
+                onOpenPricing={() => setPricingOpen(true)}
               >
-                <ConnectedArchitectTab
-                  userProfile={userProfile}
-                  importedMeshSignal={architectImportedSignal}
-                  onDeployToMesh={async (
-                    solution: ArchitectureSolution,
-                    spec: BackwardsTargetSpec,
-                  ) => {
-                    await simulationStore.deployMegascaleBlueprint(
-                      solution,
-                      spec,
-                      userProfile,
-                      activeMesh,
-                      Boolean(firebaseUser?.uid && firebaseUser.emailVerified),
-                    );
-                    handleSelectTab('mesh');
-                  }}
-                  onPublishWikiPaper={handlePublishWikiPaper}
-                  onOpenPublishedWikiPaper={(paperId) =>
-                    handleOpenKnowledgeStudio({ stage: 'article', paperId })
-                  }
-                  onLoadQasmToCompiler={(qasm) => {
-                    simulationStore.loadQasmToComposer(qasm, false);
-                    handleSelectTab('compiler');
-                  }}
-                  onDiscussInChat={handleOpenChatWithAttachment}
-                  onShowToast={showToast}
-                />
-              </JepaModuleShell>
-            )}
+                {activeTab === 'qpus' && (
+                  <JepaModuleShell
+                    moduleId="mesh"
+                    onOpenInspector={openJepaInspector}
+                    onOpenReleases={() => handleSelectTab('releases')}
+                  >
+                    <ConnectedQuantumHardwareTab
+                      userProfile={userProfile}
+                      isSignedIn={isSignedIn}
+                      activeMesh={activeMesh}
+                      meshNodes={meshNodes}
+                      onDeploySelectionToMesh={handleDeploySelectionToMesh}
+                      onPurchaseTokensWithSplit={handlePurchaseTokensWithSplit}
+                      onOpenAuth={(reason) => {
+                        setAuthReason(reason ?? null);
+                        setAuthModalMode('signin');
+                        setAuthModalOpen(true);
+                      }}
+                      onOpenPricing={() => setPricingOpen(true)}
+                      onNavigateTab={handleSelectTab}
+                      onShowToast={showToast}
+                    />
+                  </JepaModuleShell>
+                )}
 
-            {activeTab === 'mesh' && (
-              <JepaModuleShell
-                moduleId="mesh"
-                onOpenInspector={openJepaInspector}
-                onOpenReleases={() => handleSelectTab('releases')}
-              >
-                <ConnectedMeshTab
-                  userProfile={userProfile}
-                  activeMesh={activeMesh}
-                  meshNodes={meshNodes}
-                  cloudMeshOps={cloudMeshOps}
-                  onOpenQpuWizard={() => setQpuWizardOpen(true)}
-                  onOpenMeshSync={() => setMeshModalOpen(true)}
-                  onOpenCompiler={() => handleSelectTab('compiler')}
-                  onOpenArchitect={() => {
-                    const sim = simulationStore.getState();
-                    const activeFleet = activeMesh ? meshNodesRef.current : sim.localFleetNodes;
-                    const errVals = activeFleet
-                      .map((n) => n.gateErr2Q)
-                      .filter((v): v is number => typeof v === 'number' && v > 0);
-                    const avgErr =
-                      errVals.length > 0
-                        ? errVals.reduce((acc, v) => acc + v, 0) / errVals.length
-                        : Math.max(0.0005, Math.min(0.005, sim.envelope.epsQ15 / 128_000));
-                    setArchitectImportedSignal({
-                      seq: Date.now(),
-                      physicalErrorRate: avgErr,
-                      epsQ15: sim.envelope.epsQ15,
-                      nodeCount: activeFleet.length,
-                      sourceLabel: activeMesh ? activeMesh.name : 'Local Mesh Fleet',
-                    });
-                    handleSelectTab('architect');
-                  }}
-                />
-              </JepaModuleShell>
+                {activeTab === 'compiler' && (
+                  <JepaModuleShell
+                    moduleId="compiler"
+                    onOpenInspector={openJepaInspector}
+                    onOpenReleases={() => handleSelectTab('releases')}
+                  >
+                    <ConnectedCompilerTab
+                      activeMesh={activeMesh}
+                      meshNodes={meshNodes}
+                      onOpenMeshSync={() => setMeshModalOpen(true)}
+                      onDispatchDistributedRun={handleDispatchDistributedRun}
+                      onNavigateNeural={() => handleSelectTab('neural')}
+                    />
+                  </JepaModuleShell>
+                )}
+
+                {activeTab === 'mesh' && (
+                  <JepaModuleShell
+                    moduleId="mesh"
+                    onOpenInspector={openJepaInspector}
+                    onOpenReleases={() => handleSelectTab('releases')}
+                  >
+                    <ConnectedMeshTab
+                      userProfile={userProfile}
+                      activeMesh={activeMesh}
+                      meshNodes={meshNodes}
+                      cloudMeshOps={cloudMeshOps}
+                      onOpenQpuWizard={() => setQpuWizardOpen(true)}
+                      onOpenMeshSync={() => setMeshModalOpen(true)}
+                      onOpenCompiler={() => handleSelectTab('compiler')}
+                      onDeployFtqcToMesh={async (
+                        solution: ArchitectureSolution,
+                        spec: BackwardsTargetSpec,
+                      ) => {
+                        await simulationStore.deployMegascaleBlueprint(
+                          solution,
+                          spec,
+                          userProfile,
+                          activeMesh,
+                          Boolean(firebaseUser?.uid && firebaseUser.emailVerified),
+                        );
+                      }}
+                      onPublishWikiPaper={handlePublishWikiPaper}
+                      onOpenPublishedWikiPaper={(paperId) =>
+                        handleOpenKnowledgeStudio({ stage: 'article', paperId })
+                      }
+                      onLoadQasmToCompiler={(qasm) => {
+                        simulationStore.loadQasmToComposer(qasm, false);
+                        handleSelectTab('compiler');
+                      }}
+                      onDiscussInChat={handleOpenChatWithAttachment}
+                      onShowToast={showToast}
+                    />
+                  </JepaModuleShell>
+                )}
+
+                {activeTab === 'viewport' && (
+                  <JepaModuleShell
+                    moduleId="viewport"
+                    onOpenInspector={openJepaInspector}
+                    onOpenReleases={() => handleSelectTab('releases')}
+                  >
+                    <ConnectedViewportTab
+                      userProfile={userProfile}
+                      viewMode3D={viewMode3D}
+                      onToggleViewMode3D={() => setViewMode3D((v) => !v)}
+                    />
+                  </JepaModuleShell>
+                )}
+              </QuantumComputeStudio>
             )}
 
             {(activeTab === 'overview' || activeTab === 'research') && (
@@ -2397,37 +2549,6 @@ export default function App() {
               </JepaModuleShell>
             )}
 
-            {activeTab === 'viewport' && (
-              <JepaModuleShell
-                moduleId="viewport"
-                onOpenInspector={openJepaInspector}
-                onOpenReleases={() => handleSelectTab('releases')}
-              >
-                <ConnectedViewportTab
-                  userProfile={userProfile}
-                  viewMode3D={viewMode3D}
-                  onToggleViewMode3D={() => setViewMode3D((v) => !v)}
-                />
-              </JepaModuleShell>
-            )}
-
-            {activeTab === 'compiler' && (
-              <JepaModuleShell
-                moduleId="compiler"
-                onOpenInspector={openJepaInspector}
-                onOpenReleases={() => handleSelectTab('releases')}
-              >
-                <ConnectedCompilerTab
-                  activeMesh={activeMesh}
-                  meshNodes={meshNodes}
-                  onOpenQpuConnect={() => setQpuWizardOpen(true)}
-                  onOpenMeshSync={() => setMeshModalOpen(true)}
-                  onDispatchDistributedRun={handleDispatchDistributedRun}
-                  onNavigateNeural={() => handleSelectTab('neural')}
-                />
-              </JepaModuleShell>
-            )}
-
             {activeTab === 'neural' && (
               <JepaModuleShell
                 moduleId="neural"
@@ -2446,23 +2567,13 @@ export default function App() {
               </JepaModuleShell>
             )}
 
-            {activeTab === 'sweeps' && (
-              <JepaModuleShell
-                moduleId="sweeps"
-                onOpenInspector={openJepaInspector}
-                onOpenReleases={() => handleSelectTab('releases')}
-              >
-                <ConnectedSweepsTab />
-              </JepaModuleShell>
-            )}
-
             {activeTab === 'audit' && (
               <JepaModuleShell
                 moduleId="audit"
                 onOpenInspector={openJepaInspector}
                 onOpenReleases={() => handleSelectTab('releases')}
               >
-                <ConnectedAuditTab />
+                <ConnectedAuditTab userProfile={userProfile} />
               </JepaModuleShell>
             )}
 
@@ -2475,7 +2586,7 @@ export default function App() {
                 >
                   <JepaReleasesView
                     onInspectModule={openJepaInspector}
-                    onNavigateModule={handleSelectTab}
+                    onNavigateModule={handleNavigateModule}
                   />
                 </JepaModuleShell>
               </div>
@@ -2575,7 +2686,7 @@ export default function App() {
         open={jepaDrawerOpen}
         moduleId={jepaDrawerModuleId}
         onSelectModule={setJepaDrawerModuleId}
-        onNavigateModule={handleSelectTab}
+        onNavigateModule={handleNavigateModule}
         onClose={() => setJepaDrawerOpen(false)}
         onOpenReleases={() => handleSelectTab('releases')}
       />
