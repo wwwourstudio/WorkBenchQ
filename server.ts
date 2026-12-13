@@ -12,6 +12,8 @@ import {
 } from './server/jepaChatEngine.ts';
 import { createJepaEvolutionSubsystem } from './server/jepaEvolutionRouter.ts';
 import { createJepaShardRouter } from './server/jepaShardRouter.ts';
+import { getDevMemoryPasskeyBackend, getFirestorePasskeyBackend } from './server/passkeyFirestore.ts';
+import { createPasskeyRouter } from './server/passkeyRouter.ts';
 import { createQpuRouter } from './server/qpuProxy.ts';
 import { createResearchRouter } from './server/researchRouter.ts';
 import { getFirebaseUser, isAdminUser, requireFirebaseUser } from './server/firebaseAuth.ts';
@@ -90,6 +92,7 @@ async function startServer() {
   const jepaShardRateLimiter = createRateLimiter(180, 60_000);
   const evolutionReadLimiter = createRateLimiter(60, 60_000);
   const evolutionCycleLimiter = createRateLimiter(12, 60_000);
+  const passkeyRateLimiter = createRateLimiter(20, 60_000);
 
   const jepaEvolution = createJepaEvolutionSubsystem(evolutionReadLimiter, evolutionCycleLimiter);
   app.use(jepaEvolution.telemetryMiddleware);
@@ -108,6 +111,15 @@ async function startServer() {
     res.json({ uid: user?.uid ?? null, isAdmin: isAdminUser(user) });
   });
 
+  const devMemoryPasskeys = !isProduction && process.env.PASSKEY_DEV_MEMORY === '1';
+  const devPasskeyBackend = devMemoryPasskeys ? getDevMemoryPasskeyBackend() : null;
+  app.use(
+    '/api/passkey',
+    createPasskeyRouter(
+      devPasskeyBackend ? () => devPasskeyBackend : getFirestorePasskeyBackend,
+      passkeyRateLimiter,
+    ),
+  );
   app.use(createGitHubOAuthRouter(githubRateLimiter));
   app.use('/api/evolution', jepaEvolution.router);
   app.use('/api/qpu', createQpuRouter(PORT, qpuRateLimiter));

@@ -30,6 +30,8 @@ export interface VerifiedFirebaseUser {
   uid: string;
   email: string | null;
   emailVerified: boolean;
+  /** Account created by passkey sign-in (no email); the passkey itself is the verification. */
+  passkeyAccount: boolean;
   authTimeSec: number;
 }
 
@@ -48,12 +50,22 @@ export async function verifyFirebaseIdToken(token: string): Promise<VerifiedFire
   if (authTime <= 0 || authTime > Math.floor(Date.now() / 1000) + 30) {
     throw new Error('Firebase ID token has an invalid auth_time.');
   }
+  const signInProvider = (payload.firebase as { sign_in_provider?: unknown } | undefined)?.sign_in_provider;
   return {
     uid,
     email: typeof payload.email === 'string' ? payload.email.toLowerCase() : null,
     emailVerified: payload.email_verified === true,
+    passkeyAccount: signInProvider === 'custom' && PASSKEY_UID_PATTERN.test(uid),
     authTimeSec: authTime,
   };
+}
+
+/** UIDs minted by server/passkeyRouter.ts for passkey-only accounts. */
+export const PASSKEY_UID_PATTERN = /^pk_[A-Za-z0-9_-]{20}$/;
+
+/** True when the account is verified: a verified email, or a passkey-only account. */
+export function isVerifiedAccount(user: VerifiedFirebaseUser | null): boolean {
+  return Boolean(user && (user.emailVerified || user.passkeyAccount));
 }
 
 function readBearerToken(req: express.Request): string | null {
@@ -97,7 +109,7 @@ export function requireFirebaseUser(
       res.status(401).json({ error: 'Your sign-in has expired. Please sign in again.' });
       return;
     }
-    if (options.requireVerifiedEmail && !user.emailVerified) {
+    if (options.requireVerifiedEmail && !isVerifiedAccount(user)) {
       res.status(403).json({ error: 'Verify your account before using this feature.' });
       return;
     }

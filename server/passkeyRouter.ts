@@ -1,0 +1,374 @@
+import crypto from 'crypto';
+import express from 'express';
+import {
+  generateAuthenticationOptions,
+  generateRegistrationOptions,
+  verifyAuthenticationResponse,
+  verifyRegistrationResponse,
+  type AuthenticationResponseJSON,
+  type AuthenticatorTransportFuture,
+  type RegistrationResponseJSON,
+} from '@simplewebauthn/server';
+import { authenticateRequest } from './firebaseAuth.ts';
+import { hmacSign } from './security.ts';
+
+/**
+ * Passkey (WebAuthn) sign-in.
+ *
+ * The passkey is the credential: the private key never leaves the user's device and is unlocked
+ * by Face ID / Touch ID / Windows Hello (or its PIN) / a phone via QR. The server only keeps the
+ * public key, a signature counter and, optionally, a SHA-256 commitment from the camera presence
+ * step. No images or face data are ever sent here.
+ *
+ * Challenges are stateless HMAC-signed tokens (so any Cloud Run instance can verify them) and are
+ * made single-use by atomically recording their nonce in the store.
+ */
+
+const CHALLENGE_TTL_MS = 5 * 60 * 1000;
+const RP_NAME = 'WorkBenchQ';
+
+export interface StoredPasskey {
+  id: string; // base64url credential id
+  uid: string;
+  publicKey: string; // base64url COSE public key
+  counter: number;
+  transports: AuthenticatorTransportFuture[];
+  deviceType: string;
+  backedUp: boolean;
+  createdAt: number;
+  lastUsedAt: number;
+  presenceCommitment: string | null;
+}
+
+export interface PasskeyStore {
+  getCredential(id: string): Promise<StoredPasskey | null>;
+  listCredentialIdsForUser(uid: string): Promise<{ id: string; transports: AuthenticatorTransportFuture[] }[]>;
+  saveCredential(credential: StoredPasskey): Promise<void>;
+  recordUse(id: string, counter: number, presenceCommitment: string | null): Promise<void>;
+  /** Atomically marks a challenge nonce as used. Returns false if it was already used. */
+  consumeNonce(nonce: string, expiresAtMs: number): Promise<boolean>;
+}
+
+export interface AccountIssuer {
+  ensureUser(uid: string, displayName: string | null): Promise<void>;
+  mintCustomToken(uid: string): Promise<string>;
+}
+
+export interface PasskeyBackend {
+  store: PasskeyStore;
+  issuer: AccountIssuer;
+}
+
+const DEFAULT_ORIGINS = ['https://workbenchq-428459039673.us-east1.run.app', 'http://localhost:3000'];
+
+export function getAllowedPasskeyOrigins(): string[] {
+  const configured = process.env.PASSKEY_ORIGINS?.split(',')
+    .map((o) => o.trim().replace(/\/+$/, ''))
+    .filter(Boolean);
+  return configured && configured.length > 0 ? configured : DEFAULT_ORIGINS;
+}
+
+function resolveOrigin(req: express.Request): { origin: string; rpID: string } | null {
+  const origin = req.get('origin')?.trim().replace(/\/+$/, '');
+  if (!origin || !getAllowedPasskeyOrigins().includes(origin)) return null;
+  try {
+    return { origin, rpID: new URL(origin).hostname };
+  } catch {
+    return null;
+  }
+}
+
+type ChallengePurpose = 'reg' | 'auth';
+
+interface ChallengeClaims {
+  purpose: ChallengePurpose;
+  expiresAt: number;
+  nonce: string;
+  uid: string; // '-' for sign-in, where the credential decides the account
+  mode: 'new' | 'attach' | '-';
+  rpID: string;
+}
+
+function challengeBody(c: ChallengeClaims): string {
+  return ['wbpk1', c.purpose, c.expiresAt, c.nonce, c.uid, c.mode, c.rpID].join('.');
+}
+
+export function issueChallenge(claims: Omit<ChallengeClaims, 'expiresAt' | 'nonce'>): string {
+  const full: ChallengeClaims = {
+    ...claims,
+    expiresAt: Date.now() + CHALLENGE_TTL_MS,
+    nonce: crypto.randomBytes(18).toString('base64url'),
+  };
+  const body = challengeBody(full);
+  return `${body}.${hmacSign(body)}`;
+}
+
+/** Parses and authenticates a challenge as echoed back (base64url) in clientDataJSON. */
+export function readChallenge(
+  challengeB64url: string,
+  purpose: ChallengePurpose,
+  rpID: string,
+): ChallengeClaims | null {
+  let text: string;
+  try {
+    text = Buffer.from(challengeB64url, 'base64url').toString('utf8');
+  } catch {
+    return null;
+  }
+  const parts = text.split('.');
+  if (parts.length !== 8 || parts[0] !== 'wbpk1') return null;
+  const [, p, exp, nonce, uid, mode, rp, mac] = parts;
+  const claims: ChallengeClaims = {
+    purpose: p as ChallengePurpose,
+    expiresAt: Number(exp),
+    nonce,
+    uid,
+    mode: mode as ChallengeClaims['mode'],
+    rpID: rp,
+  };
+  const expected = Buffer.from(hmacSign(challengeBody(claims)), 'utf8');
+  const given = Buffer.from(mac, 'utf8');
+  if (expected.length !== given.length || !crypto.timingSafeEqual(expected, given)) return null;
+  if (claims.purpose !== purpose || claims.rpID !== rpID) return null;
+  if (!Number.isFinite(claims.expiresAt) || claims.expiresAt < Date.now()) return null;
+  return claims;
+}
+
+function readPresenceCommitment(body: unknown): string | null {
+  const raw = (body as { presenceCommitment?: unknown } | undefined)?.presenceCommitment;
+  return typeof raw === 'string' && /^[0-9a-f]{64}$/.test(raw) ? raw : null;
+}
+
+function readDisplayName(body: unknown): string | null {
+  const raw = (body as { displayName?: unknown } | undefined)?.displayName;
+  if (typeof raw !== 'string') return null;
+  const clean = raw.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 60);
+  return clean || null;
+}
+
+function noStore(res: express.Response) {
+  res.setHeader('Cache-Control', 'no-store');
+}
+
+export function createPasskeyRouter(
+  getBackend: () => Promise<PasskeyBackend>,
+  rateLimiter: express.RequestHandler,
+): express.Router {
+  const router = express.Router();
+  router.use(rateLimiter);
+
+  const withBackend = async (res: express.Response): Promise<PasskeyBackend | null> => {
+    try {
+      return await getBackend();
+    } catch (error) {
+      console.error('[passkey] backend unavailable:', error instanceof Error ? error.message : error);
+      res.status(503).json({ error: "Passkey sign-in isn't set up on this server yet. Use another sign-in method." });
+      return null;
+    }
+  };
+
+  router.post('/register/options', async (req, res) => {
+    noStore(res);
+    const site = resolveOrigin(req);
+    if (!site) {
+      res.status(400).json({ error: 'Passkeys are not enabled for this site address.' });
+      return;
+    }
+    const backend = await withBackend(res);
+    if (!backend) return;
+
+    const hasBearer = Boolean(req.get('authorization'));
+    const signedIn = hasBearer ? await authenticateRequest(req) : null;
+    if (hasBearer && !signedIn) {
+      res.status(401).json({ error: 'Your sign-in has expired. Please sign in again.' });
+      return;
+    }
+
+    const uid = signedIn?.uid ?? `pk_${crypto.randomBytes(15).toString('base64url')}`;
+    const mode = signedIn ? 'attach' : 'new';
+    const displayName = readDisplayName(req.body) ?? signedIn?.email ?? 'WorkBenchQ user';
+    const existing = signedIn ? await backend.store.listCredentialIdsForUser(uid) : [];
+
+    const options = await generateRegistrationOptions({
+      rpName: RP_NAME,
+      rpID: site.rpID,
+      userID: new TextEncoder().encode(uid),
+      userName: displayName,
+      userDisplayName: displayName,
+      challenge: issueChallenge({ purpose: 'reg', uid, mode, rpID: site.rpID }),
+      attestationType: 'none',
+      excludeCredentials: existing,
+      authenticatorSelection: { residentKey: 'required', userVerification: 'required' },
+      supportedAlgorithmIDs: [-7, -257],
+    });
+    res.json({ options });
+  });
+
+  router.post('/register/verify', async (req, res) => {
+    noStore(res);
+    const site = resolveOrigin(req);
+    if (!site) {
+      res.status(400).json({ error: 'Passkeys are not enabled for this site address.' });
+      return;
+    }
+    const backend = await withBackend(res);
+    if (!backend) return;
+
+    const response = req.body?.response as RegistrationResponseJSON | undefined;
+    if (!response || typeof response !== 'object') {
+      res.status(400).json({ error: 'Missing passkey response.' });
+      return;
+    }
+
+    let claims: ChallengeClaims | null = null;
+    let verification;
+    try {
+      verification = await verifyRegistrationResponse({
+        response,
+        expectedChallenge: (c) => {
+          claims = readChallenge(c, 'reg', site.rpID);
+          return claims !== null;
+        },
+        expectedOrigin: site.origin,
+        expectedRPID: site.rpID,
+        requireUserVerification: true,
+      });
+    } catch {
+      res.status(400).json({ error: "That passkey couldn't be verified. Please try again." });
+      return;
+    }
+    const c = claims as ChallengeClaims | null;
+    if (!verification.verified || !verification.registrationInfo || !c) {
+      res.status(400).json({ error: "That passkey couldn't be verified. Please try again." });
+      return;
+    }
+
+    if (c.mode === 'attach') {
+      // Adding a device to an existing account: the caller must still be that account.
+      const signedIn = await authenticateRequest(req);
+      if (!signedIn || signedIn.uid !== c.uid) {
+        res.status(401).json({ error: 'Sign in again to add this device.' });
+        return;
+      }
+    }
+
+    if (!(await backend.store.consumeNonce(c.nonce, c.expiresAt))) {
+      res.status(400).json({ error: 'This request was already used. Please try again.' });
+      return;
+    }
+
+    const { credential, credentialDeviceType, credentialBackedUp } = verification.registrationInfo;
+    if (await backend.store.getCredential(credential.id)) {
+      res.status(409).json({ error: 'This passkey is already registered.' });
+      return;
+    }
+
+    const now = Date.now();
+    await backend.store.saveCredential({
+      id: credential.id,
+      uid: c.uid,
+      publicKey: Buffer.from(credential.publicKey).toString('base64url'),
+      counter: credential.counter,
+      transports: credential.transports ?? [],
+      deviceType: credentialDeviceType,
+      backedUp: credentialBackedUp,
+      createdAt: now,
+      lastUsedAt: now,
+      presenceCommitment: readPresenceCommitment(req.body),
+    });
+
+    if (c.mode === 'attach') {
+      res.json({ ok: true, added: true });
+      return;
+    }
+    await backend.issuer.ensureUser(c.uid, readDisplayName(req.body));
+    res.json({ ok: true, customToken: await backend.issuer.mintCustomToken(c.uid) });
+  });
+
+  router.post('/login/options', async (req, res) => {
+    noStore(res);
+    const site = resolveOrigin(req);
+    if (!site) {
+      res.status(400).json({ error: 'Passkeys are not enabled for this site address.' });
+      return;
+    }
+    const options = await generateAuthenticationOptions({
+      rpID: site.rpID,
+      challenge: issueChallenge({ purpose: 'auth', uid: '-', mode: '-', rpID: site.rpID }),
+      userVerification: 'required',
+      allowCredentials: [],
+    });
+    res.json({ options });
+  });
+
+  router.post('/login/verify', async (req, res) => {
+    noStore(res);
+    const site = resolveOrigin(req);
+    if (!site) {
+      res.status(400).json({ error: 'Passkeys are not enabled for this site address.' });
+      return;
+    }
+    const backend = await withBackend(res);
+    if (!backend) return;
+
+    const response = req.body?.response as AuthenticationResponseJSON | undefined;
+    if (!response || typeof response !== 'object' || typeof response.id !== 'string') {
+      res.status(400).json({ error: 'Missing passkey response.' });
+      return;
+    }
+    const stored = await backend.store.getCredential(response.id);
+    if (!stored) {
+      res.status(404).json({ error: "We don't recognise this passkey. Create an account or use another sign-in method." });
+      return;
+    }
+    if (response.response?.userHandle) {
+      const handle = Buffer.from(response.response.userHandle, 'base64url').toString('utf8');
+      if (handle !== stored.uid) {
+        res.status(400).json({ error: "That passkey couldn't be verified. Please try again." });
+        return;
+      }
+    }
+
+    let claims: ChallengeClaims | null = null;
+    let verification;
+    try {
+      verification = await verifyAuthenticationResponse({
+        response,
+        expectedChallenge: (c) => {
+          claims = readChallenge(c, 'auth', site.rpID);
+          return claims !== null;
+        },
+        expectedOrigin: site.origin,
+        expectedRPID: site.rpID,
+        requireUserVerification: true,
+        credential: {
+          id: stored.id,
+          publicKey: new Uint8Array(Buffer.from(stored.publicKey, 'base64url')),
+          counter: stored.counter,
+          transports: stored.transports,
+        },
+      });
+    } catch {
+      res.status(400).json({ error: "That passkey couldn't be verified. Please try again." });
+      return;
+    }
+    const c = claims as ChallengeClaims | null;
+    if (!verification.verified || !c) {
+      res.status(400).json({ error: "That passkey couldn't be verified. Please try again." });
+      return;
+    }
+    if (!(await backend.store.consumeNonce(c.nonce, c.expiresAt))) {
+      res.status(400).json({ error: 'This request was already used. Please try again.' });
+      return;
+    }
+
+    await backend.store.recordUse(
+      stored.id,
+      verification.authenticationInfo.newCounter,
+      readPresenceCommitment(req.body),
+    );
+    res.json({ ok: true, customToken: await backend.issuer.mintCustomToken(stored.uid) });
+  });
+
+  return router;
+}
