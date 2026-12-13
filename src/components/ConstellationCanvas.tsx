@@ -250,7 +250,7 @@ export const ConstellationCanvas: React.FC<ConstellationCanvasProps> = ({
     // Pre-allocated 4D Temporal Slab reference frames (shown when slabExplode > 0.08)
     const slabFrameGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(2.68, 0.01, 2.68));
     const slabFrameMat = new THREE.LineBasicMaterial({
-      color: 0x3b82f6,
+      color: 0x6b7280,
       transparent: true,
       opacity: 0.22,
       depthWrite: false,
@@ -275,7 +275,7 @@ export const ConstellationCanvas: React.FC<ConstellationCanvasProps> = ({
     // Dedicated composite metallic diamond-ring badge for 50Q physical anchors
     const anchorRingGeo = new THREE.TorusGeometry(0.095, 0.0085, 6, 4);
     const anchorRingMat = new THREE.MeshStandardMaterial({
-      color: 0x10b981,
+      color: 0x83a793,
       roughness: 0.25,
       metalness: 0.72,
       transparent: true,
@@ -292,7 +292,7 @@ export const ConstellationCanvas: React.FC<ConstellationCanvasProps> = ({
     const wormStrutMat = new THREE.MeshBasicMaterial({
       color: 0xffffff,
       transparent: true,
-      opacity: 0.76,
+      opacity: 0.6,
       depthWrite: false,
     });
 
@@ -303,7 +303,7 @@ export const ConstellationCanvas: React.FC<ConstellationCanvasProps> = ({
     const haloInner = new THREE.Mesh(haloGeo, haloMat);
     const haloOuterGeo = new THREE.TorusGeometry(0.165, 0.0045, 8, 36);
     const haloOuterMat = new THREE.MeshBasicMaterial({
-      color: 0xff5516,
+      color: 0xa8836f,
       transparent: true,
       opacity: 0.75,
     });
@@ -337,7 +337,7 @@ export const ConstellationCanvas: React.FC<ConstellationCanvasProps> = ({
     const createWormStrutInstanced = (cap: number): THREE.InstancedMesh => {
       const mesh = new THREE.InstancedMesh(strutGeo, wormStrutMat, cap);
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-      mesh.setColorAt(0, _color.setHex(0xff5516));
+      mesh.setColorAt(0, _color.setHex(0xb68d76));
       if (mesh.instanceColor) mesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
       mesh.count = 0;
       mesh.frustumCulled = true;
@@ -497,14 +497,15 @@ export const ConstellationCanvas: React.FC<ConstellationCanvasProps> = ({
         if (ricciOn) {
           const avgRes = (nodeRes[aIdx] + nodeRes[bIdx]) * 0.5;
           const heat = Math.min(1, avgRes / Math.max(1, eps * 2.5));
-          wormColorsSrc[colOff] = 0.96;
-          wormColorsSrc[colOff + 1] = 0.62 - heat * 0.29;
-          wormColorsSrc[colOff + 2] = 0.04 + (1 - heat) * 0.08;
+          // Ricci heat: muted sage-grey (cool) to brick clay (hot), linear sRGB
+          wormColorsSrc[colOff] = 0.2 + heat * 0.36;
+          wormColorsSrc[colOff + 1] = 0.25 - heat * 0.1;
+          wormColorsSrc[colOff + 2] = 0.22 - heat * 0.12;
         } else {
-          // #B68D76 in linear sRGB
-          wormColorsSrc[colOff] = 1.0;
-          wormColorsSrc[colOff + 1] = 0.0908;
-          wormColorsSrc[colOff + 2] = 0.0075;
+          // #B68D76 (accent-muted family) in linear sRGB; the bright accent is reserved for hover/focus
+          wormColorsSrc[colOff] = 0.468;
+          wormColorsSrc[colOff + 1] = 0.266;
+          wormColorsSrc[colOff + 2] = 0.181;
         }
         totalWormStruts += 1;
       } else {
@@ -659,7 +660,7 @@ export const ConstellationCanvas: React.FC<ConstellationCanvasProps> = ({
         const colOff = i * 3;
         if (ricciOn) {
           const heat = Math.min(1, res * invRicci);
-          _color.setRGB(0.18 + heat * 0.82, 0.35 + (1 - heat) * 0.45, 0.9 - heat * 0.72);
+          _color.setRGB(0.24 + heat * 0.4, 0.3 - heat * 0.02, 0.36 - heat * 0.16);
           nodeColorsSrc[colOff] = _color.r;
           nodeColorsSrc[colOff + 1] = _color.g;
           nodeColorsSrc[colOff + 2] = _color.b;

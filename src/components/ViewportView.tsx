@@ -39,6 +39,8 @@ import {
   TileStatus,
 } from '../types/workbench';
 import { CameraPreset, ConstellationCanvas } from './ConstellationCanvas';
+import { LatticeExperimentPanel } from './LatticeExperimentPanel';
+import type { LatticeExperimentResult, LatticeLever } from '../engine/latticeExperiment';
 import { TelemetrySeriesConfig, WebGpuTelemetryGraph } from './WebGpuTelemetryGraph';
 
 interface ViewportViewProps {
@@ -73,6 +75,8 @@ interface ViewportViewProps {
   modality: ModalityKind;
   onChangeModality: (modality: ModalityKind) => void;
   onInjectAnomaly: () => void;
+  onRunExperiment?: (lever: LatticeLever, ticksPerArm: number) => Promise<LatticeExperimentResult>;
+  onApplyLever?: (lever: LatticeLever) => void;
   wgpuAdapterName: string | null;
   webgpuPrecompileStatus?: 'idle' | 'compiling' | 'ready' | 'cpu_fallback';
   webgpuPrecompileReport?: WebGpuPrecompileReport | null;
@@ -133,6 +137,8 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
   modality,
   onChangeModality,
   onInjectAnomaly,
+  onRunExperiment,
+  onApplyLever,
   wgpuAdapterName,
   webgpuPrecompileStatus = 'idle',
   webgpuPrecompileReport = null,
@@ -665,7 +671,7 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
                 />
               </div>
               <span className="truncate font-mono text-[11px] tabular-nums text-[#858B9D]">
-                {readbackSavedPct > 0 ? `−${readbackSavedPct}% bus` : 'prefix compact'}
+                {readbackSavedPct > 0 ? `${readbackSavedPct}% less readback` : 'prefix compact'}
               </span>
             </div>
           </button>
@@ -1887,6 +1893,10 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
           </div>
         </section>
       </div>
+
+      {onRunExperiment && onApplyLever && (
+        <LatticeExperimentPanel onRunExperiment={onRunExperiment} onApplyLever={onApplyLever} />
+      )}
 
       {/* Subtle Desktop Keyboard Shortcuts Footer */}
       <div className="hidden items-center justify-between border-t border-white/[0.05] pt-2 font-mono text-[10px] text-[#6E7485] lg:flex">

@@ -43,6 +43,7 @@ import {
 } from '../engine/qpuCatalogAndPricing';
 import { QUANTUM_CIRCUIT_PRESETS } from '../engine/quantumSolver';
 import { getWorkbenchSessionId } from '../lib/sessionId';
+import { HardwareFrontierPanel } from './HardwareFrontierPanel';
 import { QpuCardMarketTelemetry } from './QpuCardMarketTelemetry';
 import { getVendorBrandMeta, QpuVendorLogo } from './QpuVendorBrand';
 import type {
@@ -135,6 +136,9 @@ interface QuantumHardwareViewProps {
   onOpenPricing: () => void;
   onNavigateTab: (tab: NavTab) => void;
   onShowToast: (msg: string) => void;
+  /** Current Compiler composer circuit, used to score every QPU on the frontier. */
+  composerQasm?: string;
+  composerShots?: number;
 }
 
 type AvailabilityFilter = 'all' | QpuHardwareAvailability;
@@ -192,7 +196,10 @@ export const QuantumHardwareView: React.FC<QuantumHardwareViewProps> = ({
   onAdjustHeldShots,
   onOpenAuth,
   onOpenPricing,
+  onNavigateTab,
   onShowToast,
+  composerQasm,
+  composerShots,
 }) => {
   const allowance = useMemo(
     () => getTierMeshAllowance(userProfile, isSignedIn),
@@ -518,6 +525,18 @@ export const QuantumHardwareView: React.FC<QuantumHardwareViewProps> = ({
       QUANTUM_CIRCUIT_PRESETS[0],
     [jepaRecommendation.recommendedCircuitPresetId],
   );
+
+  const frontierSources = useMemo(() => {
+    const list: Array<{ id: string; label: string; qasm: string }> = [];
+    if (composerQasm && composerQasm.trim()) {
+      list.push({ id: 'composer', label: 'Your Compiler circuit', qasm: composerQasm });
+    }
+    list.push({ id: `preset_${matchedPreset.id}`, label: `Matched: ${matchedPreset.name}`, qasm: matchedPreset.qasm });
+    for (const p of QUANTUM_CIRCUIT_PRESETS) {
+      if (p.id !== matchedPreset.id) list.push({ id: `preset_${p.id}`, label: p.name, qasm: p.qasm });
+    }
+    return list;
+  }, [composerQasm, matchedPreset]);
 
   const memberActive = isSignedIn && hasActiveMembership(userProfile);
   const availableUserTokens = getTotalAvailableTokens(userProfile);
@@ -1076,6 +1095,15 @@ export const QuantumHardwareView: React.FC<QuantumHardwareViewProps> = ({
           )}
         </div>
       </section>
+
+      <HardwareFrontierPanel
+        systems={QPU_CATALOG_SYSTEMS}
+        selectedIds={selectedIds}
+        onToggleSystem={toggleSystemSelection}
+        sources={frontierSources}
+        defaultShots={composerShots ?? 1024}
+        onOpenCompiler={() => onNavigateTab('compiler')}
+      />
 
       {/* ===================================================================== */}
       {/* MAIN SPLIT WORKSPACE: CATALOG CARDS (8 COLS) + STICKY DOCK (4 COLS)   */}

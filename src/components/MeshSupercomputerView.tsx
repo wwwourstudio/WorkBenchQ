@@ -37,6 +37,8 @@ import {
 } from '../engine/meshSupercomputerEngine';
 import { TOKEN_FEE_SCHEDULE } from '../config/tiers';
 import { MeshNeuralTopologyCanvas } from './MeshNeuralTopologyCanvas';
+import { MeshChaosDrillPanel } from './MeshChaosDrillPanel';
+import type { ChaosDrillResult, ChaosIntensity } from '../engine/meshChaosDrill';
 import { TelemetrySeriesConfig, WebGpuTelemetryGraph } from './WebGpuTelemetryGraph';
 import { FtqcBackwardsPanel, type ImportedMeshTelemetrySignal } from './FtqcBackwardsPanel';
 import type { UniversalDomainId } from '../engine/agentJepaFabric';
@@ -62,9 +64,10 @@ interface MeshSupercomputerViewProps {
   onSyncAllOnline: () => Promise<void>;
   onTriggerBitFlip: (
     nodeId: string,
-    opts?: { qubitIndex?: number; burstCount?: number; modeOverride?: MeshBitFlipMode },
+    opts?: { qubitIndex?: number; burstCount?: number; modeOverride?: MeshBitFlipMode; pauli?: PauliBasis },
   ) => Promise<void>;
   onFlipAllLogicalX: () => Promise<void>;
+  onRunChaosDrill?: (opts: { rounds: number; intensity: ChaosIntensity; seed: number }) => ChaosDrillResult | null;
   onOpenQpuWizard: () => void;
   onOpenMeshSync: () => void;
   onOpenCompiler: () => void;
@@ -109,6 +112,7 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
   onSyncAllOnline,
   onTriggerBitFlip,
   onFlipAllLogicalX,
+  onRunChaosDrill,
   onOpenQpuWizard,
   onOpenMeshSync,
   onOpenCompiler,
@@ -1712,6 +1716,10 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
                 onClick={() => {
                   if (lq.hostNodeId !== 'unassigned') {
                     void onTriggerBitFlip(lq.hostNodeId, { qubitIndex: lq.logicalIndex });
+                  } else {
+                    onShowToast?.(
+                      `q[${lq.logicalIndex}] has no host QPU yet. Bootstrap online QPUs to map the register, then click again to inject a fault.`,
+                    );
                   }
                 }}
                 title={`Trigger ${bitFlipMode === 'fault_injection' ? `Pauli-${superState.pauliBasis} fault` : 'Logical X_L flip'} on ${lq.hostBackendId}`}
@@ -2087,6 +2095,22 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
           </div>
         </div>
       </section>
+
+      {onRunChaosDrill && (
+        <MeshChaosDrillPanel
+          hasOnlineNodes={superState.patches.length > 0}
+          onRunDrill={onRunChaosDrill}
+          onBootstrap={onSyncAllOnline}
+          onReplayFault={(fault) =>
+            onTriggerBitFlip(fault.nodeId, {
+              qubitIndex: fault.qubitIndex,
+              burstCount: fault.burst,
+              pauli: fault.pauli,
+              modeOverride: 'fault_injection',
+            })
+          }
+        />
+      )}
       </>
       )}
     </div>
