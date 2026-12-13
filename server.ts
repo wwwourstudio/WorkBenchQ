@@ -16,6 +16,7 @@ import { getDevMemoryPasskeyBackend, getFirestorePasskeyBackend } from './server
 import { createPasskeyRouter } from './server/passkeyRouter.ts';
 import { createZeptoProver, createZeptoRouter } from './server/zeptoProver.ts';
 import { createKernelsRouter, createMemoryKernelStore, seedKernels } from './server/kernelsRouter.ts';
+import { createDurableKernelStore } from './server/kernelsFirestore.ts';
 import { createQpuRouter } from './server/qpuProxy.ts';
 import { createResearchRouter } from './server/researchRouter.ts';
 import { createOpenAiMathRouter } from './server/openAiMathRouter.ts';
@@ -135,7 +136,12 @@ async function startServer() {
   app.use(
     '/api/kernels',
     createKernelsRouter({
-      store: createMemoryKernelStore(seedKernels(Date.now()), process.env.KERNELS_STORE_PATH?.trim() || undefined),
+      // Firestore in production (survives redeploys); memory or KERNELS_STORE_PATH locally.
+      // KERNELS_STORE=memory forces memory, KERNELS_STORE=firestore forces Firestore anywhere.
+      store:
+        (process.env.KERNELS_STORE?.trim() || (isProduction ? 'firestore' : 'memory')) === 'firestore'
+          ? createDurableKernelStore(seedKernels(Date.now()), process.env.KERNELS_STORE_PATH?.trim() || undefined)
+          : createMemoryKernelStore(seedKernels(Date.now()), process.env.KERNELS_STORE_PATH?.trim() || undefined),
       verifier: zeptoProver,
       identify: async (req) => {
         const user = await authenticateRequest(req);
