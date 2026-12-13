@@ -2947,7 +2947,7 @@ export default function App() {
             onSelectPlan={handleSelectPlan}
             onCancelMembership={handleCancelMembership}
             onBuyPaygTokens={handleBuyPaygTokens}
-            isSandboxBilling={sandboxBillingMode}
+            isSandboxBilling={sandboxBillingMode || !isAdminAccount}
           />
         </Suspense>
       )}

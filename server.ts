@@ -415,6 +415,11 @@ async function startServer() {
     res.json(result);
   });
 
+  // Unknown API routes answer JSON 404 instead of falling through to the app's HTML.
+  app.use('/api', (_req, res) => {
+    res.status(404).json({ error: 'No such API route.' });
+  });
+
   app.use((err: unknown, _req: express.Request, res: express.Response, next: express.NextFunction) => {
     if (err instanceof SyntaxError && 'body' in err) {
       res.status(400).json({ error: 'Malformed JSON request body.' });
