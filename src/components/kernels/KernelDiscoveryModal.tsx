@@ -111,7 +111,7 @@ export const KernelDiscoveryModal: React.FC<Props> = ({ discovery, displayName, 
             {outcome === 'solved'
               ? 'Your run solved an open kernel from the hub.'
               : 'Your run proved something no one had recorded yet.'}
-            {pledged > 0 && ` ${formatUsd(pledged)} in bounty pledges now go to the solver.`}
+            {pledged > 0 && ` ${formatUsd(pledged)} in bounty pledges are now credited to the solver. They are pledges only: no money moves until payments go live.`}
           </p>
 
           <div className="mt-4 rounded-xl border border-white/[0.08] bg-[#181A21] p-4">
