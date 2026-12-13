@@ -36,6 +36,7 @@ import {
   Sparkles,
   Square,
   Swords,
+  FlaskConical,
   Terminal,
   Trash2,
   Wrench,
@@ -103,6 +104,16 @@ import {
   useKnowledgeResearchSnapshot,
   wikiPaperToAttachment,
 } from '../engine/knowledgeBridge';
+import {
+  AgentArmyMissionControl,
+  MISSION_STEPS,
+  type MissionRunRecord,
+  type MissionStepState,
+  type MissionTargetMode,
+} from './AgentArmyMissionControl';
+import { KnowledgeRnaLabView } from './KnowledgeRnaLabView';
+import { Disclosure } from './neural/NeuralUi';
+import type { RnaOrganismId } from '../engine/rnaDesignEngine';
 import type { LocalChatMessage } from './ChatFirstView';
 import { MarkdownRenderer } from './MarkdownRenderer';
 import { MasteryCatalogStage, type MasteryLaunchTarget } from './MasteryCatalogStage';
@@ -261,7 +272,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
   const [inlineFollowupInput, setInlineFollowupInput] = useState('');
 
   // Article Reader state
-  const [showProofCode, setShowProofCode] = useState(true);
+  const [showProofCode, setShowProofCode] = useState(false);
   const [expandedQaIds, setExpandedQaIds] = useState<Record<string, boolean>>({});
   const [articleQuestion, setArticleQuestion] = useState('');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
@@ -286,6 +297,24 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
   const [studioDomain, setStudioDomain] = useState<WikiDomainId>('quantum_control');
   const [studioRunning, setStudioRunning] = useState<boolean>(false);
   const [studioResult, setStudioResult] = useState<LeanCompileRepairResponse | null>(null);
+
+  // Agent Army mission control state
+  const [missionSteps, setMissionSteps] = useState<MissionStepState[]>(() =>
+    MISSION_STEPS.map((m) => ({ ...m, status: 'pending' as const })),
+  );
+  const [missionRunning, setMissionRunning] = useState(false);
+  const [missionHistory, setMissionHistory] = useState<MissionRunRecord[]>([]);
+  const missionCancelRef = useRef(false);
+
+  // RNA Lab state
+  const [rnaCertifying, setRnaCertifying] = useState(false);
+  const [rnaHandoff, setRnaHandoff] = useState<{
+    name: string;
+    protein: string;
+    organism: RnaOrganismId;
+    seq: number;
+  } | null>(null);
+  const [rnaDesignLabel, setRnaDesignLabel] = useState<string | null>(null);
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const copilotEndRef = useRef<HTMLDivElement | null>(null);
@@ -453,6 +482,14 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
     return out;
   }, [papers, searchQuery]);
 
+  const activeFilterCount = useMemo(() => {
+    let n = 0;
+    if (libraryFilter !== 'all') n += 1;
+    if (domainFilter !== 'all') n += 1;
+    if (sortMode !== 'newest') n += 1;
+    return n;
+  }, [libraryFilter, domainFilter, sortMode]);
+
   const relatedPapers = useMemo(() => {
     if (!activePaper) return [];
     return findRelatedWikiArticles(activePaper, papers);
@@ -467,7 +504,13 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
 
   // Autonomous Verified Paper Drafting (Agent Army / Local Q15 command)
   const triggerAutonomousPaperWrite = useCallback(
-    async (opts?: { topic?: string; domainOverride?: WikiDomainId; exerciseAutoRepair?: boolean }) => {
+    async (opts?: {
+      topic?: string;
+      domainOverride?: WikiDomainId;
+      exerciseAutoRepair?: boolean;
+      /** Mission control reports its own progress, so skip the toast + stage jump. */
+      silent?: boolean;
+    }) => {
       if (draftingRef.current) return null;
       draftingRef.current = true;
       setIsDrafting(true);
@@ -500,7 +543,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
         });
 
         if (!result.paper) {
-          onShowToast('Candidate draft quarantined by Lean 4 Tier-1 gate.');
+          if (!opts?.silent) onShowToast('Candidate draft quarantined by Lean 4 Tier-1 gate.');
           return null;
         }
 
@@ -513,11 +556,13 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
             mode: 'auto_evolution',
           }),
         );
-        onSelectPaperId(result.paper.id);
-        onChangeStage('article');
-        onShowToast(
-          `Verified & published "${result.paper.theoremName}" (Gen #${result.paper.jepaGeneration})`,
-        );
+        if (!opts?.silent) {
+          onSelectPaperId(result.paper.id);
+          onChangeStage('article');
+          onShowToast(
+            `Verified & published "${result.paper.theoremName}" (Gen #${result.paper.jepaGeneration})`,
+          );
+        }
         return result.paper;
       } finally {
         draftingRef.current = false;
@@ -540,6 +585,229 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
       onChangeStage,
       onShowToast,
     ],
+  );
+
+  // --- Agent Army: one campaign, end to end, on local agents only ---
+  const setStep = useCallback(
+    (id: string, status: MissionStepState['status'], result?: string) => {
+      setMissionSteps((prev) =>
+        prev.map((st) => (st.id === id ? { ...st, status, result: result ?? st.result } : st)),
+      );
+    },
+    [],
+  );
+
+  const runMission = useCallback(
+    async (opts: { mode: MissionTargetMode; topic?: string; domain?: WikiDomainId }) => {
+      if (missionRunning || draftingRef.current) return;
+      missionCancelRef.current = false;
+      setMissionRunning(true);
+      setMissionSteps(MISSION_STEPS.map((m) => ({ ...m, status: 'pending' as const })));
+      const startedAtMs = Date.now();
+
+      const targetDomain =
+        opts.mode === 'weakest'
+          ? opts.domain ?? selectWeakestWikiDomain(papers).domain
+          : opts.mode === 'rna'
+          ? 'materials'
+          : undefined;
+      const topic =
+        opts.mode === 'topic'
+          ? opts.topic
+          : opts.mode === 'rna' && rnaDesignLabel
+          ? `Stability and fidelity bounds for the synthetic RNA construct "${rnaDesignLabel}"`
+          : undefined;
+      const targetLabel =
+        opts.mode === 'topic'
+          ? opts.topic ?? 'custom topic'
+          : opts.mode === 'rna'
+          ? rnaDesignLabel ?? 'RNA construct'
+          : WIKI_DOMAIN_META[(targetDomain ?? 'quantum_control') as WikiDomainId].label;
+
+      const cancelled = () => missionCancelRef.current;
+      const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+      try {
+        setStep('scope', 'running');
+        await pause(240);
+        const activeDivisions = army.divisions.filter((d) => d.active).length;
+        setStep(
+          'scope',
+          'done',
+          `${targetLabel} · ${activeDivisions} division(s), ${army.totalUnitsDeployed} units assigned.`,
+        );
+        if (cancelled()) return;
+
+        setStep('research', 'running');
+        await pause(260);
+        const related = papers.slice(0, 40).filter((p) => (targetDomain ? p.domain === targetDomain : true));
+        setStep(
+          'research',
+          'done',
+          `${related.length} related verified theorem(s) and ${savedReports.length} saved report(s) loaded as priors.`,
+        );
+        if (cancelled()) return;
+
+        setStep('formalize', 'running', 'Synthesizing a Pure Lean 4 Core candidate…');
+        setStep('verify', 'running', 'Compiling with CEGIS auto-repair…');
+        const paper = await triggerAutonomousPaperWrite({
+          topic,
+          domainOverride: targetDomain as WikiDomainId | undefined,
+          exerciseAutoRepair: true,
+          silent: true,
+        });
+
+        if (!paper) {
+          setStep('formalize', 'done', 'Candidate drafted.');
+          setStep('verify', 'failed', 'Tier-1 gate rejected the proof. Nothing was published.');
+          setStep('distill', 'skipped', 'Skipped — no verified proof to distill.');
+          setStep('file', 'skipped', 'Skipped — nothing to file.');
+          setMissionHistory((prev) =>
+            [
+              {
+                id: `m_${startedAtMs}`,
+                startedAtMs,
+                targetLabel,
+                outcome: 'quarantined' as const,
+                durationMs: Date.now() - startedAtMs,
+              },
+              ...prev,
+            ].slice(0, 20),
+          );
+          onShowToast('Campaign quarantined by the Lean 4 Tier-1 gate.');
+          return;
+        }
+
+        setStep('formalize', 'done', `Drafted \`${paper.theoremName}\` with a concrete witness.`);
+        setStep(
+          'verify',
+          'done',
+          `Tier-1 verified after ${paper.repairIterations} repair pass${paper.repairIterations === 1 ? '' : 'es'} · ${paper.compilerMode}.`,
+        );
+        setStep(
+          'distill',
+          'done',
+          `JEPA trained to Gen #${paper.jepaGeneration} · OOD ${paper.jepaOodBeforeQ15} → ${paper.jepaOodAfterQ15} Q15.`,
+        );
+        setStep('file', 'done', `Filed to the Verified Wiki and indexed in the library.`);
+
+        setMissionHistory((prev) =>
+          [
+            {
+              id: `m_${startedAtMs}`,
+              startedAtMs,
+              targetLabel,
+              outcome: 'published' as const,
+              theoremName: paper.theoremName,
+              paperId: paper.id,
+              generation: paper.jepaGeneration,
+              oodBefore: paper.jepaOodBeforeQ15,
+              oodAfter: paper.jepaOodAfterQ15,
+              durationMs: Date.now() - startedAtMs,
+            },
+            ...prev,
+          ].slice(0, 20),
+        );
+        onShowToast(`Campaign published "${paper.theoremName}" (Gen #${paper.jepaGeneration})`);
+      } finally {
+        setMissionRunning(false);
+        missionCancelRef.current = false;
+      }
+    },
+    [
+      missionRunning,
+      papers,
+      savedReports.length,
+      army.divisions,
+      army.totalUnitsDeployed,
+      rnaDesignLabel,
+      setStep,
+      triggerAutonomousPaperWrite,
+      onShowToast,
+    ],
+  );
+
+  // --- RNA Lab hand-offs ---
+  const handleResearchConstruct = useCallback(
+    (prompt: string) => {
+      knowledgeResearchStore.resetForNewResearch(prompt);
+      onChangeStage('research');
+      onShowToast('Construct handed to Deep Research — review the prompt and run it.');
+    },
+    [onChangeStage, onShowToast],
+  );
+
+  const handleCertifyConstruct = useCallback(
+    async (name: string, markdown: string) => {
+      if (rnaCertifying) return;
+      setRnaCertifying(true);
+      setRnaDesignLabel(name);
+      try {
+        const result = await formalizeSourceToWikiPaper({
+          ownerId: userProfile?.uid ?? 'local_lean_wiki',
+          title: `${name} — verified design record`,
+          prompt: `Formal design record for the synthetic RNA construct ${name}`,
+          markdown,
+          citations: [],
+          codeSteps: [],
+          envelope,
+          jepaState,
+          fabric,
+          latestReport,
+          existingPaperCount: papers.length,
+          onTeachJepa,
+        });
+
+        if (!result.paper) {
+          onShowToast('Lean 4 gate quarantined the design record. Opening Lean Studio to inspect.');
+          setStudioTitle(`${name} — verified design record`);
+          setStudioLeanSource(result.compileResult.repairedLeanSource || BROKEN_REPAIRABLE_LEAN);
+          setStudioWitnessSource(result.compileResult.repairedWitnessSource || '');
+          setStudioResult(result.compileResult);
+          onChangeStage('compiler');
+          return;
+        }
+
+        await onPublishPaper(result.paper);
+        onSelectPaperId(result.paper.id);
+        onChangeStage('article');
+        onShowToast(`Certified "${name}" into the Verified Wiki (Gen #${result.paper.jepaGeneration})`);
+      } catch {
+        onShowToast('Unable to certify this construct.');
+      } finally {
+        setRnaCertifying(false);
+      }
+    },
+    [
+      rnaCertifying,
+      userProfile?.uid,
+      envelope,
+      jepaState,
+      fabric,
+      latestReport,
+      papers.length,
+      onTeachJepa,
+      onPublishPaper,
+      onSelectPaperId,
+      onChangeStage,
+      onShowToast,
+    ],
+  );
+
+  const handleDiscussConstruct = useCallback(
+    (name: string, markdown: string) => {
+      setRnaDesignLabel(name);
+      onOpenChatWithAttachment(
+        {
+          kind: 'report',
+          id: `rna_${Date.now().toString(36)}`,
+          title: name,
+          summary: markdown.slice(0, 1800),
+        } satisfies ChatKnowledgeAttachment,
+        `Review this synthetic RNA construct design and flag anything risky.`,
+      );
+    },
+    [onOpenChatWithAttachment],
   );
 
   // Optional auto-evolve timer
@@ -864,7 +1132,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
 
   // --- Shared Left Pane Content (Desktop Rail + Mobile Drawer) ---
   const renderLibraryPane = (isMobileDrawer: boolean) => (
-    <div className="flex h-full min-h-0 flex-col bg-[#13151B]">
+    <div className="flex h-full min-h-0 flex-col bg-[#13151B]/75">
       {/* Top Studio Header & New Research CTA */}
       <div className="flex items-center justify-between gap-2 border-b border-white/[0.08] px-3.5 py-3">
         <div className="min-w-0">
@@ -954,7 +1222,14 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
         </div>
 
         {indexMode === 'library' && (
-          <div className="grid grid-cols-3 gap-1.5">
+          <details className="group rounded-lg border border-white/[0.08] bg-[#0D0F14]/70">
+            <summary className="flex cursor-pointer list-none items-center justify-between px-2.5 py-1.5 text-[11px] text-[#8C919F] hover:text-white">
+              <span>Filters &amp; sort</span>
+              <span className="font-mono text-[10px] text-[#7D8291]">
+                {activeFilterCount > 0 ? `${activeFilterCount} active` : 'default'}
+              </span>
+            </summary>
+            <div className="grid grid-cols-3 gap-1.5 px-1.5 pb-1.5">
             <select
               value={libraryFilter}
               onChange={(e) => setLibraryFilter(e.target.value as 'all' | 'wiki' | 'report')}
@@ -989,7 +1264,8 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
               <option value="jepa_impact">Impact</option>
               <option value="repairs">Repairs</option>
             </select>
-          </div>
+            </div>
+          </details>
         )}
       </div>
 
@@ -1237,7 +1513,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
       : null;
 
     return (
-      <div className="flex h-full min-h-0 flex-col bg-[#13151B]">
+      <div className="flex h-full min-h-0 flex-col bg-[#13151B]/75">
         {/* Dock Header */}
         <div className="flex items-center justify-between gap-2 border-b border-white/[0.08] px-3 py-2.5">
           <div className="grid flex-1 grid-cols-2 gap-0.5 rounded-lg border border-white/[0.08] bg-[#0D0F14] p-0.5 text-[11.5px] font-medium">
@@ -1705,9 +1981,35 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
                 </div>
               </>
             ) : (
-              <p className="text-xs text-[#8C919F]">
-                Select a Wiki paper or run Deep Research to inspect citations and formal certificates.
-              </p>
+              <div className="space-y-3">
+                <p className="text-xs leading-relaxed text-[#8C919F]">
+                  {stage === 'rna'
+                    ? 'Design a construct in the RNA Lab, then certify it to see its proof certificate here.'
+                    : stage === 'army'
+                    ? 'Deploy a campaign and the article it files will show its certificate here.'
+                    : stage === 'mastery'
+                    ? 'Pick a capability, then run Deep Research on it to populate this panel.'
+                    : 'Select a Wiki paper or run Deep Research to inspect citations and formal certificates.'}
+                </p>
+                <div className="space-y-1.5">
+                  <button
+                    type="button"
+                    onClick={() => onChangeStage('research')}
+                    className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-control px-3 py-2 text-xs font-medium text-white transition-colors hover:bg-accent"
+                  >
+                    <Compass className="h-3.5 w-3.5" />
+                    <span>Start Deep Research</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onChangeStage('army')}
+                    className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#181B24] px-3 py-2 text-xs font-medium text-[#D4D6DF] hover:border-white/25 hover:text-white"
+                  >
+                    <Swords className="h-3.5 w-3.5 text-emphasis" />
+                    <span>Let the army write one (0 tokens)</span>
+                  </button>
+                </div>
+              </div>
             )}
           </div>
         )}
@@ -1716,9 +2018,9 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
   };
 
   return (
-    <div className="flex h-[calc(100vh-58px)] min-h-[600px] w-full min-w-0 flex-col overflow-hidden bg-[#0D0F14] text-[#F4F5F7]">
+    <div className="flex h-[calc(100vh-58px)] min-h-[600px] w-full min-w-0 flex-col overflow-hidden text-[#F4F5F7]">
       {/* Unified Knowledge Studio Top Stage Header */}
-      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-white/[0.08] bg-[#13151B] px-3 py-2 sm:px-4">
+      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-white/[0.08] bg-[#13151B]/80 px-3 py-2 backdrop-blur-sm sm:px-4">
         <div className="flex min-w-0 items-center gap-2">
           <button
             type="button"
@@ -1743,6 +2045,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
                 { id: 'article', label: 'Verified Wiki', short: 'Wiki', icon: BookOpen },
                 { id: 'compiler', label: 'Lean Studio', short: 'Lean', icon: Wrench },
                 { id: 'army', label: 'Agent Army', short: 'Army', icon: Swords },
+                { id: 'rna', label: 'RNA Lab', short: 'RNA', icon: FlaskConical },
               ] as const
             ).map((item) => {
               const Icon = item.icon;
@@ -1831,14 +2134,15 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
           {stage === 'research' && (
             <div className="mx-auto w-full max-w-5xl space-y-5">
               {/* Header + Prompt Composer */}
-              <div className="rounded-xl border border-white/[0.08] bg-[#151821] p-4 sm:p-5">
+              <div className="rounded-xl border border-white/[0.08] bg-[#151821]/92 p-4 sm:p-5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h1 className="font-display text-lg font-semibold tracking-tight text-white sm:text-xl">
                       Deep Research & Formal Synthesis
                     </h1>
                     <p className="mt-0.5 text-xs text-[#9BA1B0]">
-                      Investigate architectures, QPU benchmarks, or Lean 4 specs—then certify straight into the Verified Wiki in one click.
+                      Ask a hard technical question. The studio researches it, then turns the answer into a
+                      Lean-verified Wiki article in one click.
                     </p>
                   </div>
                   <button
@@ -2006,7 +2310,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
 
               {/* Live Progress Banner */}
               {isResearchRunning && (
-                <div className="rounded-xl border border-line-strong bg-[#151821] p-4">
+                <div className="rounded-xl border border-line-strong bg-[#151821]/92 p-4">
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2 text-xs font-medium text-emphasis">
                       <Loader2 className="h-4 w-4 animate-spin" />
@@ -2034,7 +2338,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
 
               {/* Collaborative Plan Approval Card */}
               {research.phase === 'awaiting_plan_approval' && research.session && (
-                <div className="rounded-xl border border-line-strong bg-[#151821] p-5 space-y-4">
+                <div className="rounded-xl border border-line-strong bg-[#151821]/92 p-5 space-y-4">
                   <div className="flex items-center justify-between gap-2">
                     <h2 className="text-sm font-semibold text-white">Review Research Plan</h2>
                     <span className="font-mono text-[11px] text-amber-400">Awaiting Approval</span>
@@ -2073,7 +2377,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
               {research.session &&
                 research.session.reportMarkdown &&
                 research.phase !== 'awaiting_plan_approval' && (
-                  <div className="rounded-xl border border-white/[0.08] bg-[#151821]">
+                  <div className="rounded-xl border border-white/[0.08] bg-[#151821]/92">
                     {/* Sticky Report Action Ribbon */}
                     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] px-4 py-3 sm:px-5">
                       <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-[#8C919F] tabular-nums">
@@ -2286,7 +2590,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
               {activePaper ? (
                 <>
                   {/* Article Header */}
-                  <div className="rounded-xl border border-white/[0.08] bg-[#151821] p-5 sm:p-6">
+                  <div className="rounded-xl border border-white/[0.08] bg-[#151821]/92 p-5 sm:p-6">
                     <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-[#8C919F] tabular-nums">
                       <span className="text-emerald-400">Tier-1 Verified</span>
                       <span aria-hidden="true">·</span>
@@ -2375,7 +2679,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
                   </div>
 
                   {/* Abstract, Takeaways, Methodology & Telemetry */}
-                  <div className="space-y-5 rounded-xl border border-white/[0.08] bg-[#151821] p-5 sm:p-6">
+                  <div className="space-y-5 rounded-xl border border-white/[0.08] bg-[#151821]/92 p-5 sm:p-6">
                     <section>
                       <h2 className="text-sm font-semibold text-white">Abstract</h2>
                       <p className="mt-2 text-[14px] leading-relaxed text-[#D4D6DF]">
@@ -2414,7 +2718,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
                   </div>
 
                   {/* Pure Lean 4 Core Proof & Witness */}
-                  <div className="rounded-xl border border-white/[0.08] bg-[#151821] p-5 sm:p-6">
+                  <div className="rounded-xl border border-white/[0.08] bg-[#151821]/92 p-5 sm:p-6">
                     <div className="flex items-center justify-between gap-2">
                       <button
                         type="button"
@@ -2464,7 +2768,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
                   </div>
 
                   {/* Interactive Verified Q&A Section */}
-                  <div className="rounded-xl border border-white/[0.08] bg-[#151821] p-5 sm:p-6">
+                  <div className="rounded-xl border border-white/[0.08] bg-[#151821]/92 p-5 sm:p-6">
                     <div className="flex items-center justify-between gap-2">
                       <h2 className="text-sm font-semibold text-white">
                         Verified Proof Q&A ({activePaper.qaPairs.length})
@@ -2525,7 +2829,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
                   </div>
                 </>
               ) : (
-                <div className="rounded-xl border border-white/[0.08] bg-[#151821] p-10 text-center">
+                <div className="rounded-xl border border-white/[0.08] bg-[#151821]/92 p-10 text-center">
                   <p className="text-sm text-[#9BA1B0]">Select a verified paper from the library or publish one from Deep Research.</p>
                   <button
                     type="button"
@@ -2542,17 +2846,19 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
           {/* STAGE 3: LEAN 4 COMPILER & SELF-REPAIR STUDIO */}
           {stage === 'compiler' && (
             <div className="mx-auto w-full max-w-5xl space-y-5">
-              <div className="rounded-xl border border-white/[0.08] bg-[#151821] p-5 space-y-4">
+              <div className="rounded-xl border border-white/[0.08] bg-[#151821]/92 p-5 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h1 className="font-display text-lg font-semibold text-white">
                       Lean 4 Compiler & CEGIS Auto-Repair Studio
                     </h1>
                     <p className="mt-0.5 text-xs text-[#9BA1B0]">
-                      Draft or repair Pure Lean 4 Core theorems under Tier-1 axioms (`propext`, `Quot.sound`) and publish directly to Knowledge Studio.
+                      Write a theorem, let CEGIS repair it, and publish it once it passes the Tier-1 gate.
+                      Nothing with a `sorry` can be published.
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="font-mono text-[10.5px] text-[#7D8291]">Samples:</span>
                     <button
                       type="button"
                       onClick={() => {
@@ -2563,7 +2869,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
                       }}
                       className="h-8 rounded-lg border border-white/[0.1] bg-[#0D0F14] px-2.5 text-xs text-[#C8CDD8] hover:text-white"
                     >
-                      Load Broken Draft
+                      Repairable draft
                     </button>
                     <button
                       type="button"
@@ -2575,7 +2881,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
                       }}
                       className="h-8 rounded-lg border border-white/[0.1] bg-[#0D0F14] px-2.5 text-xs text-[#C8CDD8] hover:text-white"
                     >
-                      Load Quarantine Probe
+                      Unsound probe
                     </button>
                   </div>
                 </div>
@@ -2607,7 +2913,9 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
                 </div>
 
                 <label className="block space-y-1">
-                  <span className="font-mono text-[10.5px] text-[#8C919F]">Lean 4 Theorem Source</span>
+                  <span className="font-mono text-[10.5px] text-[#8C919F]">
+                    1 · Lean 4 theorem source
+                  </span>
                   <textarea
                     rows={10}
                     value={studioLeanSource}
@@ -2619,7 +2927,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
 
                 <label className="block space-y-1">
                   <span className="font-mono text-[10.5px] text-[#8C919F]">
-                    Optional NonVacuityAudit Witness (auto-synthesized if empty)
+                    2 · Concrete witness — optional, auto-synthesized when left empty
                   </span>
                   <textarea
                     rows={4}
@@ -2699,8 +3007,46 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
 
           {/* STAGE 4: AGI AGENT ARMY */}
           {stage === 'army' && (
-            <div className="mx-auto max-w-5xl">
-              <WikiAgentArmyPanel
+            <div className="mx-auto max-w-5xl space-y-4">
+              <AgentArmyMissionControl
+                running={missionRunning}
+                steps={missionSteps}
+                history={missionHistory}
+                activeUnits={army.totalUnitsDeployed}
+                generation={fabric.generation}
+                verifiedStreak={army.freivaldsStreak}
+                papers={papers}
+                weakestDomain={selectWeakestWikiDomain(papers).domain}
+                autoEvolve={autoEvolve}
+                secondsToNextWrite={secondsToNextWrite}
+                onToggleAutoEvolve={() => {
+                  setAutoEvolve((v) => !v);
+                  setSecondsToNextWrite(CADENCE_SECONDS[army.cadence]);
+                }}
+                onRunMission={runMission}
+                onCancelMission={() => {
+                  missionCancelRef.current = true;
+                  onShowToast('Campaign will stop after the current step.');
+                }}
+                onOpenPaper={(paperId) => {
+                  onSelectPaperId(paperId);
+                  onChangeStage('article');
+                }}
+                onOpenRnaLab={() => onChangeStage('rna')}
+                onResearchTopic={(topic) => {
+                  knowledgeResearchStore.resetForNewResearch(topic);
+                  onChangeStage('research');
+                }}
+                rnaHandoffLabel={rnaDesignLabel}
+              />
+
+              <div className="rounded-xl border border-white/[0.08] bg-[#151821]/92 px-5">
+                <Disclosure
+                  title="Full army roster, divisions & telemetry"
+                  summary={`${army.divisions.filter((d) => d.active).length}/5 divisions active`}
+                  className="border-t-0"
+                >
+                  <WikiAgentArmyPanel
                 army={army}
                 papers={papers}
                 fabric={fabric}
@@ -2741,9 +3087,23 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
                     onChangeStage('article');
                   }
                 }}
-                onNavigate={onNavigate}
-              />
+                    onNavigate={onNavigate}
+                  />
+                </Disclosure>
+              </div>
             </div>
+          )}
+
+          {/* STAGE 5: SYNTHETIC RNA LAB */}
+          {stage === 'rna' && (
+            <KnowledgeRnaLabView
+              onShowToast={onShowToast}
+              onResearchConstruct={handleResearchConstruct}
+              onCertifyConstruct={handleCertifyConstruct}
+              onDiscussConstruct={handleDiscussConstruct}
+              certifying={rnaCertifying}
+              incomingDesign={rnaHandoff}
+            />
           )}
         </div>
 
