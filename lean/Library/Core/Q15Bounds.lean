@@ -336,4 +336,80 @@ theorem clampStepQ15_between (pred target alphaQ15 : Int)
       clampQ15_of_mem (x := pred + q) (by unfold Q15_MIN Q15_MAX; omega)]
     omega
 
+/-! ### Zeptoverse 3-bit residual wire
+
+Code `0` is a silent tick (nothing sent). A non-zero delta is clamped to the envelope
+`[-m, m]` and rounded to one of seven levels `(k - 4) * m / 3`, `k ∈ [1, 7]`. Sender and
+receiver both advance on the decoded value, so a 3-bit packet is all the receiver needs. -/
+
+/-- Clamp into `[lo, hi]`. -/
+def clampTo (lo hi x : Int) : Int :=
+  if x < lo then lo else if x > hi then hi else x
+
+theorem clampTo_bounded {lo hi : Int} (h : lo ≤ hi) (x : Int) :
+    lo ≤ clampTo lo hi x ∧ clampTo lo hi x ≤ hi := by
+  unfold clampTo
+  by_cases h1 : x < lo
+  · simp only [h1, if_true]; omega
+  · by_cases h2 : x > hi
+    · simp only [h1, h2, if_true, if_false]; omega
+    · simp only [h1, h2, if_false]; omega
+
+/-- 3-bit residual code: `0` silent, `1..7` levels. -/
+def encodeResidual3 (d m : Int) : Int :=
+  if d = 0 then 0
+  else
+    let m' := clampTo 1 Q15_MAX m
+    let dc := clampTo (-m') m' d
+    clampTo 1 7 (4 + (6 * dc + m') / (2 * m'))
+
+/-- Decoded residual for a 3-bit code. -/
+def decodeResidual3 (k m : Int) : Int :=
+  let k' := clampTo 0 7 k
+  if k' = 0 then 0 else ((k' - 4) * clampTo 1 Q15_MAX m) / 3
+
+/-- Receiver step: shared prediction plus decoded packet, saturated to Q15. -/
+def applyResidual3 (pred k m : Int) : Int :=
+  clampQ15 (clampQ15 pred + decodeResidual3 k m)
+
+/-- Every code fits in 3 bits. -/
+theorem encodeResidual3_range (d m : Int) :
+    0 ≤ encodeResidual3 d m ∧ encodeResidual3 d m ≤ 7 := by
+  unfold encodeResidual3
+  by_cases hd : d = 0
+  · simp only [hd, if_true]; omega
+  · simp only [hd, if_false]
+    have := clampTo_bounded (lo := 1) (hi := 7) (by omega)
+      (4 + (6 * clampTo (-clampTo 1 Q15_MAX m) (clampTo 1 Q15_MAX m) d + clampTo 1 Q15_MAX m) /
+        (2 * clampTo 1 Q15_MAX m))
+    omega
+
+/-- A zero residual is never sent, and the silent code decodes to zero. -/
+theorem encodeResidual3_silent (m : Int) : encodeResidual3 0 m = 0 := by
+  simp [encodeResidual3]
+
+theorem decodeResidual3_silent (m : Int) : decodeResidual3 0 m = 0 := by
+  simp [decodeResidual3, clampTo]
+
+/-- A decoded packet never leaves the envelope `[-m, m]` (for an envelope inside Q15). -/
+theorem decodeResidual3_bounded (k m : Int) (h1 : 1 ≤ m) (h2 : m ≤ Q15_MAX) :
+    -m ≤ decodeResidual3 k m ∧ decodeResidual3 k m ≤ m := by
+  unfold decodeResidual3
+  have hm : clampTo 1 Q15_MAX m = m := by
+    unfold clampTo
+    have : ¬ m < 1 := by omega
+    have : ¬ m > Q15_MAX := by omega
+    simp only [*, if_false]
+  rw [hm]
+  have hk := clampTo_bounded (lo := 0) (hi := 7) (by omega) k
+  generalize clampTo 0 7 k = k' at hk ⊢
+  have : k' = 0 ∨ k' = 1 ∨ k' = 2 ∨ k' = 3 ∨ k' = 4 ∨ k' = 5 ∨ k' = 6 ∨ k' = 7 := by omega
+  rcases this with h | h | h | h | h | h | h | h <;> subst h <;> simp <;> omega
+
+/-- The receiver's state stays in Q15 whatever packet arrives. -/
+theorem applyResidual3_bounded (pred k m : Int) :
+    Q15_MIN ≤ applyResidual3 pred k m ∧ applyResidual3 pred k m ≤ Q15_MAX := by
+  unfold applyResidual3
+  exact clampQ15_bounded _
+
 end Library.Core.Q15Bounds

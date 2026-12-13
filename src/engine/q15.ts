@@ -67,6 +67,46 @@ export function mixU32(a: number, b: number): number {
   return (x ^ (x >>> 16)) >>> 0;
 }
 
+/** Floor division for a positive divisor (Lean `Int` `/`, Python `//`, Rust `div_euclid`). */
+function floorDiv(a: number, b: number): number {
+  return Math.floor(a / b);
+}
+
+/** Code 0 means "nothing sent" (silent tick); codes 1..7 carry a residual. */
+export const RESIDUAL3_SILENT = 0;
+
+/**
+ * Zeptoverse 3-bit residual codec (Lean `encodeResidual3` / `decodeResidual3`).
+ *
+ * A non-zero delta is clamped to the envelope [-maxDelta, maxDelta] and rounded to one of
+ * seven levels, `floor((code - 4) * maxDelta / 3)` for code 1..7, i.e. -maxDelta, -2/3, -1/3,
+ * 0, +1/3, +2/3 of the envelope. Sender and receiver both advance on the *decoded* value, so
+ * they stay bit-identical; the rounding error stays in the next tick's residual and is sent
+ * then (error feedback) instead of being lost. Integer-only, so it is also a SNARK circuit.
+ */
+export function encodeResidual3(deltaQ15: number, maxDeltaQ15: number): number {
+  const d = Math.trunc(deltaQ15);
+  if (d === 0) return RESIDUAL3_SILENT;
+  const m = clampQ15(maxDeltaQ15, 1, Q15_MAX);
+  const dc = clampQ15(d, -m, m);
+  // round(3*dc/m), ties up, lands in [-3, 3] for dc in [-m, m]; the clamp only guards the contract.
+  const r = floorDiv(6 * dc + m, 2 * m);
+  return clampQ15(4 + r, 1, 7);
+}
+
+/** Inverse of `encodeResidual3`; always within [-maxDelta, maxDelta] (Lean `decodeResidual3_bounded`). */
+export function decodeResidual3(code: number, maxDeltaQ15: number): number {
+  const k = clampQ15(code, 0, 7);
+  if (k === RESIDUAL3_SILENT) return 0;
+  const m = clampQ15(maxDeltaQ15, 1, Q15_MAX);
+  return floorDiv((k - 4) * m, 3) + 0;
+}
+
+/** One receiver step: apply a 3-bit packet to the shared prediction. */
+export function applyResidual3(predQ15: number, code: number, maxDeltaQ15: number): number {
+  return clampQ15(clampQ15(predQ15) + decodeResidual3(code, maxDeltaQ15));
+}
+
 export interface ShardEnvelopeQ15 {
   epsQ15: number;
   maxSqErrQ15: number;

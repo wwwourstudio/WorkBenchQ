@@ -71,6 +71,8 @@ export interface SpeculativeBranchState {
 
 export interface StepBatchReport {
   tick: number;
+  /** Lanes that advanced on the 3-bit wire this tick (rollback lanes resync exactly instead). */
+  wireTransitions?: WireTransition[];
   backend: ComputeBackendKind;
   parityVerified: boolean;
   gpuDigestHex: string;
@@ -111,8 +113,27 @@ export interface SealedWindowHeader {
   tampered: boolean;
   byzantineInjected: boolean;
   verificationValid: boolean;
-  snarkStatus: 'verified' | 'proving' | 'rejected';
+  /**
+   * Groth16 receipt for this window's 3-bit wire (zk/circuits/zepto_window.circom).
+   * proving: sent to the prover. verified: the proof checked and the receiver's own commitments
+   * matched. rejected: the proof, the commitments or the witness failed. skipped: not sampled
+   * (the prover was busy). unavailable: no prover reachable. Only `verified` windows are final.
+   */
+  snarkStatus: 'proving' | 'verified' | 'rejected' | 'skipped' | 'unavailable';
+  /** Measured proving time on the server; 0 until a proof exists. */
   proofLatencyMs: number;
+  /** 3-bit lanes covered by the receipt (non-rollback lanes of the sealing tick, at most 64). */
+  snarkLanes?: number;
+  /** Why the window is not verified, when it is not. */
+  snarkNote?: string;
+}
+
+/** One lane of the 3-bit wire on one tick: what the sender predicted, saw, and sent. */
+export interface WireTransition {
+  tileId: number;
+  pred: number;
+  actual: number;
+  code: number;
 }
 
 export interface FederatedNodeState {

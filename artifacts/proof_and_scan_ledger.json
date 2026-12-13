@@ -4,10 +4,10 @@
     "forbidden_tokens_clean": true,
     "non_vacuity_witness_count": 11,
     "quarantine_isolated": true,
-    "theorem_count": 32,
-    "tier1_count": 31
+    "theorem_count": 38,
+    "tier1_count": 37
   },
-  "manifest_lock_sha256": "8b48709990c155b7db7ec6ac43701ca5d8a2ad0e282fa7ac60b91864539a850a",
+  "manifest_lock_sha256": "990bd325071517891a360bcb95e13b76406f631566466331c0229e0743048163",
   "numerical_scan_section": {
     "domain_id": "quantum_control",
     "epistemic_mode": "numerical_scan",

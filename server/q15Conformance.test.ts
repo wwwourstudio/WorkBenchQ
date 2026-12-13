@@ -3,7 +3,16 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { clampQ15, clampStepQ15, jepaBatchClosedLoopCpu, mulQ15, quantizeQ15 } from '../src/engine/q15.ts';
+import {
+  applyResidual3,
+  clampQ15,
+  clampStepQ15,
+  decodeResidual3,
+  encodeResidual3,
+  jepaBatchClosedLoopCpu,
+  mulQ15,
+  quantizeQ15,
+} from '../src/engine/q15.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const vectorsPath = path.resolve(here, '..', 'artifacts', 'q15_conformance_v1.txt');
@@ -32,6 +41,36 @@ test('clampStepQ15 matches the cross-runtime vectors bit-for-bit', () => {
     const [, p, t, a, out] = l.split(/\s+/).map(Number);
     assert.equal(clampStepQ15(p, t, a), out, l);
   }
+});
+
+test('the 3-bit residual codec matches the cross-runtime vectors bit-for-bit', () => {
+  const r3 = lines.filter((x) => x.startsWith('r3 '));
+  assert.ok(r3.length > 2000);
+  for (const l of r3) {
+    const [, d, m, pred, code, dec, app] = l.split(/\s+/).map(Number);
+    assert.equal(encodeResidual3(d, m), code, l);
+    assert.equal(decodeResidual3(code, m), dec, l);
+    assert.equal(applyResidual3(pred, code, m), app, l);
+  }
+});
+
+test('a receiver holding only 3-bit packets tracks the sender exactly, and error feedback converges', () => {
+  // Sender sees the true signal; both sides advance on the decoded packet only.
+  const m = 512;
+  let sender = 0;
+  let receiver = 0;
+  let maxLag = 0;
+  for (let t = 0; t < 400; t++) {
+    const truth = Math.round(9000 * Math.sin(t / 25));
+    const delta = clampQ15(truth - sender, -m, m);
+    const code = encodeResidual3(delta, m);
+    sender = applyResidual3(sender, code, m);
+    receiver = applyResidual3(receiver, code, m); // receiver never sees `truth` or `delta`
+    assert.equal(receiver, sender);
+    if (t > 40) maxLag = Math.max(maxLag, Math.abs(truth - sender));
+  }
+  // Slew-limited by m per tick; the residual stays within one level plus the signal's own step.
+  assert.ok(maxLag <= m, `lag ${maxLag}`);
 });
 
 test('jepaBatchClosedLoopCpu reproduces every closed-loop digest', () => {
