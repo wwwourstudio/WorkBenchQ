@@ -38,6 +38,7 @@ const DOMAIN_ORDER: UniversalDomainId[] = [
   'dynamical_physics',
   'robotics_control',
   'materials_lattice',
+  'openai_math_lean',
   'custom_import',
 ];
 

@@ -1,13 +1,12 @@
 export type NavTab =
   | 'chat'
   | 'research'
-  | 'architect'
+  | 'qpus'
   | 'mesh'
   | 'neural'
   | 'overview'
   | 'viewport'
   | 'compiler'
-  | 'sweeps'
   | 'audit'
   | 'releases'
   | 'account';
@@ -197,6 +196,8 @@ export interface QuantumCircuitPreset {
   name: string;
   category: 'QAOA' | 'VQE' | 'Entanglement' | 'Oracle' | 'QEC';
   numQubits: number;
+  gateCount: number;
+  errorThresholdPct: number;
   description: string;
   qasm: string;
 }
@@ -1087,6 +1088,134 @@ export interface BackendEvolutionSnapshot {
   evaluatedAtMs: number;
 }
 
+// --- Quantum Hardware Catalog, JEPA Mesh Selector & Direct API 25/75 Settlement ---
 
+export type QpuHardwareAvailability = 'available_now' | 'upcoming';
 
+export type QpuHardwareModality =
+  | 'superconducting'
+  | 'trapped_ion'
+  | 'neutral_atom'
+  | 'photonic'
+  | 'annealing';
 
+export type QpuProblemDomain =
+  | 'metals_catalysis'
+  | 'battery_chemistry'
+  | 'optimization_qaoa'
+  | 'qec_fault_tolerant'
+  | 'cryptography_factoring'
+  | 'fluid_cfd_materials'
+  | 'quantum_ml_sampling';
+
+export interface QpuCatalogPricing {
+  perTaskUsd: number;
+  perShotUsd: number;
+  per1kShotsUsd: number;
+  tokensPer1kShots: number;
+  billingUnitNote: string;
+}
+
+export interface QpuCatalogSystem {
+  id: string;
+  name: string;
+  vendorName: string;
+  apiSettlementCompany: string;
+  providerId: QpuProviderId;
+  backendId: string;
+  availability: QpuHardwareAvailability;
+  releaseWindow: string;
+  hardwareModality: QpuHardwareModality;
+  meshModality: ModalityKind;
+  architecture: string;
+  physicalQubits: number;
+  logicalQubitsEstimate: number;
+  connectivity: string;
+  t1Us: number;
+  t2Us: number;
+  twoQubitErrorPct: number;
+  gateTimeLabel: string;
+  nativeGates: string;
+  bestDomains: QpuProblemDomain[];
+  summary: string;
+  endpointUrl: string;
+  pricing: QpuCatalogPricing;
+}
+
+export interface QpuProviderSplitShare {
+  providerId: QpuProviderId;
+  companyName: string;
+  systemIds: string[];
+  weightPct: number;
+  payoutUsd: number;
+  tokenShare: number;
+  apiConfigured: boolean;
+}
+
+export interface TokenPurchaseSettlementReceipt {
+  settlementId: string;
+  createdAtIso: string;
+  kind: 'token_purchase' | 'qpu_api_dispatch';
+  packId?: string;
+  tokensAmount: number;
+  grossUsd: number;
+  platformFeePct: number;
+  qpuApiPayoutPct: number;
+  platformFeeUsd: number;
+  qpuApiPayoutUsd: number;
+  selectedSystemIds: string[];
+  problemQuery?: string;
+  providerSplits: QpuProviderSplitShare[];
+  settlementHash: string;
+}
+
+export type JepaProblemCategory =
+  | 'materials_science'
+  | 'optimization'
+  | 'molecular_simulation'
+  | 'qec_research'
+  | 'general_quantum';
+
+export type JepaRefinementMode =
+  | 'balanced'
+  | 'lower_cost'
+  | 'max_fidelity'
+  | 'live_only'
+  | 'include_upcoming';
+
+export interface JepaMeshSystemRole {
+  systemId: string;
+  role: string;
+  shotSharePct: number;
+  fitScore: number;
+}
+
+export interface JepaMeshRecommendation {
+  query: string;
+  matchedDomain: QpuProblemDomain;
+  domainLabel: string;
+  problemCategory: JepaProblemCategory;
+  problemCategoryLabel: string;
+  recommendedAnsatz: string;
+  connectivityRequirement: string;
+  maxTwoQubitErrorPct: number;
+  recommendedCircuitPresetId: string;
+  optimizationObjective: JepaRefinementMode;
+  constraintNotes: string[];
+  headline: string;
+  reasoning: string;
+  recommendedSystemIds: string[];
+  systemRoles: JepaMeshSystemRole[];
+  estimatedQubitsNeeded: number;
+  estimatedShotsPerRun: number;
+  estimatedTokensPerRun: number;
+  estimatedGrossUsdPerRun: number;
+  platformCut25Usd: number;
+  qpuApiPayout75Usd: number;
+  q15EnvelopeSuggestion: {
+    epsQ15: number;
+    maxDeltaQ15: number;
+    maxResyncTicks: number;
+    regime: CouplingRegime;
+  };
+}
