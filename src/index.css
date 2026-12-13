@@ -979,3 +979,92 @@
     transform: none;
   }
 }
+
+/* Chat: working strip — a light sweep across the active phase segment. */
+@keyframes wb-phase-sweep {
+  0% { left: -50%; }
+  100% { left: 100%; }
+}
+.wb-phase-sweep {
+  background: linear-gradient(90deg, transparent, rgba(255, 85, 22, 0.95), transparent);
+  animation: wb-phase-sweep 1.3s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+
+/* Status text that reads as "in progress" without a spinner. */
+@keyframes wb-text-shimmer {
+  0% { background-position: 120% 0; }
+  100% { background-position: -20% 0; }
+}
+.wb-text-shimmer {
+  background: linear-gradient(90deg, #7f8596 0%, #7f8596 40%, #eef0f5 50%, #7f8596 60%, #7f8596 100%);
+  background-size: 250% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: wb-text-shimmer 2.2s linear infinite;
+}
+
+@keyframes wb-pop-in {
+  0% { opacity: 0; transform: scale(0.4); }
+  70% { opacity: 1; transform: scale(1.15); }
+  100% { transform: scale(1); }
+}
+.wb-pop-in {
+  animation: wb-pop-in 360ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+/* Chat: suggestion cards and follow-up chips. */
+@keyframes wb-rise-in {
+  0% { opacity: 0; transform: translateY(10px) scale(0.985); filter: blur(3px); }
+  100% { opacity: 1; transform: none; filter: none; }
+}
+.wb-rise-in {
+  animation: wb-rise-in 520ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.wb-idea-card {
+  transition:
+    transform 260ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    border-color 200ms ease,
+    background-color 200ms ease,
+    box-shadow 260ms ease;
+}
+.wb-idea-card:hover:not(:disabled) {
+  transform: translateY(-2px);
+  box-shadow: 0 14px 30px -18px rgba(255, 85, 22, 0.55);
+}
+.wb-idea-card .wb-idea-arrow {
+  transition: transform 260ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity 200ms ease;
+}
+.wb-idea-card:hover .wb-idea-arrow,
+.wb-idea-card:focus-visible .wb-idea-arrow {
+  transform: translate(2px, -2px);
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wb-phase-sweep,
+  .wb-text-shimmer,
+  .wb-pop-in,
+  .wb-rise-in {
+    animation: none;
+  }
+  .wb-text-shimmer {
+    color: #9aa0b0;
+    background: none;
+  }
+  .wb-idea-card:hover:not(:disabled) {
+    transform: none;
+  }
+}
+
+@keyframes wb-mark-breathe {
+  0%, 100% { box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 0 0 0 rgba(255, 85, 22, 0.45); }
+  50% { box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 0 0 6px rgba(255, 85, 22, 0); }
+}
+.wb-mark-breathe {
+  animation: wb-mark-breathe 1.6s ease-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .wb-mark-breathe { animation: none; }
+}
