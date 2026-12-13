@@ -139,6 +139,21 @@ export function describeQ15Kernel(envelope: ZeptoEnvelope, bucket: number): { ti
   };
 }
 
+/**
+ * True when regime `a` is at least as strong as regime `b`: the same clamp m, an eps no looser and
+ * a silent bucket no lower. A dominated run adds nothing new, so the registry folds it into the
+ * kernel that already covers it instead of recording a near-duplicate.
+ */
+export function regimeCovers(
+  a: { envelope: ZeptoEnvelope; silentPct: number },
+  b: { envelope: ZeptoEnvelope; silentPct: number },
+): boolean {
+  const ba = silentBucket(a.silentPct);
+  const bb = silentBucket(b.silentPct);
+  if (ba === null || bb === null) return false;
+  return a.envelope.maxDeltaQ15 === b.envelope.maxDeltaQ15 && a.envelope.epsQ15 <= b.envelope.epsQ15 && ba >= bb;
+}
+
 export function meetsTarget(target: KernelTarget, envelope: ZeptoEnvelope, codes: number[]): boolean {
   if (target.maxDeltaQ15 !== undefined && target.maxDeltaQ15 !== envelope.maxDeltaQ15) return false;
   if (envelope.epsQ15 > target.maxEpsQ15) return false;

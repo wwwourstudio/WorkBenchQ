@@ -1558,10 +1558,11 @@ class SimulationStore {
         const current = this.state.sealedWindows.find((w) => w.windowId === header.windowId);
         // A chaos action may already have marked this window; do not overwrite that.
         if (current && current.verificationValid) this.patchWindow(header.windowId, outcome);
-        // A verified receipt on a window the guardrail auditor passed may uncover a Kernel of Truth.
+        // A verified receipt on a window the guardrail auditor passed may be a Kernel of Truth. It is
+        // kept on this device as a candidate; the user decides whether to claim it.
         if (receipt && outcome.snarkStatus === 'verified' && current) {
           const guardrailPassed = current.verificationValid && !current.tampered && !current.byzantineInjected;
-          void submitVerifiedWindow(receipt, guardrailPassed);
+          submitVerifiedWindow(receipt, guardrailPassed);
         }
       })
       .finally(() => {

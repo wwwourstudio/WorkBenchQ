@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Coins, Crosshair, Gem, Lock, Plus, Search, ShieldCheck } from 'lucide-react';
+import { Coins, Crosshair, Download, Gem, Lock, Plus, Search, ShieldCheck, Sparkles, Upload, X } from 'lucide-react';
 import {
   formatUsd,
   totalPledgedCents,
@@ -8,10 +8,18 @@ import {
   type PublicKernel,
 } from '../../engine/kernelsOfTruth.ts';
 import {
+  claimCandidate,
   claimSecretFor,
+  dismissCandidate,
+  exportClaimKeys,
   huntKernel,
+  importClaimKeys,
+  listCandidates,
   listKernels,
+  listMySolvedKernelIds,
+  onCandidatesChanged,
   onKernelDiscovered,
+  type KernelCandidate,
   pledgeBounty,
   postKernel,
   setKernelCredit,
@@ -34,6 +42,8 @@ interface Props {
   displayName: string | null;
   onRequireAuth(reason: string): void;
   onOpenAudit(): void;
+  /** Hunt an open kernel: set the simulation to its envelope and open the lattice. */
+  onHunt(kernel: PublicKernel): void;
   /** Kernel to scroll to and expand (from the discovery modal). */
   focusKernelId?: string | null;
 }
@@ -122,15 +132,19 @@ const KernelCard: React.FC<{
   focused: boolean;
   isSignedIn: boolean;
   displayName: string | null;
+  /** The signed-in account solved this kernel (credit works without this browser's claim key). */
+  solvedByMe: boolean;
   onUpdate(k: PublicKernel): void;
   onRequireAuth(reason: string): void;
-}> = ({ kernel, focused, isSignedIn, displayName, onUpdate, onRequireAuth }) => {
+  onHunt(k: PublicKernel): void;
+}> = ({ kernel, focused, isSignedIn, displayName, solvedByMe, onUpdate, onRequireAuth, onHunt }) => {
   const [pledging, setPledging] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const ref = React.useRef<HTMLElement | null>(null);
   const pledged = totalPledgedCents(kernel);
   const secret = claimSecretFor(kernel.id);
+  const canCredit = Boolean(secret) || solvedByMe;
   const solved = kernel.status === 'solved';
 
   useEffect(() => {
@@ -220,7 +234,15 @@ const KernelCard: React.FC<{
 
       {!solved && (
         <div className="mt-3 flex flex-wrap gap-2">
-          <Button size="sm" icon={<Crosshair className="h-3.5 w-3.5" />} busy={busy} onClick={() => void act(() => huntKernel(kernel.id))}>
+          <Button size="sm" icon={<Crosshair className="h-3.5 w-3.5" />} busy={busy} onClick={() =>
+              void act(async () => {
+                const k = await huntKernel(kernel.id);
+                onHunt(k);
+                return k;
+              })
+            }
+            title="Set the simulation to this target's envelope and open the lattice"
+          >
             Hunt this
           </Button>
           <Button
@@ -293,7 +315,7 @@ const KernelCard: React.FC<{
         ) : (
           <p className="mt-2 text-[12.5px] text-[#8E94A4]">No pledges yet.</p>
         )}
-        {solved && secret && (
+        {solved && canCredit && (
           <div className="mt-3 flex flex-wrap items-center gap-2 text-[12px] text-[#A3A8B6]">
             <span>You solved this. Credit:</span>
             <CreditPicker
@@ -304,7 +326,7 @@ const KernelCard: React.FC<{
                   onRequireAuth('Sign in with the account that solved this kernel to show your name.');
                   return;
                 }
-                void act(() => setKernelCredit(kernel.id, secret, mode, displayName ?? undefined));
+                void act(() => setKernelCredit(kernel.id, secret ?? '', mode, displayName ?? undefined));
               }}
             />
           </div>
@@ -312,6 +334,105 @@ const KernelCard: React.FC<{
       </Disclosure>
       {error && <p role="alert" className="mt-2 text-[12px] text-rose-300">{error}</p>}
     </article>
+  );
+};
+
+const CandidatesPanel: React.FC<{ onClaimed(): void }> = ({ onClaimed }) => {
+  const [candidates, setCandidates] = useState<KernelCandidate[]>(() => listCandidates());
+  const [busy, setBusy] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  useEffect(() => onCandidatesChanged(setCandidates), []);
+  if (candidates.length === 0) return null;
+
+  const claim = async (fp: string) => {
+    setBusy(fp);
+    setNote(null);
+    try {
+      const r = await claimCandidate(fp);
+      if (r.outcome === 'known') setNote(`Already recorded${r.kernel ? ` as “${r.kernel.title}”` : ''}. Nothing new was added.`);
+      else if (r.outcome === 'not_a_kernel') setNote('That window no longer counts as a kernel.');
+      onClaimed();
+    } catch (e) {
+      setNote(e instanceof Error ? e.message : 'Could not claim it.');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <Panel>
+      <PanelHeader
+        icon={<Sparkles className="h-4 w-4" />}
+        title={`Your candidates (${candidates.length})`}
+        description="Verified windows from your runs that could solve or discover a kernel. They stay on this device until you claim one."
+      />
+      <ul className="mt-3 divide-y divide-white/[0.06]">
+        {candidates.map((c) => (
+          <li key={c.fingerprint} className="flex flex-wrap items-center justify-between gap-3 py-2.5">
+            <div className="min-w-0">
+              <div className="text-[13px] text-white">
+                {c.silentPct}% silent at ε={c.envelope.epsQ15}, m={c.envelope.maxDeltaQ15}
+              </div>
+              <div className="font-mono text-[11px] text-[#7E8494]">
+                {c.lanes} lanes · window {c.seq} · {timeAgo(c.foundAtMs)}
+              </div>
+            </div>
+            <div className="flex gap-2">
+              <Button size="sm" variant="primary" busy={busy === c.fingerprint} onClick={() => void claim(c.fingerprint)}>
+                Claim
+              </Button>
+              <Button size="sm" icon={<X className="h-3.5 w-3.5" />} onClick={() => dismissCandidate(c.fingerprint)} aria-label="Dismiss candidate">
+                Dismiss
+              </Button>
+            </div>
+          </li>
+        ))}
+      </ul>
+      {note && <p className="mt-2 text-[12px] text-[#A3A8B6]">{note}</p>}
+    </Panel>
+  );
+};
+
+const ClaimKeysTools: React.FC = () => {
+  const [note, setNote] = useState<string | null>(null);
+  const fileRef = React.useRef<HTMLInputElement | null>(null);
+  const download = () => {
+    const blob = new Blob([exportClaimKeys()], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'workbenchq-kernel-claims.json';
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+  return (
+    <div className="mt-3 flex flex-wrap items-center gap-2 text-[12px] text-[#8E94A4]">
+      <span>Claim keys let this browser change your credit. Signed-in solvers can do it from any device.</span>
+      <Button size="sm" icon={<Download className="h-3.5 w-3.5" />} onClick={download}>
+        Export keys
+      </Button>
+      <Button size="sm" icon={<Upload className="h-3.5 w-3.5" />} onClick={() => fileRef.current?.click()}>
+        Import keys
+      </Button>
+      <input
+        ref={fileRef}
+        type="file"
+        accept="application/json"
+        className="hidden"
+        onChange={async (e) => {
+          const f = e.target.files?.[0];
+          e.target.value = '';
+          if (!f) return;
+          try {
+            const n = importClaimKeys(await f.text());
+            setNote(`Added ${n} claim key${n === 1 ? '' : 's'}.`);
+          } catch (err) {
+            setNote(err instanceof Error ? err.message : 'Could not read that file.');
+          }
+        }}
+      />
+      {note && <span className="text-[#A3A8B6]">{note}</span>}
+    </div>
   );
 };
 
@@ -393,8 +514,9 @@ const PostKernelForm: React.FC<{ displayName: string | null; onPosted(k: PublicK
   );
 };
 
-export const KernelsOfTruthView: React.FC<Props> = ({ isSignedIn, displayName, onRequireAuth, onOpenAudit, focusKernelId }) => {
+export const KernelsOfTruthView: React.FC<Props> = ({ isSignedIn, displayName, onRequireAuth, onOpenAudit, onHunt, focusKernelId }) => {
   const [kernels, setKernels] = useState<PublicKernel[] | null>(null);
+  const [mine, setMine] = useState<Set<string>>(new Set());
   const [loadError, setLoadError] = useState<string | null>(null);
   const [filter, setFilter] = useState<Filter>('all');
   const [query, setQuery] = useState('');
@@ -407,6 +529,14 @@ export const KernelsOfTruthView: React.FC<Props> = ({ isSignedIn, displayName, o
       setLoadError(e instanceof Error ? e.message : 'Could not load kernels.');
     }
   }, []);
+
+  useEffect(() => {
+    if (!isSignedIn) {
+      setMine(new Set());
+      return;
+    }
+    listMySolvedKernelIds().then(setMine, () => setMine(new Set()));
+  }, [isSignedIn, kernels?.length]);
 
   useEffect(() => {
     void refresh();
@@ -479,13 +609,14 @@ export const KernelsOfTruthView: React.FC<Props> = ({ isSignedIn, displayName, o
         <PanelHeader
           icon={<Crosshair className="h-4 w-4" />}
           title="How a kernel is found"
-          description="Run the simulation from any tab. Every sealed window that gets a Groth16 receipt and passes the guardrail auditor is checked against the open kernels here. Meet a target and you solve it; reach a regime nobody has recorded and you discover a new one."
+          description="Run the simulation from any tab. Every sealed window that gets a Groth16 receipt and passes the guardrail auditor becomes a candidate on this device. Claim one that meets a target and you solve it; claim a regime nobody has recorded and you discover a new one."
         />
         <p className="mt-3 flex items-start gap-2 text-[12px] text-[#8E94A4]">
           <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0" />
           A claim sends the proof, the 3-bit packets and the predicted states a receiver already holds. True states, the salt and your
           run never leave the device.
         </p>
+        <ClaimKeysTools />
         <Disclosure title="Post an open kernel" summary={isSignedIn ? 'Q15 world-model target' : 'sign in to post'} className="mt-3">
           {isSignedIn ? (
             <PostKernelForm displayName={displayName} onPosted={upsert} />
@@ -496,6 +627,8 @@ export const KernelsOfTruthView: React.FC<Props> = ({ isSignedIn, displayName, o
           )}
         </Disclosure>
       </Panel>
+
+      <CandidatesPanel onClaimed={() => void refresh()} />
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Segmented
@@ -539,8 +672,10 @@ export const KernelsOfTruthView: React.FC<Props> = ({ isSignedIn, displayName, o
               focused={k.id === focusKernelId}
               isSignedIn={isSignedIn}
               displayName={displayName}
+              solvedByMe={mine.has(k.id)}
               onUpdate={upsert}
               onRequireAuth={onRequireAuth}
+              onHunt={onHunt}
             />
           ))}
         </div>

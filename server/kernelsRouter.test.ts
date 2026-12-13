@@ -5,7 +5,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import express from 'express';
 import { gateResidual3, type ZeptoEnvelope, type ZeptoTransition } from '../src/engine/zeptoWire.ts';
-import { createKernelsRouter, createMemoryKernelStore, seedKernels } from './kernelsRouter.ts';
+import { createKernelsRouter, createMemoryKernelStore, newKernel, seedKernels } from './kernelsRouter.ts';
 import { createZeptoProver } from './zeptoProver.ts';
 
 /**
@@ -18,11 +18,11 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const env: ZeptoEnvelope = { maxDeltaQ15: 384, epsQ15: 96 };
 
 /** A window where `silent` of `lanes` lanes are predicted within eps and the rest are far off. */
-function window(lanes: number, silent: number, offset = 0): ZeptoTransition[] {
+function window(lanes: number, silent: number, offset = 0, e: ZeptoEnvelope = env): ZeptoTransition[] {
   return Array.from({ length: lanes }, (_, i) => {
     const pred = 1000 + 37 * i + offset;
     const actual = i < silent ? pred + 40 : pred + 900;
-    return { pred, actual, code: gateResidual3(pred, actual, env) };
+    return { pred, actual, code: gateResidual3(pred, actual, e) };
   });
 }
 
@@ -37,7 +37,24 @@ describe('Kernels of Truth registry', () => {
     app.use(
       '/api/kernels',
       createKernelsRouter({
-        store: createMemoryKernelStore(seedKernels(1_000)),
+        store: createMemoryKernelStore([
+          ...seedKernels(1_000),
+          // An easy open kernel at the test envelope, so a 32-lane test window can solve it.
+          newKernel(
+            {
+              id: 'kot-test-silent90-eps96',
+              title: '90% silent at ε ≤ 96',
+              statement: 'Test target at the default envelope.',
+              domain: 'q15_world_model',
+              target: { maxEpsQ15: 96, minSilentPct: 90, minLanes: 32 },
+              postedBy: 'WorkBenchQ',
+              bounties: [
+                { id: 'b0', amountCents: 1000, sponsor: 'WorkBenchQ', createdAtMs: 1_000, state: 'pledged', payment: { provider: null, charged: false } },
+              ],
+            },
+            1_000,
+          ),
+        ]),
         verifier: prover,
         identify: async () => (signedIn ? { uid: signedIn } : null),
         limiter: (_req, _res, next) => next(),
@@ -61,12 +78,12 @@ describe('Kernels of Truth registry', () => {
     return { status: res.status, data: (await res.json()) as Record<string, any> };
   };
 
-  async function receiptFor(ts: ZeptoTransition[], seq: number) {
-    const r = await prover.prove({ seq, envelope: env, transitions: ts });
+  async function receiptFor(ts: ZeptoTransition[], seq: number, e: ZeptoEnvelope = env) {
+    const r = await prover.prove({ seq, envelope: e, transitions: ts });
     return {
       proof: r.proof,
       publicSignals: r.publicSignals,
-      envelope: env,
+      envelope: e,
       seq,
       prevStates: ts.map((t) => t.pred),
       codes: ts.map((t) => t.code),
@@ -77,7 +94,7 @@ describe('Kernels of Truth registry', () => {
   test('lists the seeded open kernels without any user ids', async () => {
     const res = await fetch(base);
     const { kernels } = (await res.json()) as { kernels: Record<string, unknown>[] };
-    assert.equal(kernels.length, 3);
+    assert.equal(kernels.length, 4);
     assert.ok(kernels.every((k) => k.status === 'open'));
     const json = JSON.stringify(kernels);
     for (const field of ['solverUid', 'posterUid', 'claimSecretHash', 'hunterSeen', 'receiptDigest']) {
@@ -86,17 +103,17 @@ describe('Kernels of Truth registry', () => {
   });
 
   test('hunting marks a kernel in progress', async () => {
-    const { data } = await post('/kot-seed-silent90-eps96/hunt', {}, { 'x-wb-session-id': 'session-a' });
+    const { data } = await post('/kot-test-silent90-eps96/hunt', {}, { 'x-wb-session-id': 'session-a' });
     assert.equal(data.kernel.status, 'in_progress');
     assert.equal(data.kernel.hunters, 1);
   });
 
   test('bounties need sign-in, are range-checked, and are never charged', async () => {
     signedIn = null;
-    assert.equal((await post('/kot-seed-silent90-eps96/bounties', { amountCents: 5000 })).status, 401);
+    assert.equal((await post('/kot-test-silent90-eps96/bounties', { amountCents: 5000 })).status, 401);
     signedIn = 'uid-sponsor';
-    assert.equal((await post('/kot-seed-silent90-eps96/bounties', { amountCents: 50 })).status, 400);
-    const ok = await post('/kot-seed-silent90-eps96/bounties', { amountCents: 5000, credit: 'username', displayName: 'Ada' });
+    assert.equal((await post('/kot-test-silent90-eps96/bounties', { amountCents: 50 })).status, 400);
+    const ok = await post('/kot-test-silent90-eps96/bounties', { amountCents: 5000, credit: 'username', displayName: 'Ada' });
     assert.equal(ok.status, 201);
     assert.deepEqual(ok.data.bounty.payment, { provider: null, charged: false });
     assert.equal(ok.data.bounty.sponsor, 'Ada');
@@ -125,7 +142,7 @@ describe('Kernels of Truth registry', () => {
     const res = await post('/claim', claim);
     assert.equal(res.status, 201);
     assert.equal(res.data.outcome, 'solved');
-    assert.equal(res.data.kernel.id, 'kot-seed-silent90-eps96');
+    assert.equal(res.data.kernel.id, 'kot-test-silent90-eps96');
     assert.equal(res.data.kernel.status, 'solved');
     assert.equal(res.data.kernel.solvedBy, 'Anonymous', 'anonymous until the solver chooses');
     assert.equal(res.data.kernel.proof.snark, 'verified');
@@ -135,31 +152,52 @@ describe('Kernels of Truth registry', () => {
     // Replaying the same receipt is refused.
     assert.equal((await post('/claim', claim)).status, 409);
 
-    // Someone without the claim secret cannot set the credit.
-    assert.equal((await post('/kot-seed-silent90-eps96/credit', { claimSecret: 'nope', mode: 'anonymous' })).status, 403);
+    // Someone without the claim secret (and not the solving account) cannot set the credit.
+    signedIn = null;
+    assert.equal((await post('/kot-test-silent90-eps96/credit', { claimSecret: 'nope', mode: 'anonymous' })).status, 403);
     // A different signed-in user with the secret still cannot put a name on it.
     signedIn = 'uid-other';
-    const stolen = await post('/kot-seed-silent90-eps96/credit', { claimSecret: res.data.claimSecret, mode: 'username', displayName: 'Mallory' });
+    const stolen = await post('/kot-test-silent90-eps96/credit', { claimSecret: res.data.claimSecret, mode: 'username', displayName: 'Mallory' });
     assert.equal(stolen.status, 401);
     signedIn = 'uid-solver';
-    const named = await post('/kot-seed-silent90-eps96/credit', { claimSecret: res.data.claimSecret, mode: 'username', displayName: 'Nathan' });
+    const named = await post('/kot-test-silent90-eps96/credit', { claimSecret: res.data.claimSecret, mode: 'username', displayName: 'Nathan' });
     assert.equal(named.data.kernel.solvedBy, 'Nathan');
-    const anon = await post('/kot-seed-silent90-eps96/credit', { claimSecret: res.data.claimSecret, mode: 'anonymous' });
+    const anon = await post('/kot-test-silent90-eps96/credit', { claimSecret: res.data.claimSecret, mode: 'anonymous' });
     assert.equal(anon.data.kernel.solvedBy, 'Anonymous');
+    // The solving account can change credit without this browser's claim key (cleared storage, new device).
+    const fromAccount = await post('/kot-test-silent90-eps96/credit', { mode: 'username', displayName: 'Nathan' });
+    assert.equal(fromAccount.status, 200);
+    assert.equal(fromAccount.data.kernel.solvedBy, 'Nathan');
+    const mine = (await (await fetch(`${base}/mine`)).json()) as { solved: string[] };
+    assert.deepEqual(mine.solved, ['kot-test-silent90-eps96']);
     signedIn = null;
 
-    assert.equal((await post('/kot-seed-silent90-eps96/bounties', { amountCents: 5000 }, {})).status, 401);
+    assert.equal((await post('/kot-test-silent90-eps96/bounties', { amountCents: 5000 }, {})).status, 401);
   });
 
   test('a regime no kernel targets becomes a new discovered kernel, then is known', async () => {
-    // 24 of 32 silent = 75%: below every open target, so it is a new kernel in the 70% bucket.
-    const res = await post('/claim', await receiptFor(window(32, 24, 5), 4));
+    // At eps 96 the 100%-silent solve above covers every lower bucket, so nothing new is recorded there.
+    const covered = await post('/claim', await receiptFor(window(32, 24, 5), 4));
+    assert.equal(covered.data.outcome, 'known');
+    // eps 64 is tighter than any solved kernel: 24 of 32 silent = 75% is a new kernel in the 70% bucket.
+    const tight: ZeptoEnvelope = { maxDeltaQ15: 384, epsQ15: 64 };
+    const res = await post('/claim', await receiptFor(window(32, 24, 5, tight), 5, tight));
     assert.equal(res.status, 201);
     assert.equal(res.data.outcome, 'discovered');
-    assert.equal(res.data.kernel.fingerprint, 'q15/m384/eps96/silent70');
+    assert.equal(res.data.kernel.fingerprint, 'q15/m384/eps64/silent70');
     assert.equal(res.data.canUseUsername, false, 'signed-out solvers can only be anonymous');
-    const again = await post('/claim', await receiptFor(window(32, 24, 9), 5));
+    const again = await post('/claim', await receiptFor(window(32, 24, 9, tight), 6, tight));
     assert.equal(again.data.outcome, 'known');
+    // 20 of 32 = 62% at the same clamp and eps: the 70% kernel covers it, so it is not a near-duplicate.
+    const weaker = await post('/claim', await receiptFor(window(32, 20, 13, tight), 7, tight));
+    assert.equal(weaker.data.outcome, 'known');
+    assert.equal(weaker.data.kernel.fingerprint, 'q15/m384/eps64/silent70');
+  });
+
+  test('seed targets are out of reach of the default envelope', () => {
+    for (const k of seedKernels(0)) {
+      assert.ok(k.target && k.target.maxEpsQ15 <= 16 && k.target.minLanes === 64 && k.target.minSilentPct >= 85, k.id);
+    }
   });
 
   test('posting an open kernel needs sign-in and a valid target', async () => {

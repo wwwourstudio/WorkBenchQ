@@ -158,7 +158,7 @@ import { jepaModuleEvolution } from './engine/jepaModuleEvolution';
 import { JepaModuleShell, useJepaEvolutionSnapshot } from './components/JepaModuleShell';
 import { JepaInspectorDrawer } from './components/JepaInspectorDrawer';
 import { JepaReleasesView } from './components/JepaReleasesView';
-import { onKernelDiscovered, type KernelDiscovery } from './services/kernelsService.ts';
+import { onCandidatesChanged, onKernelDiscovered, type KernelDiscovery } from './services/kernelsService.ts';
 
 const CommandPalette = lazy(() =>
   import('./components/CommandPalette').then((m) => ({ default: m.CommandPalette })),
@@ -338,6 +338,18 @@ export default function App() {
       setToastMsg((curr) => (curr === msg ? null : curr));
     }, 3000);
   }, []);
+
+  // A run produced a kernel candidate: say so once per session; the user claims it from the hub.
+  const candidateToastShownRef = useRef(false);
+  useEffect(
+    () =>
+      onCandidatesChanged((list) => {
+        if (list.length === 0 || candidateToastShownRef.current) return;
+        candidateToastShownRef.current = true;
+        showToast('A verified run could be a Kernel of Truth. Review it in Kernels of Truth (Alt+0); nothing is shared until you claim it.');
+      }),
+    [showToast],
+  );
 
   useEffect(() => {
     return () => {
@@ -2561,6 +2573,20 @@ export default function App() {
                   displayName={userProfile?.displayName?.trim() || firebaseUser?.displayName?.trim() || null}
                   focusKernelId={focusKernelId}
                   onOpenAudit={() => handleSelectTab('audit')}
+                  onHunt={(k) => {
+                    if (k.target) {
+                      simulationStore.updateEnvelope({
+                        epsQ15: k.target.maxEpsQ15,
+                        ...(k.target.maxDeltaQ15 !== undefined ? { maxDeltaQ15: k.target.maxDeltaQ15 } : {}),
+                      });
+                    }
+                    handleSelectTab('viewport');
+                    showToast(
+                      k.target
+                        ? `Hunting “${k.title}”: envelope set to ε=${k.target.maxEpsQ15}${k.target.maxDeltaQ15 !== undefined ? `, m=${k.target.maxDeltaQ15}` : ''}. Matching windows appear as candidates in Kernels of Truth.`
+                        : `Hunting “${k.title}”.`,
+                    );
+                  }}
                   onRequireAuth={(reason) => {
                     setAuthReason(reason);
                     setAuthModalMode('signin');

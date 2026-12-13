@@ -20,6 +20,7 @@ import {
   describeQ15Kernel,
   meetsTarget,
   q15Fingerprint,
+  regimeCovers,
   silentBucket,
   silentPct,
   type KernelBounty,
@@ -95,7 +96,7 @@ export function cleanDisplayName(x: unknown): string | null {
   return s.length >= 2 ? s : null;
 }
 
-function newKernel(partial: Partial<StoredKernel> & Pick<StoredKernel, 'id' | 'title' | 'statement' | 'domain'>, now: number): StoredKernel {
+export function newKernel(partial: Partial<StoredKernel> & Pick<StoredKernel, 'id' | 'title' | 'statement' | 'domain'>, now: number): StoredKernel {
   return {
     status: 'open',
     fingerprint: null,
@@ -118,27 +119,29 @@ function newKernel(partial: Partial<StoredKernel> & Pick<StoredKernel, 'id' | 't
 
 /** Open kernels the registry starts with: real targets any local run can try for. */
 export function seedKernels(now: number): StoredKernel[] {
+  // Targets sit well past what the default simulation reaches on its own (it idles near 95%+
+  // silent at eps 32-96), so solving one takes a sharper predictor, not just leaving a tab open.
   const seeds: Array<{ id: string; target: KernelTarget; title: string; statement: string; cents?: number }> = [
     {
-      id: 'kot-seed-silent90-eps96',
-      target: { maxEpsQ15: 96, minSilentPct: 90, minLanes: 32 },
-      title: '90% silent at ε ≤ 96',
+      id: 'kot-seed-silent95-eps16',
+      target: { maxEpsQ15: 16, minSilentPct: 95, minLanes: 64 },
+      title: '95% silent at ε ≤ 16',
       statement:
-        'Find a local world model that keeps at least 90% of a 32+ lane window silent at ε ≤ 96 (Q15). ' +
-        'Silent lanes cost zero bits on the wire, so this is a 10× compression of the correction stream.',
+        'Keep at least 95% of a full 64-lane window silent with an error budget of 16 (Q15). ' +
+        'Silent lanes cost zero bits on the wire, so this is a 20× compression of the correction stream at near-exact prediction.',
     },
     {
-      id: 'kot-seed-silent80-eps48',
-      target: { maxEpsQ15: 48, minSilentPct: 80, minLanes: 48 },
-      title: '80% silent at ε ≤ 48',
-      statement: 'Halve the error budget and still keep 80% of a 48+ lane window silent. Needs a sharper predictor, not a looser envelope.',
+      id: 'kot-seed-silent90-eps8',
+      target: { maxEpsQ15: 8, minSilentPct: 90, minLanes: 64 },
+      title: '90% silent at ε ≤ 8',
+      statement: 'Cut the error budget to 8 and still keep 90% of a 64-lane window silent. Needs a sharper predictor, not a looser envelope.',
       cents: 25_000,
     },
     {
-      id: 'kot-seed-silent70-eps24-m256',
-      target: { maxDeltaQ15: 256, maxEpsQ15: 24, minSilentPct: 70, minLanes: 64 },
-      title: '70% silent at ε ≤ 24, m = 256',
-      statement: 'A full 64-lane window, tight ε and a small clamp: 70% of lanes must need no correction at all.',
+      id: 'kot-seed-silent85-eps4-m256',
+      target: { maxDeltaQ15: 256, maxEpsQ15: 4, minSilentPct: 85, minLanes: 64 },
+      title: '85% silent at ε ≤ 4, m = 256',
+      statement: 'A full 64-lane window, the tightest clamp and an error budget of 4: 85% of lanes must need no correction at all.',
       cents: 100_000,
     },
   ];
@@ -237,6 +240,17 @@ export function createKernelsRouter(opts: KernelsRouterOptions): express.Router 
     res.json({ kernels });
   });
 
+  /** Ids of the kernels the signed-in user solved, so the hub can offer credit on any device. */
+  router.get('/mine', limiter, async (req, res) => {
+    const who = await identify(req);
+    res.setHeader('Cache-Control', 'no-store');
+    if (!who) {
+      res.json({ solved: [] });
+      return;
+    }
+    res.json({ solved: (await store.list()).filter((k) => k.solverUid === who.uid).map((k) => k.id) });
+  });
+
   /** Post a new open kernel (a challenge). Signed-in users only. */
   router.post('/', limiter, async (req, res) => {
     const who = await identify(req);
@@ -329,7 +343,18 @@ export function createKernelsRouter(opts: KernelsRouterOptions): express.Router 
       return;
     }
     const target = all.find((k) => k.status !== 'solved' && k.target && meetsTarget(k.target, env, codes));
-    const existing = all.find((k) => k.status === 'solved' && k.fingerprint === fingerprint);
+    const run = { envelope: env, silentPct: silentPct(codes) };
+    // Same fingerprint, or a solved kernel at the same clamp with an eps no looser and a silent
+    // share no lower: the run is already covered, so it does not become a near-duplicate.
+    const existing =
+      all.find((k) => k.status === 'solved' && k.fingerprint === fingerprint) ??
+      all.find(
+        (k) =>
+          k.status === 'solved' &&
+          k.proof.envelope &&
+          typeof k.proof.silentPct === 'number' &&
+          regimeCovers({ envelope: k.proof.envelope, silentPct: k.proof.silentPct }, run),
+      );
     if (!target && existing) {
       res.json({ outcome: 'known', kernel: toPublicKernel(existing, now()) });
       return;
@@ -387,7 +412,12 @@ export function createKernelsRouter(opts: KernelsRouterOptions): express.Router 
   router.post('/:id/credit', limiter, async (req, res) => {
     const k = await store.get(req.params.id);
     const secret = typeof req.body?.claimSecret === 'string' ? req.body.claimSecret : '';
-    if (!k || !k.claimSecretHash || sha256(secret) !== k.claimSecretHash) {
+    const who = await identify(req);
+    // The claim secret proves it on this browser; the solving account proves it on any device,
+    // so clearing browser storage does not cost a signed-in solver their credit.
+    const bySecret = Boolean(k?.claimSecretHash && secret && sha256(secret) === k.claimSecretHash);
+    const byAccount = Boolean(k?.solverUid && who && who.uid === k.solverUid);
+    if (!k || (!bySecret && !byAccount)) {
       res.status(403).json({ error: 'Only the solver can change the credit.' });
       return;
     }
@@ -395,7 +425,6 @@ export function createKernelsRouter(opts: KernelsRouterOptions): express.Router 
     if (mode === 'anonymous') {
       k.solvedBy = 'Anonymous';
     } else {
-      const who = await identify(req);
       const name = cleanDisplayName(req.body?.displayName);
       if (!who || who.uid !== k.solverUid) {
         res.status(401).json({ error: 'Sign in with the account that solved it to show your name.' });
