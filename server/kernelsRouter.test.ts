@@ -211,4 +211,95 @@ describe('Kernels of Truth registry', () => {
     assert.equal(ok.data.kernel.status, 'open');
     signedIn = null;
   });
+
+  test('posting with tags, rights, a deadline and an opening bounty is one step, and nothing is charged', async () => {
+    signedIn = 'uid-sponsor-2';
+    const body = {
+      title: 'Sponsored window',
+      statement: 'Keep 93% silent at eps 24 on 64 lanes.',
+      target: { maxEpsQ15: 24, minSilentPct: 93, minLanes: 64 },
+      tags: ['World Model', 'compression!', 'x'],
+      license: 'private_delivery',
+      deadlineDays: 30,
+      bountyCents: 12_500,
+      credit: 'username',
+      displayName: 'Lin',
+    };
+    assert.equal((await post('', { ...body, deadlineDays: 3 })).status, 400);
+    assert.equal((await post('', { ...body, bountyCents: 5 })).status, 400);
+    const ok = await post('', body);
+    assert.equal(ok.status, 201);
+    const k = ok.data.kernel;
+    assert.deepEqual(k.tags, ['world-model', 'compression']);
+    assert.equal(k.license, 'private_delivery');
+    assert.ok(k.deadlineMs > Date.now() + 29 * 86_400_000);
+    assert.equal(k.bounties.length, 1);
+    assert.equal(k.bounties[0].sponsor, 'Lin');
+    assert.equal(k.bounties[0].amountCents, 12_500);
+    assert.deepEqual(k.bounties[0].payment, { provider: null, charged: false });
+    signedIn = null;
+  });
+
+  test('kernels stored before tags, rights and deadlines existed list with defaults', async () => {
+    const { kernels } = (await (await fetch(base)).json()) as { kernels: Record<string, any>[] };
+    const seed = kernels.find((k) => k.id === 'kot-test-silent90-eps96');
+    assert.ok(Array.isArray(seed?.tags));
+    assert.equal(seed?.license, 'open');
+    assert.ok(seed && 'deadlineMs' in seed);
+  });
+});
+
+describe('Kernels of Truth bounty deadlines', () => {
+  test('pledges lapse after an unsolved deadline and no new pledge is taken', async () => {
+    const app = express();
+    const lapsed = newKernel(
+      {
+        id: 'kot-lapsed',
+        title: 'Lapsed',
+        statement: 'Deadline passed.',
+        domain: 'q15_world_model',
+        target: { maxEpsQ15: 8, minSilentPct: 99, minLanes: 64 },
+        deadlineMs: 5_000,
+        bounties: [{ id: 'b', amountCents: 900, sponsor: 'Ada', createdAtMs: 1_000, state: 'pledged', payment: { provider: null, charged: false } }],
+      },
+      1_000,
+    );
+    app.use(
+      '/api/kernels',
+      createKernelsRouter({
+        store: createMemoryKernelStore([lapsed]),
+        verifier: { verify: async () => ({ accepted: false }) } as never,
+        identify: async () => ({ uid: 'u' }),
+        limiter: (_req, _res, next) => next(),
+        now: () => 10_000,
+      }),
+    );
+    const srv = app.listen(0);
+    await new Promise((r) => srv.once('listening', r));
+    const url = `http://127.0.0.1:${(srv.address() as AddressInfo).port}/api/kernels`;
+    try {
+      const { kernels } = (await (await fetch(url)).json()) as { kernels: Record<string, any>[] };
+      assert.equal(kernels[0].bounties[0].state, 'refunded');
+      const res = await fetch(`${url}/kot-lapsed/bounties`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ amountCents: 500 }),
+      });
+      assert.equal(res.status, 409);
+    } finally {
+      srv.close();
+    }
+  });
+
+  test('fee split: the platform keeps 10% of a bounty pool, rounded down', async () => {
+    const { feeSplit, PLATFORM_FEE_BPS } = await import('../src/engine/paymentsCore.ts');
+    const { bountyPayout, totalPledgedCents } = await import('../src/engine/kernelsOfTruth.ts');
+    assert.deepEqual(feeSplit(12_345, PLATFORM_FEE_BPS.kernel_bounty), { gross: 12_345, fee: 1_234, net: 11_111 });
+    const bounties = [
+      { amountCents: 10_000, state: 'awarded' },
+      { amountCents: 5_000, state: 'refunded' },
+    ] as never;
+    assert.equal(totalPledgedCents({ bounties }), 10_000);
+    assert.deepEqual(bountyPayout({ bounties }), { gross: 10_000, fee: 1_000, net: 9_000 });
+  });
 });
