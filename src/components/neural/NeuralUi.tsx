@@ -115,7 +115,7 @@ export function Segmented<T extends string | number>({
   mono = false,
   size = 'md',
 }: {
-  options: Array<{ value: T; label: React.ReactNode; title?: string }>;
+  options: Array<{ value: T; label: React.ReactNode; title?: string; disabled?: boolean }>;
   value: T;
   onChange: (v: T) => void;
   ariaLabel: string;
@@ -139,8 +139,9 @@ export function Segmented<T extends string | number>({
             role="radio"
             aria-checked={active}
             title={opt.title}
+            disabled={opt.disabled}
             onClick={() => onChange(opt.value)}
-            className={`whitespace-nowrap rounded-md px-2.5 py-1 transition-colors ${FOCUS} ${
+            className={`whitespace-nowrap rounded-md px-2.5 py-1 transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${FOCUS} ${
               active ? 'bg-control font-medium text-white' : 'text-[#9499A8] hover:text-white'
             }`}
           >
