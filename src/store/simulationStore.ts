@@ -256,6 +256,8 @@ export interface SimulationState {
   meshStressRunning: boolean;
   meshStressProgress: number;
   agentJepaFabric: AgentJepaFabricState;
+  /** Lean files from github.com/openai/math distilled into the "Lean math proofs" domain. */
+  openAiMathCorpus: OpenAiMathCorpusState;
 }
 
 const HIGH_RATE_TABS = new Set<NavTab>([
@@ -467,6 +469,17 @@ class SimulationStore {
       meshStressRunning: false,
       meshStressProgress: 0,
       agentJepaFabric: loadFabricCheckpoint(),
+      openAiMathCorpus: {
+        totalIndexedFiles: 0,
+        ingestedFilesCount: 0,
+        totalDeclarationsIngested: 0,
+        trainedAreas: [],
+        verifiedFilesCount: 0,
+        sorryFilesCount: 0,
+        lastSummary: null,
+        ingesting: false,
+        recentFiles: [],
+      },
     };
   }
 
@@ -3084,6 +3097,9 @@ class SimulationStore {
     if (domainId === 'custom_import' && prevCustom.length > 0) {
       nextFabric.customTrajectory = prevCustom;
     }
+    if (domainId === 'openai_math_lean' && this.state.agentJepaFabric.domainId === 'openai_math_lean') {
+      nextFabric.customTrajectory = prevCustom; // keep distilled Lean frames
+    }
     saveFabricCheckpoint(nextFabric);
     const spec = UNIVERSAL_DOMAIN_SPECS[domainId];
     this.updateEnvelope({
@@ -3095,6 +3111,73 @@ class SimulationStore {
     });
     this.patch({ agentJepaFabric: nextFabric });
     this.onToast?.(`Switched universal adapter to ${spec.label}`);
+  };
+
+  /**
+   * Distills real Lean 4 files from github.com/openai/math into the "Lean math proofs" domain:
+   * each file's Q15 trajectory (one frame per 8-line block) becomes state -> next-state pairs the
+   * flywheel trains on, replacing the domain's synthetic batch. Runs one flywheel round after.
+   */
+  ingestOpenAiMathBatch = async (opts: { paths?: string[]; area?: string; kind?: string; limit?: number }) => {
+    const prev = this.state.openAiMathCorpus;
+    const fail = (error: string) => ({ ok: false, ingestedCount: 0, verifiedCount: 0, sorryCount: 0, totalDeclarations: 0, promoted: false, generation: this.state.agentJepaFabric.generation, error });
+    if (prev.ingesting) return fail('Already ingesting.');
+    this.patch({ openAiMathCorpus: { ...prev, ingesting: true } });
+    try {
+      let paths = opts.paths ?? [];
+      let total = prev.totalIndexedFiles;
+      if (paths.length === 0) {
+        const qs = new URLSearchParams({ kind: opts.kind ?? 'all', area: opts.area ?? 'all', limit: String(Math.min(20, opts.limit ?? 8)) });
+        const cat = (await (await fetch(`/api/openai-math/catalog?${qs}`)).json()) as { items?: Array<{ path: string }>; summary?: { totalLeanFiles: number }; error?: string };
+        if (!cat.items) throw new Error(cat.error ?? 'Catalog unavailable');
+        paths = cat.items.map((i) => i.path);
+        total = cat.summary?.totalLeanFiles ?? total;
+      }
+      const frames: Array<{ stateQ15: number[]; targetQ15: number[] }> = [];
+      const recent: OpenAiMathRecentFile[] = [];
+      let declarations = 0;
+      let verified = 0;
+      let sorry = 0;
+      const areas = new Set(prev.trainedAreas);
+      for (const p of [...new Set(paths)].slice(0, 20)) {
+        const res = await fetch(`/api/openai-math/file?path=${encodeURIComponent(p)}`);
+        if (!res.ok) continue;
+        const f = (await res.json()) as { path: string; moduleName: string; area: string; sorryCount: number; declarations: unknown[]; q15TrajectoryMatrix: number[][] };
+        for (let i = 0; i + 1 < f.q15TrajectoryMatrix.length; i++) frames.push({ stateQ15: f.q15TrajectoryMatrix[i], targetQ15: f.q15TrajectoryMatrix[i + 1] });
+        declarations += f.declarations.length;
+        if (f.sorryCount === 0) verified++;
+        else sorry++;
+        areas.add(f.area);
+        recent.push({ path: f.path, moduleName: f.moduleName, area: f.area, sorryCount: f.sorryCount, declarationsCount: f.declarations.length, ingestedAtMs: Date.now() });
+      }
+      if (recent.length === 0) throw new Error('No Lean files could be fetched.');
+      const fabric = this.state.agentJepaFabric;
+      const base = fabric.domainId === 'openai_math_lean' ? fabric : createInitialAgentJepaFabricState('openai_math_lean');
+      const nextFabric: AgentJepaFabricState = { ...base, customTrajectory: [...base.customTrajectory, ...frames].slice(-512) };
+      saveFabricCheckpoint(nextFabric);
+      this.patch({ agentJepaFabric: nextFabric });
+      this.runAgentJepaFlywheel(1);
+      const after = this.state.agentJepaFabric;
+      const summary = `Distilled ${recent.length} Lean file(s) · ${declarations} declarations · ${frames.length} Q15 frames → Gen-${after.generation}`;
+      this.patch({
+        openAiMathCorpus: {
+          totalIndexedFiles: total,
+          ingestedFilesCount: prev.ingestedFilesCount + recent.length,
+          totalDeclarationsIngested: prev.totalDeclarationsIngested + declarations,
+          trainedAreas: [...areas].slice(0, 64),
+          verifiedFilesCount: prev.verifiedFilesCount + verified,
+          sorryFilesCount: prev.sorryFilesCount + sorry,
+          lastSummary: summary,
+          ingesting: false,
+          recentFiles: [...recent, ...prev.recentFiles].slice(0, 24),
+        },
+      });
+      this.onToast?.(summary);
+      return { ok: true, ingestedCount: recent.length, verifiedCount: verified, sorryCount: sorry, totalDeclarations: declarations, promoted: Boolean(after.lastLeagueReport?.promoted), generation: after.generation };
+    } catch (e) {
+      this.patch({ openAiMathCorpus: { ...this.state.openAiMathCorpus, ingesting: false } });
+      return fail(e instanceof Error ? e.message : 'Ingest failed');
+    }
   };
 
   importCustomTrajectory = (rawText: string): void => {

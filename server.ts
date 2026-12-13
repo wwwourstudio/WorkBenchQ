@@ -18,6 +18,7 @@ import { createZeptoProver, createZeptoRouter } from './server/zeptoProver.ts';
 import { createKernelsRouter, createMemoryKernelStore, seedKernels } from './server/kernelsRouter.ts';
 import { createQpuRouter } from './server/qpuProxy.ts';
 import { createResearchRouter } from './server/researchRouter.ts';
+import { createOpenAiMathRouter } from './server/openAiMathRouter.ts';
 import { authenticateRequest, getFirebaseUser, isAdminUser, requireFirebaseUser } from './server/firebaseAuth.ts';
 import {
   applySecurityHeaders,
@@ -97,6 +98,7 @@ async function startServer() {
   const passkeyRateLimiter = createRateLimiter(20, 60_000);
   // The browser starts at most one receipt every 4 s (prove + verify); the prover queue caps CPU.
   const zeptoRateLimiter = createRateLimiter(60, 60_000);
+  const openAiMathRateLimiter = createRateLimiter(60, 60_000);
   const kernelsRateLimiter = createRateLimiter(30, 60_000);
 
   const jepaEvolution = createJepaEvolutionSubsystem(evolutionReadLimiter, evolutionCycleLimiter);
@@ -146,6 +148,7 @@ async function startServer() {
   app.use('/api/evolution', jepaEvolution.router);
   app.use('/api/qpu', createQpuRouter(PORT, qpuRateLimiter));
   app.use(createJepaShardRouter(__dirname, jepaShardRateLimiter));
+  app.use('/api/openai-math', createOpenAiMathRouter(openAiMathRateLimiter));
   app.use('/api', createResearchRouter(__dirname, researchRateLimiter));
 
   // 100% Local Q15 JEPA + Lean 4 + QIR Quantum Solver Chat (Zero External AI)

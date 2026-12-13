@@ -56,6 +56,8 @@ import {
   UniversalDomainId,
 } from '../engine/agentJepaFabric';
 import { AgentJepaCommandCenter } from './AgentJepaCommandCenter';
+import { OpenAiMathJepaPanel } from './OpenAiMathJepaPanel';
+import type { OpenAiMathCorpusState } from '../store/simulationStore';
 import {
   Button,
   CodeBlock,
@@ -90,6 +92,8 @@ interface NeuralEngineViewProps {
   jepaConfig: JepaConfig;
   jepaState: JepaWorldModelState;
   agentJepaFabric: AgentJepaFabricState;
+  openAiMathCorpus: OpenAiMathCorpusState;
+  onIngestOpenAiMath: React.ComponentProps<typeof OpenAiMathJepaPanel>['onIngestBatch'];
   onUpdateJepaConfig: (patch: Partial<JepaConfig>) => void;
   onStepJepaRollout: () => void;
   onInjectJepaPerturbation: () => void;
@@ -154,6 +158,8 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
   jepaConfig,
   jepaState,
   agentJepaFabric,
+  openAiMathCorpus,
+  onIngestOpenAiMath,
   onUpdateJepaConfig,
   onStepJepaRollout,
   onInjectJepaPerturbation,
@@ -483,6 +489,11 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
             onResetGenesis={onResetAgentJepaGenesis}
             onApplyAgentEnvelope={onApplyAgentProposedEnvelope}
           />
+        )}
+        {activeWorkspace === 'train' && agentJepaFabric.domainId === 'openai_math_lean' && (
+          <div className="mt-5">
+            <OpenAiMathJepaPanel corpus={openAiMathCorpus} fabric={agentJepaFabric} onIngestBatch={onIngestOpenAiMath} />
+          </div>
         )}
 
         {/* ================================================================= */}
