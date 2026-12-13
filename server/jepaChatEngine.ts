@@ -1302,7 +1302,7 @@ export async function runJepaChatSynthesis(input: JepaChatSynthesisInput): Promi
       `| Qubits / Modality | \`${sim.numQubits}Q\` · \`${chosen.modality}\` | Q15 bounded |`,
       `| Gate Reduction | \`${totalGates} → ${optimizedGateCount}\` gates (\`-${latencyReductionPct}%\` latency) | Unrolled QIR |`,
       `| Mitigated Fidelity (DD+ZNE) | \`${fidelityPct}%\` | ${guardrailPassed ? 'PASS' : 'GUARD'} |`,
-      `| Expectation ⟨Z⟩ & Top State | \`⟨Z⟩ = ${sim.expectationZ}\` · \`\\|${topBitstring}⟩\` (${topProbPct}%) | Exact statevector |`,
+      `| Expectation ⟨Z⟩ & Top State | \`⟨Z⟩ = ${sim.expectationZ}\` · \`∣${topBitstring}⟩\` (${topProbPct}%) | Exact statevector |`,
       '',
       '```qasm',
       emittedQasm,

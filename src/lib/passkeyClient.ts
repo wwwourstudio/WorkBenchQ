@@ -79,6 +79,29 @@ export interface PreparedRegistration {
   attach: boolean;
 }
 
+const DEVICE_KEY = 'wb.passkey.onDevice';
+
+/**
+ * Whether this browser has made or used a WorkBenchQ passkey before. WebAuthn can't tell us if a
+ * passkey exists without opening the browser's dialog, so we remember it ourselves. False only
+ * means "not seen here": the passkey may still sync in from another device.
+ */
+export function hasPasskeyOnDevice(): boolean {
+  try {
+    return window.localStorage.getItem(DEVICE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function rememberPasskeyOnDevice(): void {
+  try {
+    window.localStorage.setItem(DEVICE_KEY, '1');
+  } catch {
+    /* private mode: nothing to remember */
+  }
+}
+
 export async function prepareSignIn(): Promise<PreparedSignIn> {
   const { options } = await postJson<{ options: PublicKeyCredentialRequestOptionsJSON }>(
     '/api/passkey/login/options',
@@ -100,6 +123,7 @@ export async function prepareRegistration(displayName: string | null): Promise<P
 
 export async function completeSignIn(prepared: PreparedSignIn, presenceCommitment: string | null): Promise<void> {
   const response = await startAuthentication({ optionsJSON: prepared.options });
+  rememberPasskeyOnDevice();
   const { customToken } = await postJson<{ customToken: string }>('/api/passkey/login/verify', {
     response,
     presenceCommitment,
@@ -112,6 +136,7 @@ export async function completeRegistration(
   presenceCommitment: string | null,
 ): Promise<void> {
   const response = await startRegistration({ optionsJSON: prepared.options });
+  rememberPasskeyOnDevice();
   const result = await postJson<{ customToken?: string }>(
     '/api/passkey/register/verify',
     { response, presenceCommitment, displayName: prepared.displayName },
@@ -145,7 +170,7 @@ export function describePasskeyError(error: unknown, kind: 'signin' | 'register'
   if (name === 'NotAllowedError' || code === 'ERROR_CEREMONY_ABORTED') {
     // Browsers report "you cancelled" and "this device has no passkey for this site" identically.
     return kind === 'signin'
-      ? info('No passkey was used. If you haven’t made one on this device yet, create an account first.', true)
+      ? info('This device has no WorkBenchQ passkey yet (or the prompt was closed). Create one here, or use Google or email.', true)
       : info('Passkey setup was cancelled. Try again when you’re ready.');
   }
   if (name === 'SecurityError') return info('Passkeys don’t work on this site address. Use Google or email instead.');

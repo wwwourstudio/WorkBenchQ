@@ -221,8 +221,17 @@ function formatRelativeTime(ms?: number): string {
   return new Date(ms).toLocaleDateString([], { month: 'short', day: 'numeric' });
 }
 
-function deriveFollowupPrompts(lastContent: string, hasConnectedQpu: boolean): string[] {
-  const lower = lastContent.toLowerCase();
+/**
+ * Topic-matched follow-ups. The question decides the topic: answers carry boilerplate
+ * (hardware names, Lean, Q15) that would otherwise pick the same set every time.
+ */
+function deriveFollowupPrompts(question: string, answer: string, hasConnectedQpu: boolean): string[] {
+  const fromQuestion = followupsFor(question.toLowerCase());
+  if (fromQuestion) return fromQuestion;
+  return followupsFor(answer.slice(0, 600).toLowerCase()) ?? genericFollowups(hasConnectedQpu);
+}
+
+function followupsFor(lower: string): string[] | null {
   if (lower.includes('cancer') || lower.includes('kras') || lower.includes('neoantigen') || lower.includes('oncology')) {
     return [
       'Design a VQE active-space circuit for KRAS G12D covalent pocket binding',
@@ -251,6 +260,10 @@ function deriveFollowupPrompts(lastContent: string, hasConnectedQpu: boolean): s
       'Show how 64-round Freivalds parity locks WebGPU and CPU weights',
     ];
   }
+  return null;
+}
+
+function genericFollowups(hasConnectedQpu: boolean): string[] {
   return hasConnectedQpu
     ? [
         'Tighten eps_q15 to 64 and measure projected QPU shot savings',
@@ -466,79 +479,120 @@ const ChatAxiomVerificationPanel: React.FC<ChatAxiomVerificationPanelProps> = me
     return (
       <div className="mb-3.5">
         {/* Clean Single-Surface Thinking -> Planning -> Solving Strip */}
-        <div className="overflow-hidden rounded-lg border border-white/[0.08] bg-[#111319]/90 transition-colors">
+        <div
+          className={`overflow-hidden rounded-xl border transition-colors duration-500 ${
+            isWorking
+              ? 'border-white/[0.08] bg-[#111319]/90'
+              : isPerfect
+                ? 'border-emerald-400/20 bg-emerald-400/[0.035]'
+                : isPass
+                  ? 'border-amber-300/15 bg-[#111319]/90'
+                  : 'border-rose-400/25 bg-rose-500/[0.05]'
+          }`}
+        >
           {isWorking ? (
-            <div className="px-3 py-2.5 space-y-1.5">
-              <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 text-[11.5px]">
-                {phases.map((phase, idx) => (
-                  <React.Fragment key={phase.id}>
-                    <div className="flex items-center gap-1.5">
-                      {phase.state === 'active' ? (
-                        <Loader2 className="h-3 w-3 animate-spin text-[#FF5516]" />
-                      ) : phase.state === 'done' ? (
-                        <span className="wb-green-dot-pulse h-2 w-2 rounded-full bg-emerald-400" />
-                      ) : (
-                        <span className="h-1.5 w-1.5 rounded-full bg-white/20" />
-                      )}
-                      <span
-                        className={
-                          phase.state === 'active'
-                            ? 'font-medium text-white'
-                            : phase.state === 'done'
+            <div className="px-3.5 py-3" role="status" aria-live="polite">
+              {/* Three-step progress: each segment fills as its phase finishes. */}
+              <div className="grid grid-cols-3 gap-1.5" aria-hidden="true">
+                {phases.map((phase) => (
+                  <div key={phase.id} className="relative h-1 overflow-hidden rounded-full bg-white/[0.07]">
+                    <div
+                      className={`absolute inset-y-0 left-0 rounded-full transition-[width,background-color] duration-700 ease-[cubic-bezier(.2,.8,.2,1)] ${
+                        phase.state === 'done'
+                          ? 'w-full bg-emerald-400'
+                          : phase.state === 'active'
+                            ? 'w-full bg-[#FF5516]/25'
+                            : 'w-0 bg-transparent'
+                      }`}
+                    />
+                    {phase.state === 'active' && <div className="wb-phase-sweep absolute inset-y-0 w-1/2 rounded-full" />}
+                  </div>
+                ))}
+              </div>
+              <div className="mt-2 grid grid-cols-3 gap-1.5 text-[11.5px]">
+                {phases.map((phase) => (
+                  <div key={phase.id} className="flex min-w-0 items-center gap-1.5">
+                    {phase.state === 'done' ? (
+                      <Check className="wb-pop-in h-3 w-3 shrink-0 text-emerald-400" strokeWidth={3} />
+                    ) : phase.state === 'active' ? (
+                      <span className="relative flex h-2 w-2 shrink-0">
+                        <span className="absolute inset-0 rounded-full bg-[#FF5516] opacity-60 motion-safe:animate-ping" />
+                        <span className="relative h-2 w-2 rounded-full bg-[#FF5516]" />
+                      </span>
+                    ) : (
+                      <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-white/20" />
+                    )}
+                    <span
+                      className={`truncate ${
+                        phase.state === 'active'
+                          ? 'font-medium text-white'
+                          : phase.state === 'done'
                             ? 'text-[#B5BBC9]'
                             : 'text-[#666C7C]'
-                        }
-                      >
-                        {phase.label}
-                      </span>
-                    </div>
-                    {idx < phases.length - 1 && (
-                      <span aria-hidden="true" className="text-white/15">→</span>
-                    )}
-                  </React.Fragment>
+                      }`}
+                    >
+                      {phase.label.replace(/^\d\.\s*/, '')}
+                    </span>
+                  </div>
                 ))}
               </div>
               {activeStageStatusText && (
-                <div
-                  key={activeStageStatusText}
-                  className="wb-phase-status-fade truncate text-[11.5px] text-[#8E94A4]"
-                >
-                  {activeStageStatusText}
+                <div key={activeStageStatusText} className="wb-phase-status-fade mt-2 truncate text-[12px]">
+                  <span className="wb-text-shimmer">{activeStageStatusText}</span>
                 </div>
               )}
             </div>
           ) : (
-            <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 px-2 py-1.5 sm:px-2.5">
               <button
                 type="button"
                 onClick={() => setExpanded((v) => !v)}
-                className="flex min-w-0 flex-1 items-center gap-2 text-left text-[12px] text-[#B8BECB] transition-colors hover:text-white"
+                aria-expanded={expanded}
+                className="group flex min-h-[36px] min-w-0 flex-1 items-center gap-2.5 rounded-lg px-1.5 text-left transition-colors hover:bg-white/[0.03]"
               >
                 <span
+                  className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full ${
+                    isPerfect
+                      ? 'bg-emerald-400/15 text-emerald-300'
+                      : isPass
+                        ? 'bg-amber-300/12 text-amber-200'
+                        : 'bg-rose-400/15 text-rose-300'
+                  }`}
                   aria-hidden="true"
-                  className={`h-2 w-2 shrink-0 rounded-full ${
-                    isPass ? 'wb-green-dot-pulse bg-emerald-400' : 'bg-rose-400'
+                >
+                  {isPass ? <ShieldCheck className="h-3.5 w-3.5" /> : <AlertTriangle className="h-3.5 w-3.5" />}
+                </span>
+                <span className="flex min-w-0 flex-col sm:flex-row sm:items-center sm:gap-2.5">
+                  <span className="text-[12.5px] font-semibold text-[#ECEEF3] whitespace-nowrap">
+                    {isPerfect ? 'Proof checked' : isPass ? 'Proof checked, with open items' : 'Verification flagged'}
+                  </span>
+                  <span className="flex min-w-0 flex-wrap items-center gap-1 text-[10.5px] tabular-nums">
+                    <span className="rounded-md bg-white/[0.05] px-1.5 py-0.5 text-[#A9AFBD]">Lean 4</span>
+                    {remainingAssumptions.length > 0 && (
+                      <span className="rounded-md bg-amber-300/10 px-1.5 py-0.5 text-amber-200">
+                        {remainingAssumptions.length} assumption{remainingAssumptions.length === 1 ? '' : 's'}
+                      </span>
+                    )}
+                    {remainingNeuralIssues.length > 0 && (
+                      <span className="rounded-md bg-cyan-300/10 px-1.5 py-0.5 text-cyan-200">
+                        {remainingNeuralIssues.length} model check{remainingNeuralIssues.length === 1 ? '' : 's'}
+                      </span>
+                    )}
+                    {totalOpenChecks === 0 && isPass && (
+                      <span className="rounded-md bg-emerald-400/10 px-1.5 py-0.5 text-emerald-300">0 open</span>
+                    )}
+                    {safeToolTraces.length > 0 && (
+                      <span className="rounded-md bg-white/[0.05] px-1.5 py-0.5 text-[#A9AFBD]">
+                        {safeToolTraces.length} mesh run{safeToolTraces.length === 1 ? '' : 's'}
+                      </span>
+                    )}
+                  </span>
+                </span>
+                <ChevronDown
+                  className={`ml-auto h-4 w-4 shrink-0 text-[#7D8394] transition-transform duration-300 group-hover:text-white ${
+                    expanded ? 'rotate-180' : ''
                   }`}
                 />
-                <span className="font-medium text-[#E8EAF0] whitespace-nowrap">
-                  {isPerfect
-                    ? 'Thinking · Planning · Solved'
-                    : hasAssumptions
-                    ? 'Thinking · Planning · Solved'
-                    : 'Verification flagged'}
-                </span>
-                <span aria-hidden="true" className="text-white/20">·</span>
-                <span className="truncate font-mono text-[11px] text-[#8A90A0] tabular-nums">
-                  {isPerfect
-                    ? 'Lean 4 verified (0 assumptions)'
-                    : `Lean 4 verified (${totalOpenChecks} assumption${totalOpenChecks === 1 ? '' : 's'})`}
-                  {safeToolTraces.length > 0 ? ` · ${safeToolTraces.length} mesh run${safeToolTraces.length === 1 ? '' : 's'}` : ''}
-                </span>
-                {expanded ? (
-                  <ChevronDown className="ml-0.5 h-3.5 w-3.5 shrink-0 text-[#7D8394]" />
-                ) : (
-                  <ChevronRight className="ml-0.5 h-3.5 w-3.5 shrink-0 text-[#7D8394]" />
-                )}
               </button>
 
               {totalOpenChecks > 0 && (
@@ -546,7 +600,8 @@ const ChatAxiomVerificationPanel: React.FC<ChatAxiomVerificationPanelProps> = me
                   type="button"
                   disabled={Boolean(attackRunningKey)}
                   onClick={() => void runInPlaceAttack('all', 'all')}
-                  className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-white/[0.1] bg-[#181B23] px-2.5 py-1 text-[11px] font-medium text-[#FF8C5A] whitespace-nowrap transition-colors hover:border-[#FF5516]/55 hover:bg-[#FF5516]/12 hover:text-white disabled:opacity-50"
+                  title="Try to remove the open assumptions by finding counter-examples and repairing the proof"
+                  className="inline-flex min-h-[32px] shrink-0 items-center gap-1.5 rounded-lg border border-[#FF5516]/30 bg-[#FF5516]/10 px-2.5 text-[11.5px] font-medium text-[#FF9366] whitespace-nowrap transition-colors hover:border-[#FF5516]/60 hover:bg-[#FF5516]/20 hover:text-white disabled:opacity-50"
                 >
                   {attackRunningKey === 'all' ? (
                     <Loader2 className="h-3 w-3 animate-spin" />
@@ -912,6 +967,12 @@ interface ChatMessageRowProps {
   }) => Promise<void>;
 }
 
+/** While a reply streams, close a half-received ``` block so it renders as code, not raw backticks. */
+function closeOpenFences(markdown: string): string {
+  const fences = markdown.match(/^```/gm)?.length ?? 0;
+  return fences % 2 === 1 ? `${markdown}\n\`\`\`` : markdown;
+}
+
 const ChatMessageRow: React.FC<ChatMessageRowProps> = memo(
   ({
     msg,
@@ -990,7 +1051,15 @@ const ChatMessageRow: React.FC<ChatMessageRowProps> = memo(
       <div className="wb-chat-msg-enter flex flex-col items-start">
         <div className="w-full min-w-0">
           <div className="mb-1.5 flex items-center justify-between gap-2">
-            <span className="text-[11.5px] font-medium text-[#FF6B35]">
+            <span className="flex items-center gap-2 text-[11.5px] font-medium text-[#C9CDD8]">
+              <span
+                aria-hidden="true"
+                className={`flex h-5 w-5 items-center justify-center rounded-md bg-gradient-to-br from-[#FF7A45] to-[#E2400A] text-white shadow-[0_0_0_1px_rgba(255,255,255,0.08)] ${
+                  streaming && isLatestMessage ? 'wb-mark-breathe' : ''
+                }`}
+              >
+                <Sparkles className="h-3 w-3" />
+              </span>
               JEPA Quantum Mesh
             </span>
           </div>
@@ -1041,7 +1110,9 @@ const ChatMessageRow: React.FC<ChatMessageRowProps> = memo(
             {cleanMarkdown ? (
               <div className="wb-chat-prose-fade w-full">
                 <MarkdownRenderer
-                  markdown={cleanMarkdown}
+                  markdown={
+                    streaming && isLatestMessage ? closeOpenFences(cleanMarkdown) : cleanMarkdown
+                  }
                   onLoadQasmToComposer={onLoadQasmToComposer}
                 />
                 {streaming && isLatestMessage && (
@@ -1069,7 +1140,7 @@ const ChatMessageRow: React.FC<ChatMessageRowProps> = memo(
                         <span className="text-[10px] text-emerald-300/90">Saved to Memory</span>
                       </div>
                       <div className="mt-0.5 text-[10.5px] text-[#9A9AA6] tabular-nums">
-                        {run.backendId} · {run.numQubits}Q · {run.mitigatedFidelityPct}% fid · -{run.latencyReductionPct}% lat · ⟨Z⟩={run.expectationZ} · |{run.topBitstring}⟩
+                        {run.backendId} · {run.numQubits}Q · {run.mitigatedFidelityPct}% fid · -{run.latencyReductionPct}% lat · ⟨Z⟩={(Number(run.expectationZ) || 0).toFixed(3)} · |{run.topBitstring}⟩
                       </div>
                     </div>
                     {onLoadQasmToComposer && (
@@ -1843,8 +1914,12 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
     !streaming && lastMsg && lastMsg.role === 'assistant' && lastMsg.content && !lastMsg.error,
   );
   const followupPrompts = useMemo(
-    () => (lastMsg ? deriveFollowupPrompts(lastMsg.content, hasConnectedQpu) : []),
-    [lastMsg, hasConnectedQpu],
+    () => {
+      if (!lastMsg) return [];
+      const lastQuestion = [...messages].reverse().find((m) => m.role === 'user')?.content ?? '';
+      return deriveFollowupPrompts(lastQuestion, lastMsg.content, hasConnectedQpu);
+    },
+    [lastMsg, messages, hasConnectedQpu],
   );
 
   // Shared sidebar body used by both desktop rail and mobile slide-over drawer
@@ -3019,19 +3094,22 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
 
                 {/* Contextual Follow-up Suggested Prompts beneath last completed reply */}
                 {showFollowupRow && followupPrompts.length > 0 && (
-                  <div className="pt-0.5">
-                    <div className="mb-1.5 text-[10.5px] sm:text-[11px] font-medium text-[#8C919F]">
-                      Suggested next
+                  <div className="pt-0.5" aria-label="Suggested next questions">
+                    <div className="mb-2 flex items-center gap-1.5 text-[11px] font-medium text-[#8C919F]">
+                      <Sparkles className="h-3 w-3 text-[#FF7A45]" aria-hidden="true" />
+                      Ask next
                     </div>
-                    <div className="flex flex-wrap gap-1.5 sm:gap-2">
-                      {followupPrompts.map((suggestion) => (
+                    <div className="flex flex-wrap gap-2">
+                      {followupPrompts.map((suggestion, i) => (
                         <button
                           key={suggestion}
                           type="button"
                           onClick={() => void submitPrompt(suggestion)}
-                          className="min-h-[36px] sm:min-h-0 rounded-lg border border-white/[0.11] bg-[#181A21]/95 px-2.5 py-1.5 sm:px-3 sm:py-2 text-left text-[11.5px] sm:text-[12px] text-[#D4D6DF] transition-colors duration-150 hover:border-[#FF5516]/60 hover:bg-[#1E212B] hover:text-white"
+                          style={{ animationDelay: `${120 + i * 70}ms` }}
+                          className="wb-rise-in wb-idea-card group flex min-h-[38px] items-center gap-2 rounded-xl border border-white/[0.09] bg-[#161922]/95 px-3 py-2 text-left text-[12.5px] text-[#D4D6DF] hover:border-[#FF5516]/45 hover:bg-[#1B1E28] hover:text-white"
                         >
-                          {suggestion}
+                          <span>{suggestion}</span>
+                          <ArrowUp className="wb-idea-arrow h-3.5 w-3.5 shrink-0 rotate-45 text-[#FF7A45] opacity-50" aria-hidden="true" />
                         </button>
                       ))}
                     </div>
