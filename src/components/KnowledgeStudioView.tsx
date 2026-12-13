@@ -120,6 +120,8 @@ import { MasteryCatalogStage, type MasteryLaunchTarget } from './MasteryCatalogS
 import { WikiAgentArmyPanel } from './WikiAgentArmyPanel';
 import type { QuantumMasteryCapability } from '../engine/quantumMasteryCatalog';
 
+const MISSION_HISTORY_KEY = 'workbench_agent_army_missions_v1';
+
 export interface KnowledgeStudioViewProps {
   papers: WikiPaperDoc[];
   savedReports: SavedResearchReport[];
@@ -303,7 +305,22 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
     MISSION_STEPS.map((m) => ({ ...m, status: 'pending' as const })),
   );
   const [missionRunning, setMissionRunning] = useState(false);
-  const [missionHistory, setMissionHistory] = useState<MissionRunRecord[]>([]);
+  // Campaign history is kept on this device so it survives a reload.
+  const [missionHistory, setMissionHistory] = useState<MissionRunRecord[]>(() => {
+    try {
+      const raw = JSON.parse(window.localStorage.getItem(MISSION_HISTORY_KEY) ?? '[]') as MissionRunRecord[];
+      return Array.isArray(raw) ? raw.slice(0, 50) : [];
+    } catch {
+      return [];
+    }
+  });
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(MISSION_HISTORY_KEY, JSON.stringify(missionHistory.slice(0, 50)));
+    } catch {
+      /* storage full or blocked */
+    }
+  }, [missionHistory]);
   const missionCancelRef = useRef(false);
 
   // RNA Lab state
@@ -672,7 +689,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
                 durationMs: Date.now() - startedAtMs,
               },
               ...prev,
-            ].slice(0, 20),
+            ].slice(0, 50),
           );
           onShowToast('Campaign quarantined by the Lean 4 Tier-1 gate.');
           return;
@@ -706,7 +723,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
               durationMs: Date.now() - startedAtMs,
             },
             ...prev,
-          ].slice(0, 20),
+          ].slice(0, 50),
         );
         onShowToast(`Campaign published "${paper.theoremName}" (Gen #${paper.jepaGeneration})`);
       } finally {
