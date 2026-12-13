@@ -92,6 +92,21 @@ function resolveOrigin(req: express.Request): { origin: string; rpID: string } |
   return { origin, rpID: url.hostname };
 }
 
+/**
+ * GET requests carry no Origin header, so `/status` judges the address from the Host the request
+ * was served on (the page is same-origin with the API). Mirrors `resolveOrigin`'s https rule.
+ */
+function resolveSameOriginFromHost(req: express.Request): { origin: string; rpID: string } | null {
+  const host = (req.get('x-forwarded-host')?.split(',')[0] ?? req.get('host'))?.trim().toLowerCase();
+  if (!host) return null;
+  const proto = (req.get('x-forwarded-proto')?.split(',')[0] ?? req.protocol).trim();
+  const origin = `${proto}://${host}`;
+  if (proto === 'https' || getAllowedPasskeyOrigins().includes(origin)) {
+    return { origin, rpID: host.split(':')[0] };
+  }
+  return null;
+}
+
 type ChallengePurpose = 'reg' | 'auth';
 
 interface ChallengeClaims {
@@ -160,6 +175,23 @@ function readDisplayName(body: unknown): string | null {
   return clean || null;
 }
 
+/**
+ * Minting a Firebase custom token needs the server's service account to hold the
+ * "Service Account Token Creator" role. Without it the passkey was verified but sign-in can't
+ * finish: say so plainly instead of failing with a bare 500.
+ */
+async function mintOrExplain(res: express.Response, mint: () => Promise<string>): Promise<string | null> {
+  try {
+    return await mint();
+  } catch (error) {
+    console.error('[passkey] could not issue a sign-in token:', error instanceof Error ? error.message : error);
+    res.status(503).json({
+      error: 'Your passkey was accepted, but this server can’t finish passkey sign-in yet. Use Google or email for now.',
+    });
+    return null;
+  }
+}
+
 function noStore(res: express.Response) {
   res.setHeader('Cache-Control', 'no-store');
 }
@@ -180,6 +212,20 @@ export function createPasskeyRouter(
       return null;
     }
   };
+
+  /** Lets the sign-in window decide up front whether to offer passkeys on this address. */
+  router.get('/status', async (req, res) => {
+    noStore(res);
+    const site = resolveOrigin(req) ?? resolveSameOriginFromHost(req);
+    let ready = false;
+    try {
+      await getBackend();
+      ready = true;
+    } catch {
+      ready = false;
+    }
+    res.json({ ready, siteAllowed: Boolean(site) });
+  });
 
   router.post('/register/options', async (req, res) => {
     noStore(res);
@@ -295,8 +341,11 @@ export function createPasskeyRouter(
       res.json({ ok: true, added: true });
       return;
     }
-    await backend.issuer.ensureUser(c.uid, readDisplayName(req.body));
-    res.json({ ok: true, customToken: await backend.issuer.mintCustomToken(c.uid) });
+    const token = await mintOrExplain(res, async () => {
+      await backend.issuer.ensureUser(c.uid, readDisplayName(req.body));
+      return backend.issuer.mintCustomToken(c.uid);
+    });
+    if (token) res.json({ ok: true, customToken: token });
   });
 
   router.post('/login/options', async (req, res) => {
@@ -306,6 +355,8 @@ export function createPasskeyRouter(
       res.status(400).json({ error: 'Passkeys are not enabled for this site address.' });
       return;
     }
+    // Fail before the browser prompt opens, not after, when sign-in can't complete anyway.
+    if (!(await withBackend(res))) return;
     const options = await generateAuthenticationOptions({
       rpID: site.rpID,
       challenge: issueChallenge({ purpose: 'auth', uid: '-', mode: '-', rpID: site.rpID }),
@@ -381,7 +432,8 @@ export function createPasskeyRouter(
       verification.authenticationInfo.newCounter,
       readPresenceCommitment(req.body),
     );
-    res.json({ ok: true, customToken: await backend.issuer.mintCustomToken(stored.uid) });
+    const token = await mintOrExplain(res, () => backend.issuer.mintCustomToken(stored.uid));
+    if (token) res.json({ ok: true, customToken: token });
   });
 
   return router;

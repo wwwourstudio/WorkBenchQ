@@ -26,12 +26,37 @@ export interface PasskeySupport {
   webauthn: boolean;
   /** Built-in Face ID / Touch ID / Windows Hello. Without it, the browser offers a phone QR code. */
   platformAuthenticator: boolean;
+  /** Inside another site's frame (e.g. an editor preview): browsers block passkeys there. */
+  embedded: boolean;
+  /** The server can verify passkeys (its credentials are configured). */
+  serverReady: boolean;
+}
+
+function isCrossOriginFrame(): boolean {
+  try {
+    return window.self !== window.top && window.top?.location.origin !== window.location.origin;
+  } catch {
+    return true; // reading a cross-origin parent throws
+  }
+}
+
+async function fetchServerReady(): Promise<boolean> {
+  try {
+    const res = await fetch('/api/passkey/status', { cache: 'no-store' });
+    if (!res.ok) return false;
+    return Boolean(((await res.json()) as { ready?: boolean }).ready);
+  } catch {
+    return false;
+  }
 }
 
 export async function detectPasskeySupport(): Promise<PasskeySupport> {
   const webauthn = browserSupportsWebAuthn();
-  const platformAuthenticator = webauthn ? await platformAuthenticatorIsAvailable().catch(() => false) : false;
-  return { webauthn, platformAuthenticator };
+  const [platformAuthenticator, serverReady] = await Promise.all([
+    webauthn ? platformAuthenticatorIsAvailable().catch(() => false) : Promise.resolve(false),
+    webauthn ? fetchServerReady() : Promise.resolve(false),
+  ]);
+  return { webauthn, platformAuthenticator, embedded: isCrossOriginFrame(), serverReady };
 }
 
 async function postJson<T>(path: string, body: unknown, withAuth = false): Promise<T> {
@@ -95,25 +120,36 @@ export async function completeRegistration(
   if (result.customToken) await signInWithCustomToken(auth, result.customToken);
 }
 
+export interface PasskeyErrorInfo {
+  message: string;
+  /** The likely fix is to create a passkey (no passkey for this site on this device). */
+  suggestCreate: boolean;
+}
+
 /** Friendly wording for the errors people actually hit. */
-export function describePasskeyError(error: unknown): string {
+export function describePasskeyError(error: unknown, kind: 'signin' | 'register'): PasskeyErrorInfo {
+  const info = (message: string, suggestCreate = false): PasskeyErrorInfo => ({ message, suggestCreate });
   if (error instanceof WebAuthnError) {
     switch (error.code) {
-      case 'ERROR_CEREMONY_ABORTED':
-        return 'Cancelled. Tap the button to try again.';
       case 'ERROR_AUTHENTICATOR_PREVIOUSLY_REGISTERED':
-        return 'This device already has a passkey for your account. Use Sign in instead.';
+        return info('This device already has a WorkBenchQ passkey. Use Sign in instead.');
       case 'ERROR_INVALID_DOMAIN':
       case 'ERROR_INVALID_RP_ID':
-        return 'Passkeys are not available on this site address.';
+        return info('Passkeys don’t work on this site address. Use Google or email instead.');
       default:
         break;
     }
   }
   const name = (error as { name?: string } | null)?.name;
-  if (name === 'NotAllowedError') return 'Cancelled or timed out. Tap the button to try again.';
-  if (name === 'SecurityError') return 'Passkeys are not available on this site address.';
-  return error instanceof Error ? error.message : 'Something went wrong. Please try again.';
+  const code = (error as { code?: string } | null)?.code;
+  if (name === 'NotAllowedError' || code === 'ERROR_CEREMONY_ABORTED') {
+    // Browsers report "you cancelled" and "this device has no passkey for this site" identically.
+    return kind === 'signin'
+      ? info('No passkey was used. If you haven’t made one on this device yet, create an account first.', true)
+      : info('Passkey setup was cancelled. Try again when you’re ready.');
+  }
+  if (name === 'SecurityError') return info('Passkeys don’t work on this site address. Use Google or email instead.');
+  return info(error instanceof Error ? error.message : 'Something went wrong. Try again.');
 }
 
 /** SHA-256 hex of the server challenge plus the on-device presence transcript. No images. */
