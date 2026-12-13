@@ -138,7 +138,7 @@ export const RotatingSearchSuggestions: React.FC<RotatingSearchSuggestionsProps>
           <h2 className="flex items-center gap-1.5 text-[11.5px] font-medium text-[#8B91A2]">
             {userProfile && isPersonalized ? (
               <>
-                <Sparkles className="h-3 w-3 text-[#FF7A45]" aria-hidden="true" />
+                <Sparkles className="h-3 w-3 text-emphasis" aria-hidden="true" />
                 Picked from your research
               </>
             ) : (
@@ -179,9 +179,9 @@ export const RotatingSearchSuggestions: React.FC<RotatingSearchSuggestionsProps>
                   type="button"
                   disabled={streaming}
                   onClick={() => onSelectPrompt(item.prompt)}
-                  className="wb-idea-card group relative flex h-full w-full items-start gap-3 rounded-2xl border border-white/[0.08] bg-[#14171F]/90 p-3.5 text-left hover:border-[#FF5516]/40 hover:bg-[#181B25] focus-visible:border-[#FF5516]/70 focus-visible:outline-none disabled:opacity-50"
+                  className="wb-idea-card group relative flex h-full w-full items-start gap-3 rounded-2xl border border-white/[0.08] bg-[#14171F]/90 p-3.5 text-left hover:border-accent/40 hover:bg-[#181B25] focus-visible:border-accent/70 focus-visible:outline-none disabled:opacity-50"
                 >
-                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#FF5516]/20 bg-[#FF5516]/[0.08] text-[#FF7A45] transition-colors group-hover:bg-[#FF5516]/15">
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-line-strong bg-tint text-emphasis transition-colors group-hover:bg-accent/15">
                     <Icon className="h-4 w-4" />
                   </span>
                   <span className="min-w-0 flex-1 pr-4">
@@ -196,7 +196,7 @@ export const RotatingSearchSuggestions: React.FC<RotatingSearchSuggestionsProps>
                     )}
                   </span>
                   <ArrowUpRight
-                    className="wb-idea-arrow absolute right-3 top-3 h-3.5 w-3.5 text-[#FF7A45] opacity-0"
+                    className="wb-idea-arrow absolute right-3 top-3 h-3.5 w-3.5 text-emphasis opacity-0"
                     aria-hidden="true"
                   />
                 </button>

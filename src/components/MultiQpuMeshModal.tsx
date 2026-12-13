@@ -262,16 +262,16 @@ export const MultiQpuMeshModal: React.FC<MultiQpuMeshModalProps> = ({
                 onClose();
                 onOpenQpuWizard();
               }}
-              className="flex min-h-[40px] sm:min-h-0 items-center gap-1.5 rounded-lg border border-white/[0.14] bg-[#141418] px-3 py-1.5 text-xs font-medium text-white hover:border-[#FF5516]"
+              className="flex min-h-[40px] sm:min-h-0 items-center gap-1.5 rounded-lg border border-white/[0.14] bg-[#141418] px-3 py-1.5 text-xs font-medium text-white hover:border-accent"
             >
-              <Plus className="h-3.5 w-3.5 text-[#FF5516]" />
+              <Plus className="h-3.5 w-3.5 text-emphasis" />
               <span>Add QPU Node</span>
             </button>
             <button
               type="button"
               disabled={dispatchBusy || stats.syncedCount === 0}
               onClick={() => void handleRunDistributed()}
-              className="flex min-h-[40px] sm:min-h-0 items-center gap-1.5 rounded-lg bg-[#FF5516] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#FF6A33] disabled:opacity-45"
+              className="flex min-h-[40px] sm:min-h-0 items-center gap-1.5 rounded-lg bg-control px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-accent disabled:opacity-45"
             >
               <Play className="h-3.5 w-3.5" />
               <span>{dispatchBusy ? 'Syncing Mesh...' : 'Sync & Dispatch Shots'}</span>
@@ -408,7 +408,7 @@ export const MultiQpuMeshModal: React.FC<MultiQpuMeshModalProps> = ({
               }`}
             >
               <div className="text-[11px] text-[#8E8E98]">Mean wgpu Pre-Gate</div>
-              <div className="mt-1 text-lg font-semibold text-[#FF5516]">
+              <div className="mt-1 text-lg font-semibold text-emphasis">
                 {stats.avgGpuUs.toFixed(2)} µs
               </div>
               <div className="mt-0.5 truncate text-[11px] text-[#8E8E98]">
@@ -421,7 +421,7 @@ export const MultiQpuMeshModal: React.FC<MultiQpuMeshModalProps> = ({
           <div className="rounded-lg border border-white/[0.08] bg-[#08080B] p-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2">
-                <Network className="h-4 w-4 text-[#FF5516]" />
+                <Network className="h-4 w-4 text-emphasis" />
                 <div>
                   <div className="text-xs font-semibold text-white">
                     Live Cloud Cluster Sync (Cross-Device &amp; Multi-Operator)
@@ -440,7 +440,7 @@ export const MultiQpuMeshModal: React.FC<MultiQpuMeshModalProps> = ({
                   <button
                     type="button"
                     onClick={copyInvite}
-                    className="flex items-center gap-1 rounded border border-white/[0.1] bg-[#141418] px-2.5 py-1 text-white hover:border-[#FF5516]"
+                    className="flex items-center gap-1 rounded border border-white/[0.1] bg-[#141418] px-2.5 py-1 text-white hover:border-accent"
                   >
                     {copiedInvite ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
                     <span>{copiedInvite ? 'Copied' : 'Copy Invite'}</span>
@@ -456,7 +456,7 @@ export const MultiQpuMeshModal: React.FC<MultiQpuMeshModalProps> = ({
                   value={newMeshName}
                   onChange={(e) => setNewMeshName(e.target.value)}
                   placeholder="New cluster name..."
-                  className="min-w-0 flex-1 rounded border border-white/[0.1] bg-[#111116] px-3 py-1.5 text-xs text-white focus:border-[#FF5516] focus:outline-none"
+                  className="min-w-0 flex-1 rounded border border-white/[0.1] bg-[#111116] px-3 py-1.5 text-xs text-white focus:border-accent focus:outline-none"
                 />
                 <button
                   type="button"
@@ -474,20 +474,20 @@ export const MultiQpuMeshModal: React.FC<MultiQpuMeshModalProps> = ({
                   value={joinMeshId}
                   onChange={(e) => setJoinMeshId(e.target.value)}
                   placeholder="Mesh ID (mesh_...)"
-                  className="min-w-0 flex-1 rounded border border-white/[0.1] bg-[#111116] px-2.5 py-1.5 font-mono text-xs text-white focus:border-[#FF5516] focus:outline-none"
+                  className="min-w-0 flex-1 rounded border border-white/[0.1] bg-[#111116] px-2.5 py-1.5 font-mono text-xs text-white focus:border-accent focus:outline-none"
                 />
                 <input
                   type="text"
                   value={joinCode}
                   onChange={(e) => setJoinCode(e.target.value)}
                   placeholder="Code"
-                  className="w-24 rounded border border-white/[0.1] bg-[#111116] px-2.5 py-1.5 font-mono text-xs text-white focus:border-[#FF5516] focus:outline-none"
+                  className="w-24 rounded border border-white/[0.1] bg-[#111116] px-2.5 py-1.5 font-mono text-xs text-white focus:border-accent focus:outline-none"
                 />
                 <button
                   type="button"
                   disabled={meshBusy}
                   onClick={() => void handleJoinMesh()}
-                  className="shrink-0 rounded border border-white/[0.14] bg-[#141418] px-3 py-1.5 text-xs font-medium text-white hover:border-[#FF5516] disabled:opacity-50"
+                  className="shrink-0 rounded border border-white/[0.14] bg-[#141418] px-3 py-1.5 text-xs font-medium text-white hover:border-accent disabled:opacity-50"
                 >
                   Join
                 </button>
@@ -504,7 +504,7 @@ export const MultiQpuMeshModal: React.FC<MultiQpuMeshModalProps> = ({
                     onClick={() => onSelectOwnedMesh(m)}
                     className={`rounded px-2.5 py-1 font-mono text-[11px] transition-colors ${
                       activeMesh?.id === m.id
-                        ? 'bg-[#FF5516] text-white'
+                        ? 'bg-control text-white'
                         : 'border border-white/[0.08] bg-[#111116] text-[#A1A1AA] hover:text-white'
                     }`}
                   >
@@ -532,7 +532,7 @@ export const MultiQpuMeshModal: React.FC<MultiQpuMeshModalProps> = ({
               <div
                 className={`wb-telemetry-card mb-3 rounded-lg border px-4 py-2.5 text-xs ${
                   pingingNodeId
-                    ? 'wb-telemetry-card--pinging border-[#FF5516]/45 bg-[#17110F] text-[#F4F5F7]'
+                    ? 'wb-telemetry-card--pinging border-line-strong bg-[#17110F] text-[#F4F5F7]'
                     : nodePingResult?.reachable
                     ? `border-emerald-500/40 bg-emerald-950/20 text-emerald-200 ${
                         nodePingSettled ? 'wb-telemetry-card--settled' : ''
@@ -547,7 +547,7 @@ export const MultiQpuMeshModal: React.FC<MultiQpuMeshModalProps> = ({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2 font-medium">
                     {pingingNodeId ? (
-                      <RefreshCw className="h-3.5 w-3.5 animate-spin text-[#FF5516]" />
+                      <RefreshCw className="h-3.5 w-3.5 animate-spin text-emphasis" />
                     ) : nodePingResult?.reachable ? (
                       <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
                     ) : (
@@ -563,7 +563,7 @@ export const MultiQpuMeshModal: React.FC<MultiQpuMeshModalProps> = ({
                   </div>
                   <div className="font-mono text-[11px] tabular-nums text-[#D4D4DC]">
                     {pingingNodeId ? (
-                      <span className="text-[#FF5516]">Measuring RTT...</span>
+                      <span className="text-emphasis">Measuring RTT...</span>
                     ) : (
                       <>
                         {nodePingResult && nodePingResult.status > 0 && `HTTP ${nodePingResult.status} · `}
@@ -682,7 +682,7 @@ export const MultiQpuMeshModal: React.FC<MultiQpuMeshModalProps> = ({
                           </div>
                         )}
                       </td>
-                      <td className="px-3 py-3 text-right text-[#FF5516]">
+                      <td className="px-3 py-3 text-right text-emphasis">
                         {node.measuredGpuUs.toFixed(2)}
                       </td>
                       <td className="px-3 py-3 text-right">
@@ -714,9 +714,9 @@ export const MultiQpuMeshModal: React.FC<MultiQpuMeshModalProps> = ({
                             disabled={pingingNodeId === node.id}
                             onClick={() => void handlePingMeshQpu(node)}
                             title="Ping external QPU gateway telemetry"
-                            className="rounded border border-white/[0.1] px-2 py-1 text-[10.5px] text-[#D4D4DC] transition-colors hover:border-[#FF5516] hover:text-white disabled:opacity-50"
+                            className="rounded border border-white/[0.1] px-2 py-1 text-[10.5px] text-[#D4D4DC] transition-colors hover:border-accent hover:text-white disabled:opacity-50"
                           >
-                            <Activity className="mr-1 inline h-3 w-3 text-[#FF5516]" />
+                            <Activity className="mr-1 inline h-3 w-3 text-emphasis" />
                             {pingingNodeId === node.id ? 'Pinging...' : 'Ping'}
                           </button>
                           <button
@@ -727,7 +727,7 @@ export const MultiQpuMeshModal: React.FC<MultiQpuMeshModalProps> = ({
                                 ? 'Simulate drift & failover shots to healthy QPUs'
                                 : 'Recalibrate and restore node to sync'
                             }
-                            className="rounded border border-white/[0.1] px-2 py-1 text-[10.5px] text-[#D4D4DC] hover:border-[#FF5516] hover:text-white"
+                            className="rounded border border-white/[0.1] px-2 py-1 text-[10.5px] text-[#D4D4DC] hover:border-accent hover:text-white"
                           >
                             <RefreshCw className="inline h-3 w-3 mr-1" />
                             {node.status === 'synced' ? 'Failover' : 'Recalibrate'}
@@ -753,7 +753,7 @@ export const MultiQpuMeshModal: React.FC<MultiQpuMeshModalProps> = ({
           {/* Live Shot Dispatch & Queue Ledger */}
           <div>
             <div className="mb-2 flex items-center gap-2">
-              <Activity className="h-3.5 w-3.5 text-[#FF5516]" />
+              <Activity className="h-3.5 w-3.5 text-emphasis" />
               <h3 className="font-display text-sm font-semibold text-white">
                 Recent Hardware Shot Queue &amp; Dispatch Ledger
               </h3>

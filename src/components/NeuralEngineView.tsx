@@ -347,7 +347,7 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
                     onClick={() => setActiveWorkspace(tab.id)}
                     className={`rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
                       active
-                        ? 'bg-[#FF5516] text-white'
+                        ? 'bg-control text-white'
                         : 'text-[#9BA1B0] hover:bg-white/[0.05] hover:text-white'
                     }`}
                   >
@@ -360,10 +360,10 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
             <button
               type="button"
               onClick={onOpenCompiler}
-              className="inline-flex h-[34px] items-center gap-1.5 rounded-lg border border-white/[0.11] bg-[#111319] px-3 text-xs font-medium text-[#D6DAE6] whitespace-nowrap shrink-0 transition-colors hover:border-[#FF5516]/60 hover:text-white"
+              className="inline-flex h-[34px] items-center gap-1.5 rounded-lg border border-white/[0.11] bg-[#111319] px-3 text-xs font-medium text-[#D6DAE6] whitespace-nowrap shrink-0 transition-colors hover:border-accent/60 hover:text-white"
             >
               <span>Composer</span>
-              <ArrowRight className="h-3.5 w-3.5 text-[#FF5516]" />
+              <ArrowRight className="h-3.5 w-3.5 text-emphasis" />
             </button>
           </div>
         </div>
@@ -408,7 +408,7 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
               <button
                 type="button"
                 onClick={onOpenFormalAudit ?? onRunStressAudit}
-                className="font-sans text-[11px] font-medium text-[#FF8654] transition-colors hover:text-[#FF5516] whitespace-nowrap"
+                className="font-sans text-[11px] font-medium text-emphasis transition-colors hover:text-accent whitespace-nowrap"
               >
                 Inspect →
               </button>
@@ -462,7 +462,7 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
             <button
               type="button"
               onClick={onOpenFormalAudit ?? onRunStressAudit}
-              className="inline-flex items-center gap-1.5 font-mono text-[11px] text-[#9BA1B0] transition-colors hover:text-[#FF8654] whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 font-mono text-[11px] text-[#9BA1B0] transition-colors hover:text-accent whitespace-nowrap"
             >
               {leanSuite.allPassed ? (
                 <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
@@ -483,7 +483,7 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
               <div>
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
-                    <div className="flex items-center gap-2 text-xs font-medium text-[#FF5516]">
+                    <div className="flex items-center gap-2 text-xs font-medium text-emphasis">
                       <Zap className="h-3.5 w-3.5" />
                       <span>Compute-Only Free Will · Surprisal Stream Compactor</span>
                     </div>
@@ -498,7 +498,7 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
                     <button
                       type="button"
                       onClick={onInjectFreeWillAnomaly}
-                      className="flex items-center gap-1.5 rounded-lg bg-[#FF5516] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#FF6A33] whitespace-nowrap"
+                      className="flex items-center gap-1.5 rounded-lg bg-control px-3 py-1.5 text-xs font-medium text-white hover:bg-accent whitespace-nowrap"
                     >
                       <Sparkles className="h-3.5 w-3.5" />
                       <span>Inject Anomaly</span>
@@ -539,7 +539,7 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
                   </div>
                   <div className="py-1 sm:px-3">
                     <div className="text-[11px] text-[#8C919F]">Spikes Emitted</div>
-                    <div className="mt-0.5 text-base font-semibold text-[#FF5516]">
+                    <div className="mt-0.5 text-base font-semibold text-emphasis">
                       {freeWillState.lastTickEmitted}
                     </div>
                     <div className="text-[10.5px] text-[#787D8C]">12B / packet</div>
@@ -578,7 +578,7 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
                     {freeWillState.recentSpikes.slice(0, 8).map((sp) => (
                       <div key={sp.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2">
                         <div className="flex flex-wrap items-center gap-2 text-white">
-                          <span className="text-[#FF5516]">T{sp.tick}</span>
+                          <span className="text-emphasis">T{sp.tick}</span>
                           <span>tile#{sp.tileId}</span>
                           <span className="text-[#8C919F]">
                             {sp.predQ15}→{sp.actualQ15}
@@ -615,7 +615,7 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
               <div>
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
-                    <div className="flex items-center gap-2 text-xs font-medium text-[#FF5516]">
+                    <div className="flex items-center gap-2 text-xs font-medium text-emphasis">
                       <Cpu className="h-3.5 w-3.5" />
                       <span>WebGPU / Dawn / Rust Neural Kernel Lab</span>
                     </div>
@@ -644,7 +644,7 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
                       type="button"
                       disabled={kernelBusy}
                       onClick={() => void handleRunKernelPass()}
-                      className="flex items-center gap-1.5 rounded-lg bg-[#FF5516] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#FF6A33] disabled:opacity-50 whitespace-nowrap"
+                      className="flex items-center gap-1.5 rounded-lg bg-control px-3 py-1.5 text-xs font-medium text-white hover:bg-accent disabled:opacity-50 whitespace-nowrap"
                     >
                       <Play className="h-3.5 w-3.5" />
                       <span>{kernelBusy ? 'Running...' : 'Run Kernel Pass'}</span>
@@ -664,7 +664,7 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
                       }}
                       className={`rounded-md px-2.5 py-1 transition-colors whitespace-nowrap ${
                         kernelMode === opt.id
-                          ? 'bg-[#FF5516] text-white font-medium'
+                          ? 'bg-control text-white font-medium'
                           : 'text-[#9499A8] hover:text-white'
                       }`}
                     >
@@ -690,7 +690,7 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
                     </div>
                     <div className="py-1 sm:px-3">
                       <div className="text-[10.5px] text-[#8C919F]">Compaction Gain</div>
-                      <div className="mt-0.5 text-[#FF5516]">
+                      <div className="mt-0.5 text-emphasis">
                         {kernelBenchmark.throughputMultiplier}× ({kernelBenchmark.compactedSpikes}/{kernelBenchmark.suppressedTiles + kernelBenchmark.compactedSpikes})
                       </div>
                     </div>
@@ -774,7 +774,7 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
               <section className="wb-studio-panel rounded-xl border border-white/[0.085] bg-[#181A21]/92 p-5 lg:col-span-6">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <Zap className="h-4 w-4 text-[#FF5516]" />
+                    <Zap className="h-4 w-4 text-emphasis" />
                     <h2 className="font-display text-base font-semibold text-white">
                       TorchLean IBP &amp; Worst-Case evaluatetile4d
                     </h2>
@@ -787,7 +787,7 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
                 <div className="mt-3.5 border-y border-white/[0.07] py-2.5">
                   <div className="flex justify-between text-xs">
                     <span className="text-[#D4D4DC]">TorchLean Perturbation Radius ε</span>
-                    <span className="font-mono text-[#FF5516] tabular-nums">ε={epsilonRadius.toFixed(2)}</span>
+                    <span className="font-mono text-emphasis tabular-nums">ε={epsilonRadius.toFixed(2)}</span>
                   </div>
                   <input
                     type="range"
@@ -797,7 +797,7 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
                     value={epsilonRadius}
                     onChange={(e) => setEpsilonRadius(Number(e.target.value))}
                     aria-label="TorchLean perturbation epsilon radius"
-                    className="mt-1.5 w-full accent-[#FF5516]"
+                    className="mt-1.5 w-full accent-accent-muted"
                   />
                 </div>
 
@@ -807,7 +807,7 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
                     <div className="text-white">
                       Margin [{analysis.torchLean.ibpLowerMarginQ15}, {analysis.torchLean.ibpUpperMarginQ15}] Q15
                     </div>
-                    <div className="text-[#FF5516]">
+                    <div className="text-emphasis">
                       CROWN tightness {analysis.torchLean.crownTightnessPct}%
                     </div>
                     <div className={analysis.torchLean.soundnessCertified ? 'text-emerald-400' : 'text-amber-400'}>
@@ -856,7 +856,7 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
                         type="button"
                         onClick={() => setSpeculativeK(k)}
                         className={`rounded px-2.5 py-1 transition-colors whitespace-nowrap ${
-                          speculativeK === k ? 'bg-[#FF5516] text-white font-medium' : 'text-[#8E8E98] hover:text-white'
+                          speculativeK === k ? 'bg-control text-white font-medium' : 'text-[#8E8E98] hover:text-white'
                         }`}
                       >
                         K={k}
@@ -870,7 +870,7 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
                 <div>
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
-                      <Lock className="h-4 w-4 text-[#FF5516]" />
+                      <Lock className="h-4 w-4 text-emphasis" />
                       <h2 className="font-display text-base font-semibold text-white">
                         ZK-Gating Commitment &amp; QuantumTwin
                       </h2>
@@ -878,7 +878,7 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
                     <button
                       type="button"
                       onClick={handleVerifyZk}
-                      className="rounded-lg border border-white/[0.12] bg-[#111319] px-3 py-1.5 text-xs font-medium text-white hover:border-[#FF5516] whitespace-nowrap"
+                      className="rounded-lg border border-white/[0.12] bg-[#111319] px-3 py-1.5 text-xs font-medium text-white hover:border-accent whitespace-nowrap"
                     >
                       {activeZkCheck
                         ? activeZkCheck.valid
@@ -894,7 +894,7 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
                       <div className="text-white">
                         {analysis.zkReceipt.proofBytes} B · {activeZkCheck ? `${activeZkCheck.verifyMs} ms live` : `${analysis.zkReceipt.verifyMs} ms est`}
                       </div>
-                      <div className="break-all text-[10.5px] text-[#FF5516]">
+                      <div className="break-all text-[10.5px] text-emphasis">
                         0x{analysis.zkReceipt.commitmentHex}
                       </div>
                       <div className="flex items-center gap-1.5 text-[11px] text-emerald-400">
@@ -994,7 +994,7 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
                       type="button"
                       onClick={() => setQsimMaxFuseSize(k)}
                       className={`rounded px-2.5 py-1 transition-colors whitespace-nowrap ${
-                        qsimMaxFuseSize === k ? 'bg-[#FF5516] text-white font-medium' : 'text-[#8E8E98] hover:text-white'
+                        qsimMaxFuseSize === k ? 'bg-control text-white font-medium' : 'text-[#8E8E98] hover:text-white'
                       }`}
                     >
                       fuse={k}Q
@@ -1008,7 +1008,7 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
                 <div className="min-w-[200px] flex-1">
                   <div className="flex items-center justify-between text-xs">
                     <span className="text-[#D4D4DC]">Virtual Circuit Width</span>
-                    <span className="font-mono text-[#FF5516] tabular-nums">
+                    <span className="font-mono text-emphasis tabular-nums">
                       {effectiveQubitWidth}Q {targetQubitsOverride !== null ? '(override)' : '(synced)'}
                     </span>
                   </div>
@@ -1020,7 +1020,7 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
                     value={Math.max(2, Math.min(72, effectiveQubitWidth))}
                     onChange={(e) => setTargetQubitsOverride(Number(e.target.value))}
                     aria-label="Virtual circuit width in qubits"
-                    className="mt-1.5 w-full accent-[#FF5516]"
+                    className="mt-1.5 w-full accent-accent-muted"
                   />
                 </div>
                 <div className="flex items-center gap-2">
@@ -1028,7 +1028,7 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
                     <button
                       type="button"
                       onClick={() => setTargetQubitsOverride(null)}
-                      className="rounded-lg border border-white/[0.12] bg-[#111319] px-2.5 py-1.5 font-mono text-[11px] text-[#D4D6DF] hover:border-[#FF5516]/60 hover:text-white whitespace-nowrap"
+                      className="rounded-lg border border-white/[0.12] bg-[#111319] px-2.5 py-1.5 font-mono text-[11px] text-[#D4D6DF] hover:border-accent/60 hover:text-white whitespace-nowrap"
                     >
                       Sync to Circuit ({solverResult.numQubits}Q)
                     </button>
@@ -1037,7 +1037,7 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
                     <button
                       type="button"
                       onClick={() => setSimMethodOverride(null)}
-                      className="rounded-lg border border-white/[0.12] bg-[#111319] px-2.5 py-1.5 font-mono text-[11px] text-[#D4D6DF] hover:border-[#FF5516]/60 hover:text-white whitespace-nowrap"
+                      className="rounded-lg border border-white/[0.12] bg-[#111319] px-2.5 py-1.5 font-mono text-[11px] text-[#D4D6DF] hover:border-accent/60 hover:text-white whitespace-nowrap"
                     >
                       Auto Route
                     </button>
@@ -1068,7 +1068,7 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
                           }}
                           className={`transition-colors ${
                             chosen
-                              ? 'bg-[#FF5516]/[0.08]'
+                              ? 'bg-tint'
                               : m.feasible
                               ? 'cursor-pointer hover:bg-white/[0.03]'
                               : 'opacity-60'
@@ -1090,7 +1090,7 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
                                 }}
                                 className={`rounded px-1.5 py-0.5 text-xs transition-colors ${
                                   chosen
-                                    ? 'font-semibold text-[#FF5516]'
+                                    ? 'font-semibold text-emphasis'
                                     : 'text-[#8E8E98] hover:text-white'
                                 }`}
                               >
@@ -1116,7 +1116,7 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
                 </div>
                 <div className="py-1 sm:px-3">
                   <div className="text-[#8E8E98]">SIMD / WGSL Speedup</div>
-                  <div className="mt-0.5 text-[#FF5516]">{analysis.qsimFusion.avxWgslSpeedupX}×</div>
+                  <div className="mt-0.5 text-emphasis">{analysis.qsimFusion.avxWgslSpeedupX}×</div>
                 </div>
                 <div className="py-1 sm:pl-3">
                   <div className="text-[#8E8E98]">Fused Preview</div>
@@ -1149,7 +1149,7 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
                 <div className="mt-3.5 border-y border-white/[0.07] py-3">
                   <div className="flex justify-between text-xs">
                     <span className="text-[#D4D4DC]">TensorMind Bond Cap χ</span>
-                    <span className="font-mono text-[#FF5516] tabular-nums">χ={bondCapChi}</span>
+                    <span className="font-mono text-emphasis tabular-nums">χ={bondCapChi}</span>
                   </div>
                   <input
                     type="range"
@@ -1159,7 +1159,7 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
                     value={bondCapChi}
                     onChange={(e) => setBondCapChi(Number(e.target.value))}
                     aria-label="TensorMind MPS bond dimension cap"
-                    className="mt-1.5 w-full accent-[#FF5516]"
+                    className="mt-1.5 w-full accent-accent-muted"
                   />
                 </div>
 
@@ -1170,7 +1170,7 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
                   </div>
                   <div className="flex justify-between gap-3 border-b border-white/[0.06] pb-2">
                     <span className="text-[#8E8E98]">Q15 Sparse Gated Skips</span>
-                    <span className="text-[#FF5516]">
+                    <span className="text-emphasis">
                       {analysis.neuralSim.q15GatedSkipPct}% ({analysis.neuralSim.approxSpeedupX}×)
                     </span>
                   </div>
@@ -1212,7 +1212,7 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
               <div>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <FlaskConical className="h-4 w-4 text-[#FF5516]" />
+                    <FlaskConical className="h-4 w-4 text-emphasis" />
                     <h2 className="font-display text-base font-semibold text-white">
                       OpenFermion Fermionic-to-Qubit Compiler
                     </h2>
@@ -1220,7 +1220,7 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
                   <button
                     type="button"
                     onClick={handleLoadOpenFermion}
-                    className="rounded-lg bg-[#FF5516] px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[#FF6A33] whitespace-nowrap"
+                    className="rounded-lg bg-control px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-accent whitespace-nowrap"
                   >
                     {loadedMoleculeTag ? `Loaded ${loadedMoleculeTag}` : 'Load Trotter QASM in Composer'}
                   </button>
@@ -1235,7 +1235,7 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
                         onClick={() => setOpenFermionMolecule(mol)}
                         className={`rounded-md px-2.5 py-1 font-mono transition-colors whitespace-nowrap ${
                           openFermionMolecule === mol
-                            ? 'bg-[#FF5516] text-white font-medium'
+                            ? 'bg-control text-white font-medium'
                             : 'text-[#8E8E98] hover:text-white'
                         }`}
                       >
@@ -1252,7 +1252,7 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
                         onClick={() => setOpenFermionTransform(tr.id)}
                         className={`rounded-md px-2.5 py-1 transition-colors whitespace-nowrap ${
                           openFermionTransform === tr.id
-                            ? 'bg-[#FF5516] text-white font-medium'
+                            ? 'bg-control text-white font-medium'
                             : 'text-[#8E8E98] hover:text-white'
                         }`}
                       >
@@ -1269,7 +1269,7 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
                   </div>
                   <div className="py-1 sm:px-3">
                     <div className="text-[11px] text-[#8E8E98]">Pauli Terms</div>
-                    <div className="mt-0.5 text-[#FF5516]">{analysis.openFermion.pauliTerms}</div>
+                    <div className="mt-0.5 text-emphasis">{analysis.openFermion.pauliTerms}</div>
                   </div>
                   <div className="py-1 sm:px-3">
                     <div className="text-[11px] text-[#8E8E98]">Max Weight</div>
@@ -1292,7 +1292,7 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
               <div>
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <Layers className="h-4 w-4 text-[#FF5516]" />
+                    <Layers className="h-4 w-4 text-emphasis" />
                     <h2 className="font-display text-base font-semibold text-white">
                       Qualtran Bloq FTQC Estimator
                     </h2>
@@ -1304,7 +1304,7 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
                 <div className="mt-3 border-y border-white/[0.07] py-2.5">
                   <div className="flex justify-between text-xs">
                     <span className="text-[#D4D4DC]">Surface Code Distance d</span>
-                    <span className="font-mono text-[#FF5516] tabular-nums">
+                    <span className="font-mono text-emphasis tabular-nums">
                       d={analysis.qualtranBloq.codeDistance} ({analysis.qualtranBloq.physicalQubitsPerLogical} phys/logical)
                     </span>
                   </div>
@@ -1316,7 +1316,7 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
                     value={qualtranDistance}
                     onChange={(e) => setQualtranDistance(Number(e.target.value))}
                     aria-label="Surface code distance d"
-                    className="mt-1.5 w-full accent-[#FF5516]"
+                    className="mt-1.5 w-full accent-accent-muted"
                   />
                 </div>
 
@@ -1330,7 +1330,7 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
                   </div>
                   <div className="px-3">
                     <div className="text-[11px] text-[#8E8E98]">Logical Qubits</div>
-                    <div className="mt-0.5 text-base font-semibold text-[#FF5516]">
+                    <div className="mt-0.5 text-base font-semibold text-emphasis">
                       {analysis.qualtranBloq.totalLogicalQubits}L
                     </div>
                     <div className="text-[10.5px] text-[#787D8C]">
@@ -1353,7 +1353,7 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
               <div className="mt-5 border-t border-white/[0.08] pt-4">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <Network className="h-3.5 w-3.5 text-[#FF5516]" />
+                    <Network className="h-3.5 w-3.5 text-emphasis" />
                     <h3 className="text-xs font-semibold text-white">Mixed-Vendor Multi-QPU Router</h3>
                   </div>
                   <span className="font-mono text-[10.5px] text-[#8E8E98]">

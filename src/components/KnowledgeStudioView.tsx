@@ -881,7 +881,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
               onChangeStage('research');
               if (isMobileDrawer) setMobileLibraryOpen(false);
             }}
-            className="flex h-8 items-center gap-1 rounded-lg bg-[#FF5516] px-2.5 text-[11.5px] font-medium text-white whitespace-nowrap shrink-0 transition-colors hover:bg-[#FF6A33]"
+            className="flex h-8 items-center gap-1 rounded-lg bg-control px-2.5 text-[11.5px] font-medium text-white whitespace-nowrap shrink-0 transition-colors hover:bg-accent"
             title="Start new Deep Research"
           >
             <Plus className="h-3.5 w-3.5" />
@@ -911,7 +911,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search papers, theorems, reports…"
             aria-label="Search Knowledge Studio"
-            className="w-full rounded-lg border border-white/[0.09] bg-[#0D0F14] py-1.5 pl-8 pr-7 text-[12px] text-white placeholder-[#767B8A] focus:border-[#FF5516]/60 focus:outline-none"
+            className="w-full rounded-lg border border-white/[0.09] bg-[#0D0F14] py-1.5 pl-8 pr-7 text-[12px] text-white placeholder-[#767B8A] focus:border-accent/60 focus:outline-none"
           />
           {searchQuery ? (
             <button
@@ -959,7 +959,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
               value={libraryFilter}
               onChange={(e) => setLibraryFilter(e.target.value as 'all' | 'wiki' | 'report')}
               aria-label="Filter by entry type"
-              className="min-w-0 rounded-md border border-white/[0.08] bg-[#0D0F14] px-1.5 py-1 text-[11px] text-[#D4D6DF] focus:border-[#FF5516]/60 focus:outline-none"
+              className="min-w-0 rounded-md border border-white/[0.08] bg-[#0D0F14] px-1.5 py-1 text-[11px] text-[#D4D6DF] focus:border-accent/60 focus:outline-none"
             >
               <option value="all">All types</option>
               <option value="wiki">Verified</option>
@@ -969,7 +969,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
               value={domainFilter}
               onChange={(e) => setDomainFilter(e.target.value as WikiDomainId | 'all')}
               aria-label="Filter by domain"
-              className="min-w-0 rounded-md border border-white/[0.08] bg-[#0D0F14] px-1.5 py-1 text-[11px] text-[#D4D6DF] focus:border-[#FF5516]/60 focus:outline-none"
+              className="min-w-0 rounded-md border border-white/[0.08] bg-[#0D0F14] px-1.5 py-1 text-[11px] text-[#D4D6DF] focus:border-accent/60 focus:outline-none"
             >
               <option value="all">Domains</option>
               {WIKI_DOMAINS.map((d) => (
@@ -982,7 +982,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
               value={sortMode}
               onChange={(e) => setSortMode(e.target.value as WikiSortMode)}
               aria-label="Sort entries"
-              className="min-w-0 rounded-md border border-white/[0.08] bg-[#0D0F14] px-1.5 py-1 text-[11px] text-[#D4D6DF] focus:border-[#FF5516]/60 focus:outline-none"
+              className="min-w-0 rounded-md border border-white/[0.08] bg-[#0D0F14] px-1.5 py-1 text-[11px] text-[#D4D6DF] focus:border-accent/60 focus:outline-none"
             >
               <option value="newest">Newest</option>
               <option value="citations">Citations</option>
@@ -1001,10 +1001,10 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
             onChangeStage('research');
             if (isMobileDrawer) setMobileLibraryOpen(false);
           }}
-          className="flex items-center justify-between gap-2 border-b border-[#FF5516]/30 bg-[#FF5516]/10 px-3.5 py-2.5 text-left transition-colors hover:bg-[#FF5516]/15"
+          className="flex items-center justify-between gap-2 border-b border-line-strong bg-tint px-3.5 py-2.5 text-left transition-colors hover:bg-accent/15"
         >
           <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-1.5 text-[11.5px] font-medium text-[#FF8C5A]">
+            <div className="flex items-center gap-1.5 text-[11.5px] font-medium text-emphasis">
               <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
               <span className="truncate">Deep Research Running</span>
             </div>
@@ -1012,7 +1012,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
               {research.question || 'Synthesizing report…'}
             </div>
           </div>
-          <span className="font-mono text-[11px] text-[#FF8C5A] tabular-nums shrink-0">
+          <span className="font-mono text-[11px] text-emphasis tabular-nums shrink-0">
             {research.elapsedSec}s
           </span>
         </button>
@@ -1032,7 +1032,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
                     setLibraryFilter('all');
                     setDomainFilter('all');
                   }}
-                  className="mt-2 text-xs font-medium text-[#FF8C5A] hover:text-white"
+                  className="mt-2 text-xs font-medium text-emphasis hover:text-white"
                 >
                   Reset filters
                 </button>
@@ -1050,7 +1050,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
                       key={`rep_${entry.id}`}
                       className={`group flex items-start gap-1.5 rounded-lg border px-2.5 py-2 transition-colors ${
                         isActive
-                          ? 'border-[#FF5516]/50 bg-[#1B1E28]'
+                          ? 'border-line-strong bg-[#1B1E28]'
                           : 'border-transparent hover:border-white/[0.08] hover:bg-white/[0.03]'
                       }`}
                     >
@@ -1097,7 +1097,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
                     key={`wiki_${p.id}`}
                     className={`group flex items-start gap-1.5 rounded-lg border px-2.5 py-2 transition-colors ${
                       isActive
-                        ? 'border-[#FF5516]/50 bg-[#1B1E28]'
+                        ? 'border-line-strong bg-[#1B1E28]'
                         : 'border-transparent hover:border-white/[0.08] hover:bg-white/[0.03]'
                     }`}
                   >
@@ -1189,7 +1189,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
                       onChangeStage('article');
                       if (isMobileDrawer) setMobileLibraryOpen(false);
                     }}
-                    className="flex w-full items-center justify-between gap-2 rounded-lg border border-white/[0.06] bg-[#151820] px-2.5 py-2 text-left hover:border-[#FF5516]/45"
+                    className="flex w-full items-center justify-between gap-2 rounded-lg border border-white/[0.06] bg-[#151820] px-2.5 py-2 text-left hover:border-accent/45"
                   >
                     <div className="min-w-0">
                       <div className="truncate text-[12px] font-medium text-[#E8E9EF]">{rel.title}</div>
@@ -1197,7 +1197,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
                         {WIKI_DOMAIN_META[rel.domain].shortLabel} · {relation}
                       </div>
                     </div>
-                    <ArrowRight className="h-3.5 w-3.5 shrink-0 text-[#FF8C5A]" />
+                    <ArrowRight className="h-3.5 w-3.5 shrink-0 text-emphasis" />
                   </button>
                 ))}
               </>
@@ -1217,7 +1217,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
           type="button"
           disabled={isDrafting}
           onClick={() => void triggerAutonomousPaperWrite()}
-          className="font-sans text-[11px] font-medium text-[#FF8C5A] hover:text-white disabled:opacity-50"
+          className="font-sans text-[11px] font-medium text-emphasis hover:text-white disabled:opacity-50"
         >
           {isDrafting ? 'Drafting…' : '+ Auto-Verify Paper'}
         </button>
@@ -1285,7 +1285,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
                   <button
                     type="button"
                     onClick={() => onOpenChatWithAttachment(activeGroundedAttachment)}
-                    className="shrink-0 text-[11px] font-medium text-[#FF8C5A] whitespace-nowrap hover:text-white"
+                    className="shrink-0 text-[11px] font-medium text-emphasis whitespace-nowrap hover:text-white"
                   >
                     Full Chat
                   </button>
@@ -1299,7 +1299,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
                   onClick={() => setCopilotMode('studio_chat')}
                   className={`rounded-md py-1 font-medium whitespace-nowrap transition-colors ${
                     copilotMode === 'studio_chat'
-                      ? 'bg-[#FF5516] text-white'
+                      ? 'bg-control text-white'
                       : 'text-[#8C919F] hover:text-white'
                   }`}
                 >
@@ -1311,7 +1311,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
                   onClick={() => setCopilotMode('followup')}
                   className={`rounded-md py-1 font-medium whitespace-nowrap transition-colors disabled:opacity-40 ${
                     copilotMode === 'followup'
-                      ? 'bg-[#FF5516] text-white'
+                      ? 'bg-control text-white'
                       : 'text-[#8C919F] hover:text-white'
                   }`}
                 >
@@ -1322,7 +1322,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
                   onClick={() => setCopilotMode('local_q15')}
                   className={`rounded-md py-1 font-medium whitespace-nowrap transition-colors ${
                     copilotMode === 'local_q15'
-                      ? 'bg-[#FF5516] text-white'
+                      ? 'bg-control text-white'
                       : 'text-[#8C919F] hover:text-white'
                   }`}
                 >
@@ -1353,7 +1353,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
                               type="button"
                               disabled={chatStreaming}
                               onClick={() => void onSendGroundedChat(q, [activeGroundedAttachment])}
-                              className="w-full rounded-lg border border-white/[0.08] bg-[#181B24] px-2.5 py-2 text-left text-[11.5px] text-[#D4D6DF] transition-colors hover:border-[#FF5516]/50 hover:text-white"
+                              className="w-full rounded-lg border border-white/[0.08] bg-[#181B24] px-2.5 py-2 text-left text-[11.5px] text-[#D4D6DF] transition-colors hover:border-accent/50 hover:text-white"
                             >
                               {q}
                             </button>
@@ -1367,7 +1367,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
                         key={m.id}
                         className={`rounded-lg border px-2.5 py-2 text-[12px] leading-relaxed ${
                           m.role === 'user'
-                            ? 'ml-4 border-[#FF5516]/30 bg-[#FF5516]/10 text-white'
+                            ? 'ml-4 border-line-strong bg-tint text-white'
                             : 'mr-2 border-white/[0.08] bg-[#181B24] text-[#E4E6EE]'
                         }`}
                       >
@@ -1399,7 +1399,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
                         key={turn.id}
                         className={`rounded-lg border px-2.5 py-2 text-[12px] ${
                           turn.role === 'user'
-                            ? 'ml-4 border-[#FF5516]/30 bg-[#FF5516]/10 text-white'
+                            ? 'ml-4 border-line-strong bg-tint text-white'
                             : turn.error
                             ? 'border-rose-500/35 bg-rose-500/10 text-rose-200'
                             : 'mr-2 border-white/[0.08] bg-[#181B24] text-[#E4E6EE]'
@@ -1419,7 +1419,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
                       key={msg.id}
                       className={`rounded-lg border px-2.5 py-2 text-[12px] ${
                         msg.role === 'user'
-                          ? 'ml-4 border-[#FF5516]/30 bg-[#FF5516]/10 text-white'
+                          ? 'ml-4 border-line-strong bg-tint text-white'
                           : 'mr-2 border-white/[0.08] bg-[#181B24] text-[#E4E6EE]'
                       }`}
                     >
@@ -1457,7 +1457,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
               onSubmit={(e) => void handleSubmitCopilot(e)}
               className="border-t border-white/[0.08] bg-[#111319] p-2.5"
             >
-              <div className="flex items-end gap-1.5 rounded-lg border border-white/[0.1] bg-[#181B24] p-1.5 focus-within:border-[#FF5516]/60">
+              <div className="flex items-end gap-1.5 rounded-lg border border-white/[0.1] bg-[#181B24] p-1.5 focus-within:border-accent/60">
                 <textarea
                   rows={2}
                   value={copilotInput}
@@ -1490,7 +1490,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
                   <button
                     type="submit"
                     disabled={!copilotInput.trim() || research.followupBusy}
-                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-[#FF5516] text-white transition-colors hover:bg-[#FF6A33] disabled:bg-white/[0.08] disabled:text-[#6B6B76]"
+                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-control text-white transition-colors hover:bg-accent disabled:bg-white/[0.08] disabled:text-[#6B6B76]"
                     aria-label="Send message"
                   >
                     {research.followupBusy ? (
@@ -1543,7 +1543,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
                     type="button"
                     disabled={promotingToWiki || !research.session.reportMarkdown}
                     onClick={() => void handleVerifyAndPublishReport()}
-                    className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#FF5516] px-3 py-2 text-xs font-medium text-white transition-colors hover:bg-[#FF6A33] disabled:opacity-50"
+                    className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-lg bg-control px-3 py-2 text-xs font-medium text-white transition-colors hover:bg-accent disabled:opacity-50"
                   >
                     {promotingToWiki ? (
                       <>
@@ -1682,7 +1682,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
                   <button
                     type="button"
                     onClick={() => onOpenChatWithAttachment(wikiPaperToAttachment(activePaper))}
-                    className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#FF5516] px-3 py-2 text-xs font-medium text-white hover:bg-[#FF6A33]"
+                    className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-control px-3 py-2 text-xs font-medium text-white hover:bg-accent"
                   >
                     <MessageSquare className="h-3.5 w-3.5" />
                     <span>Cite & Discuss in Chat</span>
@@ -1699,7 +1699,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
                     }
                     className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#181B24] px-3 py-2 text-xs font-medium text-[#D4D6DF] hover:border-white/25 hover:text-white"
                   >
-                    <Wrench className="h-3.5 w-3.5 text-[#FF8C5A]" />
+                    <Wrench className="h-3.5 w-3.5 text-emphasis" />
                     <span>Edit Proof in Lean Studio</span>
                   </button>
                 </div>
@@ -1726,7 +1726,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
             className="flex h-9 items-center gap-1.5 rounded-lg border border-white/[0.09] bg-[#181B24] px-2.5 text-xs font-medium text-[#D4D6DF] whitespace-nowrap shrink-0 hover:text-white xl:hidden"
             aria-label="Open Knowledge Studio index"
           >
-            <PanelLeftOpen className="h-3.5 w-3.5 text-[#FF8C5A]" />
+            <PanelLeftOpen className="h-3.5 w-3.5 text-emphasis" />
             <span>Index</span>
           </button>
 
@@ -1756,7 +1756,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
                   onClick={() => onChangeStage(item.id)}
                   className={`flex h-8 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
                     active
-                      ? 'bg-[#FF5516] text-white'
+                      ? 'bg-control text-white'
                       : 'text-[#9BA1B0] hover:bg-white/[0.04] hover:text-white'
                   }`}
                 >
@@ -1785,7 +1785,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
             }}
             className={`flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
               rightDockOpen
-                ? 'border-[#FF5516]/45 bg-[#FF5516]/12 text-[#FF8C5A]'
+                ? 'border-line-strong bg-tint text-emphasis'
                 : 'border-white/[0.09] bg-[#181B24] text-[#D4D6DF] hover:text-white'
             }`}
             title="Toggle Copilot & Inspector panel"
@@ -1852,7 +1852,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
                 </div>
 
                 {/* Research Prompt Textarea */}
-                <div className="mt-3.5 rounded-xl border border-white/[0.1] bg-[#0D0F14] p-2.5 focus-within:border-[#FF5516]/60">
+                <div className="mt-3.5 rounded-xl border border-white/[0.1] bg-[#0D0F14] p-2.5 focus-within:border-accent/60">
                   <textarea
                     rows={3}
                     value={research.question}
@@ -1895,7 +1895,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
                           type="button"
                           disabled={!research.question.trim()}
                           onClick={() => void handleRunDeepResearch()}
-                          className="flex h-9 items-center gap-1.5 rounded-lg bg-[#FF5516] px-4 text-xs font-medium text-white whitespace-nowrap transition-colors hover:bg-[#FF6A33] disabled:bg-white/[0.08] disabled:text-[#6B6B76]"
+                          className="flex h-9 items-center gap-1.5 rounded-lg bg-control px-4 text-xs font-medium text-white whitespace-nowrap transition-colors hover:bg-accent disabled:bg-white/[0.08] disabled:text-[#6B6B76]"
                         >
                           <Sparkles className="h-3.5 w-3.5" />
                           <span>Run Deep Research</span>
@@ -1959,7 +1959,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
                         }
                         className={`h-[34px] rounded-lg border px-2.5 text-xs font-medium whitespace-nowrap transition-colors ${
                           research.collaborativePlanning
-                            ? 'border-[#FF5516]/50 bg-[#FF5516]/15 text-[#FF8C5A]'
+                            ? 'border-line-strong bg-tint text-emphasis'
                             : 'border-white/[0.09] bg-[#0D0F14] text-[#9BA1B0] hover:text-white'
                         }`}
                       >
@@ -1979,7 +1979,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
                         key={preset.title}
                         type="button"
                         onClick={() => void handleRunDeepResearch(preset.prompt)}
-                        className="rounded-lg border border-white/[0.08] bg-[#101218] p-3 text-left transition-colors hover:border-[#FF5516]/50 hover:bg-[#181B24]"
+                        className="rounded-lg border border-white/[0.08] bg-[#101218] p-3 text-left transition-colors hover:border-accent/50 hover:bg-[#181B24]"
                       >
                         <div className="text-[12.5px] font-medium text-white">{preset.title}</div>
                         <div className="mt-0.5 text-[11.5px] text-[#8C919F]">{preset.subtitle}</div>
@@ -2006,9 +2006,9 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
 
               {/* Live Progress Banner */}
               {isResearchRunning && (
-                <div className="rounded-xl border border-[#FF5516]/35 bg-[#151821] p-4">
+                <div className="rounded-xl border border-line-strong bg-[#151821] p-4">
                   <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 text-xs font-medium text-[#FF8C5A]">
+                    <div className="flex items-center gap-2 text-xs font-medium text-emphasis">
                       <Loader2 className="h-4 w-4 animate-spin" />
                       <span>
                         {research.phase === 'polling_plan'
@@ -2034,7 +2034,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
 
               {/* Collaborative Plan Approval Card */}
               {research.phase === 'awaiting_plan_approval' && research.session && (
-                <div className="rounded-xl border border-[#FF5516]/45 bg-[#151821] p-5 space-y-4">
+                <div className="rounded-xl border border-line-strong bg-[#151821] p-5 space-y-4">
                   <div className="flex items-center justify-between gap-2">
                     <h2 className="text-sm font-semibold text-white">Review Research Plan</h2>
                     <span className="font-mono text-[11px] text-amber-400">Awaiting Approval</span>
@@ -2046,7 +2046,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
                       value={research.planFeedback}
                       onChange={(e) => knowledgeResearchStore.setPlanFeedback(e.target.value)}
                       placeholder="Optional refinement instructions before executing…"
-                      className="w-full rounded-lg border border-white/[0.1] bg-[#0D0F14] p-2.5 text-xs text-white placeholder-[#767B8A] focus:border-[#FF5516]/60 focus:outline-none"
+                      className="w-full rounded-lg border border-white/[0.1] bg-[#0D0F14] p-2.5 text-xs text-white placeholder-[#767B8A] focus:border-accent/60 focus:outline-none"
                     />
                     <div className="flex flex-wrap items-center justify-end gap-2">
                       <button
@@ -2060,7 +2060,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
                       <button
                         type="button"
                         onClick={() => void knowledgeResearchStore.continuePlan(true)}
-                        className="h-9 rounded-lg bg-[#FF5516] px-4 text-xs font-medium text-white hover:bg-[#FF6A33]"
+                        className="h-9 rounded-lg bg-control px-4 text-xs font-medium text-white hover:bg-accent"
                       >
                         Approve & Run Research
                       </button>
@@ -2099,7 +2099,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
                           type="button"
                           disabled={promotingToWiki}
                           onClick={() => void handleVerifyAndPublishReport()}
-                          className="flex h-8 items-center gap-1.5 rounded-lg bg-[#FF5516] px-3 text-xs font-medium text-white whitespace-nowrap transition-colors hover:bg-[#FF6A33] disabled:opacity-50"
+                          className="flex h-8 items-center gap-1.5 rounded-lg bg-control px-3 text-xs font-medium text-white whitespace-nowrap transition-colors hover:bg-accent disabled:opacity-50"
                         >
                           {promotingToWiki ? (
                             <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -2123,7 +2123,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
                             onClick={() => onOpenChatWithAttachment(activeGroundedAttachment)}
                             className="flex h-8 items-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#101218] px-2.5 text-xs font-medium text-[#D4D6DF] whitespace-nowrap hover:border-white/25 hover:text-white"
                           >
-                            <MessageSquare className="h-3.5 w-3.5 text-[#FF8C5A]" />
+                            <MessageSquare className="h-3.5 w-3.5 text-emphasis" />
                             <span>Discuss in Chat</span>
                           </button>
                         )}
@@ -2201,7 +2201,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
                                             witness: '',
                                           })
                                         }
-                                        className="font-sans text-[11px] font-medium text-[#FF8C5A] hover:text-white"
+                                        className="font-sans text-[11px] font-medium text-emphasis hover:text-white"
                                       >
                                         Open in Lean Studio
                                       </button>
@@ -2234,7 +2234,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
                                 key={turn.id}
                                 className={`rounded-lg border px-3 py-2.5 text-xs ${
                                   turn.role === 'user'
-                                    ? 'border-[#FF5516]/30 bg-[#FF5516]/10 text-white'
+                                    ? 'border-line-strong bg-tint text-white'
                                     : 'border-white/[0.08] bg-[#0F1218] text-[#E4E6EE]'
                                 }`}
                               >
@@ -2258,7 +2258,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
                             value={inlineFollowupInput}
                             onChange={(e) => setInlineFollowupInput(e.target.value)}
                             placeholder="Drill deeper into benchmarks, counter-examples, or gate trade-offs…"
-                            className="h-9 flex-1 rounded-lg border border-white/[0.1] bg-[#0D0F14] px-3 text-xs text-white placeholder-[#767B8A] focus:border-[#FF5516]/60 focus:outline-none"
+                            className="h-9 flex-1 rounded-lg border border-white/[0.1] bg-[#0D0F14] px-3 text-xs text-white placeholder-[#767B8A] focus:border-accent/60 focus:outline-none"
                           />
                           <button
                             type="submit"
@@ -2310,7 +2310,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
                       <button
                         type="button"
                         onClick={() => onOpenChatWithAttachment(wikiPaperToAttachment(activePaper))}
-                        className="flex h-8 items-center gap-1.5 rounded-lg bg-[#FF5516] px-3 text-xs font-medium text-white whitespace-nowrap hover:bg-[#FF6A33]"
+                        className="flex h-8 items-center gap-1.5 rounded-lg bg-control px-3 text-xs font-medium text-white whitespace-nowrap hover:bg-accent"
                       >
                         <MessageSquare className="h-3.5 w-3.5" />
                         <span>Cite in Chat</span>
@@ -2326,7 +2326,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
                         }}
                         className="flex h-8 items-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#101218] px-3 text-xs font-medium text-[#D4D6DF] whitespace-nowrap hover:border-white/25 hover:text-white"
                       >
-                        <Compass className="h-3.5 w-3.5 text-[#FF8C5A]" />
+                        <Compass className="h-3.5 w-3.5 text-emphasis" />
                         <span>Deep Research This</span>
                       </button>
 
@@ -2388,7 +2388,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
                       <ul className="mt-2 space-y-1.5 text-[13.5px] leading-relaxed text-[#D4D6DF]">
                         {activePaper.summaryPoints.map((pt, idx) => (
                           <li key={idx} className="flex items-start gap-2">
-                            <span className="mt-1 font-mono text-[11px] text-[#FF8C5A]">
+                            <span className="mt-1 font-mono text-[11px] text-emphasis">
                               0{idx + 1}.
                             </span>
                             <span>{pt}</span>
@@ -2454,7 +2454,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
                             <div className="mb-1.5 font-mono text-[11px] text-emerald-400">
                               NonVacuityAudit Concrete Witness
                             </div>
-                            <pre className="overflow-x-auto rounded-lg border border-white/[0.08] bg-[#0B0D12] p-3.5 font-mono text-[12px] leading-relaxed text-[#C9F2DE]">
+                            <pre className="overflow-x-auto rounded-lg border border-white/[0.08] bg-[#0B0D12] p-3.5 font-mono text-[12px] leading-relaxed text-[#B6DCC6]">
                               {activePaper.witnessSource}
                             </pre>
                           </div>
@@ -2480,7 +2480,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
                         value={articleQuestion}
                         onChange={(e) => setArticleQuestion(e.target.value)}
                         placeholder="Ask a question grounded directly in this theorem…"
-                        className="h-9 flex-1 rounded-lg border border-white/[0.1] bg-[#0D0F14] px-3 text-xs text-white placeholder-[#767B8A] focus:border-[#FF5516]/60 focus:outline-none"
+                        className="h-9 flex-1 rounded-lg border border-white/[0.1] bg-[#0D0F14] px-3 text-xs text-white placeholder-[#767B8A] focus:border-accent/60 focus:outline-none"
                       />
                       <button
                         type="submit"
@@ -2530,7 +2530,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
                   <button
                     type="button"
                     onClick={() => onChangeStage('research')}
-                    className="mt-3 h-9 rounded-lg bg-[#FF5516] px-4 text-xs font-medium text-white hover:bg-[#FF6A33]"
+                    className="mt-3 h-9 rounded-lg bg-control px-4 text-xs font-medium text-white hover:bg-accent"
                   >
                     Launch Deep Research
                   </button>
@@ -2587,7 +2587,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
                       type="text"
                       value={studioTitle}
                       onChange={(e) => setStudioTitle(e.target.value)}
-                      className="h-9 w-full rounded-lg border border-white/[0.1] bg-[#0D0F14] px-3 text-xs text-white focus:border-[#FF5516]/60 focus:outline-none"
+                      className="h-9 w-full rounded-lg border border-white/[0.1] bg-[#0D0F14] px-3 text-xs text-white focus:border-accent/60 focus:outline-none"
                     />
                   </label>
                   <label className="block space-y-1">
@@ -2613,7 +2613,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
                     value={studioLeanSource}
                     onChange={(e) => setStudioLeanSource(e.target.value)}
                     spellCheck={false}
-                    className="w-full rounded-lg border border-white/[0.1] bg-[#0B0D12] p-3 font-mono text-[12px] leading-relaxed text-[#E2E5F0] focus:border-[#FF5516]/60 focus:outline-none"
+                    className="w-full rounded-lg border border-white/[0.1] bg-[#0B0D12] p-3 font-mono text-[12px] leading-relaxed text-[#E2E5F0] focus:border-accent/60 focus:outline-none"
                   />
                 </label>
 
@@ -2627,7 +2627,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
                     onChange={(e) => setStudioWitnessSource(e.target.value)}
                     spellCheck={false}
                     placeholder="Leave blank to let CEGIS auto-repair synthesize a concrete witness…"
-                    className="w-full rounded-lg border border-white/[0.1] bg-[#0B0D12] p-3 font-mono text-[12px] leading-relaxed text-[#C9F2DE] placeholder-[#656B7A] focus:border-[#FF5516]/60 focus:outline-none"
+                    className="w-full rounded-lg border border-white/[0.1] bg-[#0B0D12] p-3 font-mono text-[12px] leading-relaxed text-[#B6DCC6] placeholder-[#656B7A] focus:border-accent/60 focus:outline-none"
                   />
                 </label>
 
@@ -2649,7 +2649,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
                     type="button"
                     disabled={studioRunning || !studioLeanSource.trim()}
                     onClick={() => void handleRunLeanStudio(true)}
-                    className="flex h-9 items-center gap-1.5 rounded-lg bg-[#FF5516] px-4 text-xs font-medium text-white hover:bg-[#FF6A33] disabled:opacity-40"
+                    className="flex h-9 items-center gap-1.5 rounded-lg bg-control px-4 text-xs font-medium text-white hover:bg-accent disabled:opacity-40"
                   >
                     <ShieldCheck className="h-3.5 w-3.5" />
                     <span>Certify, Teach JEPA & Publish</span>

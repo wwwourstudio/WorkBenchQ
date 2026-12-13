@@ -76,7 +76,7 @@ function formatAuthError(error: unknown): string {
 }
 
 const inputClass =
-  "w-full rounded-xl border border-white/[0.09] bg-white/[0.03] py-2.5 pl-10 pr-3 text-sm text-white placeholder-zinc-600 transition-colors focus:border-[#FF5516]/70 focus:bg-white/[0.05] focus:outline-none";
+  "w-full rounded-xl border border-white/[0.09] bg-white/[0.03] py-2.5 pl-10 pr-3 text-sm text-white placeholder-zinc-600 transition-colors focus:border-accent/70 focus:bg-white/[0.05] focus:outline-none";
 
 const Field: React.FC<{
   id: string;
@@ -121,7 +121,7 @@ const Stepper: React.FC<{ faceState: "active" | "done" | "skipped"; confirmActiv
           state === "done"
             ? "bg-emerald-400 text-black"
             : state === "active"
-              ? "bg-[#FF5516] text-white"
+              ? "bg-control text-white"
               : "bg-white/[0.08] text-zinc-500"
         }`}
       >
@@ -192,11 +192,11 @@ const MethodTabs: React.FC<{
             aria-controls={`wb-auth-panel-${t.id}`}
             tabIndex={active ? 0 : -1}
             onClick={() => onChange(t.id)}
-            className={`relative z-10 flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg px-2 text-[12.5px] font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#FF5516] ${
+            className={`relative z-10 flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg px-2 text-[12.5px] font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent ${
               active ? "text-white" : t.dim ? "text-zinc-600 hover:text-zinc-400" : "text-zinc-400 hover:text-zinc-200"
             }`}
           >
-            <span className={active && t.id === "passkey" ? "text-[#FF7A45]" : ""}>{t.icon}</span>
+            <span className={active && t.id === "passkey" ? "text-emphasis" : ""}>{t.icon}</span>
             <span className="truncate">{t.label}</span>
           </button>
         );
@@ -446,7 +446,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         aria-label={tab === "signup" ? "Create your WorkBenchQ account" : "Sign in to WorkBenchQ"}
       >
         <div
-          className="pointer-events-none absolute inset-x-0 top-0 h-40 rounded-t-3xl bg-[radial-gradient(60%_100%_at_50%_0%,rgba(255,85,22,0.10),transparent)]"
+          className="pointer-events-none absolute inset-x-0 top-0 h-40 rounded-t-3xl bg-[radial-gradient(60%_100%_at_50%_0%,rgba(182,141,118,0.10),transparent)]"
           aria-hidden
         />
 
@@ -455,7 +455,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="-mr-2 flex h-10 w-10 items-center justify-center rounded-full text-zinc-500 transition-colors hover:bg-white/[0.06] hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#FF5516]"
+            className="-mr-2 flex h-10 w-10 items-center justify-center rounded-full text-zinc-500 transition-colors hover:bg-white/[0.06] hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
             aria-label="Close"
           >
             <X className="h-4 w-4" />
@@ -473,7 +473,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               type="button"
               disabled={busy}
               onClick={() => switchTab(tab === "signup" ? "signin" : "signup")}
-              className="font-medium text-[#FF7A45] underline-offset-2 hover:underline disabled:opacity-50"
+              className="font-medium text-emphasis underline-offset-2 hover:underline disabled:opacity-50"
             >
               {tab === "signup" ? "I already have an account" : "Create an account"}
             </button>
@@ -588,9 +588,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               type="button"
               disabled={!canConfirm && !prepareFailed}
               onClick={() => (prepareFailed ? prepare() : void runPasskey())}
-              className={`mt-4 flex w-full items-center justify-center gap-2.5 rounded-xl px-4 py-3.5 text-[14.5px] font-semibold transition-all focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#FF5516] ${
+              className={`mt-4 flex w-full items-center justify-center gap-2.5 rounded-xl px-4 py-3.5 text-[14.5px] font-semibold transition-all focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
                 canConfirm || prepareFailed
-                  ? "bg-[#FF5516] text-white shadow-[0_10px_30px_-10px_rgba(255,85,22,0.7)] hover:bg-[#FF6A33] active:scale-[0.99]"
+                  ? "bg-control text-white shadow-[0_10px_30px_-10px_rgba(182,141,118,0.7)] hover:bg-accent active:scale-[0.99]"
                   : "cursor-not-allowed bg-white/[0.05] text-zinc-500"
               }`}
             >
@@ -647,7 +647,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   type="button"
                   disabled={busy}
                   onClick={() => void handleGoogle()}
-                  className="flex w-full items-center justify-center gap-2.5 rounded-xl bg-white px-4 py-3 text-sm font-semibold text-[#0B0B0F] transition-colors hover:bg-zinc-200 disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#FF5516]"
+                  className="flex w-full items-center justify-center gap-2.5 rounded-xl bg-white px-4 py-3 text-sm font-semibold text-[#0B0B0F] transition-colors hover:bg-zinc-200 disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
                 >
                   {googleLoading ? <Loader2 className="h-4 w-4 motion-safe:animate-spin" aria-hidden /> : <GoogleMark />}
                   {googleLoading ? "Opening Google…" : "Continue with Google"}
@@ -738,7 +738,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   <button
                     type="submit"
                     disabled={busy}
-                    className="w-full rounded-xl border border-white/[0.12] bg-white/[0.04] px-4 py-3 text-sm font-semibold text-white transition-colors hover:bg-white/[0.08] disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#FF5516]"
+                    className="w-full rounded-xl border border-white/[0.12] bg-white/[0.04] px-4 py-3 text-sm font-semibold text-white transition-colors hover:bg-white/[0.08] disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
                   >
                     {emailLoading
                       ? tab === "signup"

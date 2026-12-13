@@ -112,9 +112,9 @@ const Dial: React.FC<{
               state === 'done'
                 ? 'stroke-emerald-400'
                 : state === 'filled'
-                  ? 'stroke-[#FF5516]'
+                  ? 'stroke-accent-muted'
                   : state === 'target'
-                    ? 'stroke-[#FF5516] opacity-40 motion-safe:animate-pulse'
+                    ? 'stroke-accent-muted opacity-40 motion-safe:animate-pulse'
                     : 'stroke-white/15'
             }`}
           />
@@ -366,7 +366,7 @@ export const PresenceCheck: React.FC<PresenceCheckProps> = ({ onDone, onSkip }) 
         <button
           type="button"
           onClick={() => onSkip(failReason)}
-          className="rounded-lg border border-white/[0.14] px-4 py-2 text-sm font-medium text-white hover:bg-white/[0.06] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#FF5516]"
+          className="rounded-lg border border-white/[0.14] px-4 py-2 text-sm font-medium text-white hover:bg-white/[0.06] focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
         >
           Continue without the camera
         </button>
@@ -408,7 +408,7 @@ export const PresenceCheck: React.FC<PresenceCheckProps> = ({ onDone, onSkip }) 
           {phase === 'running' && faceVisible && !calibrating && step !== 'smile' && <DirectionCue step={step} />}
           {phase === 'done' && (
             <div className="absolute inset-0 flex items-center justify-center">
-              <span className="flex h-16 w-16 items-center justify-center rounded-full bg-emerald-400 text-black shadow-[0_0_40px_rgba(52,211,153,0.45)] motion-safe:animate-[wb-pop_420ms_cubic-bezier(.2,1.4,.4,1)]">
+              <span className="flex h-16 w-16 items-center justify-center rounded-full bg-emerald-400 text-black shadow-[0_0_40px_rgba(154,191,170,0.45)] motion-safe:animate-[wb-pop_420ms_cubic-bezier(.2,1.4,.4,1)]">
                 <Check className="h-8 w-8" strokeWidth={3} aria-hidden />
               </span>
             </div>
@@ -419,7 +419,7 @@ export const PresenceCheck: React.FC<PresenceCheckProps> = ({ onDone, onSkip }) 
 
       <p className="mt-3 flex items-center gap-2 text-[15px] font-medium text-white" aria-live="polite">
         {phase === 'running' && faceVisible && !calibrating && (
-          <StepIcon className="h-4 w-4 text-[#FF7A45]" aria-hidden />
+          <StepIcon className="h-4 w-4 text-emphasis" aria-hidden />
         )}
         {instruction}
       </p>
@@ -437,7 +437,7 @@ export const PresenceCheck: React.FC<PresenceCheckProps> = ({ onDone, onSkip }) 
                 done
                   ? 'border-emerald-400/50 bg-emerald-400/15 text-emerald-300'
                   : active
-                    ? 'border-[#FF5516] bg-[#FF5516]/15 text-[#FF7A45]'
+                    ? 'border-line-strong bg-tint text-emphasis'
                     : 'border-white/10 text-zinc-500'
               }`}
             >

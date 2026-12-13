@@ -74,7 +74,7 @@ export const JepaWorldModelSection: React.FC<JepaWorldModelSectionProps> = ({
     <section className="rounded-xl border border-white/[0.1] bg-[#181A21]/92 p-5">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2 text-xs font-medium text-[#FF5516]">
+          <div className="flex items-center gap-2 text-xs font-medium text-emphasis">
             <Layers className="h-3.5 w-3.5" />
             <span>JEPA Quantum World Model · Joint-Embedding Predictive Architecture</span>
           </div>
@@ -90,15 +90,15 @@ export const JepaWorldModelSection: React.FC<JepaWorldModelSectionProps> = ({
           <button
             type="button"
             onClick={onStepRollout}
-            className="flex items-center gap-1.5 rounded-lg border border-white/[0.12] bg-[#111319] px-3 py-1.5 text-xs font-medium text-white transition-colors hover:border-[#FF5516]/60"
+            className="flex items-center gap-1.5 rounded-lg border border-white/[0.12] bg-[#111319] px-3 py-1.5 text-xs font-medium text-white transition-colors hover:border-accent/60"
           >
-            <Play className="h-3.5 w-3.5 text-[#FF5516]" />
+            <Play className="h-3.5 w-3.5 text-emphasis" />
             <span>Step Rollout</span>
           </button>
           <button
             type="button"
             onClick={onInjectPerturbation}
-            className="flex items-center gap-1.5 rounded-lg bg-[#FF5516] px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[#FF6A33]"
+            className="flex items-center gap-1.5 rounded-lg bg-control px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-accent"
           >
             <Sparkles className="h-3.5 w-3.5" />
             <span>Inject Latent Shift</span>
@@ -106,7 +106,7 @@ export const JepaWorldModelSection: React.FC<JepaWorldModelSectionProps> = ({
           <button
             type="button"
             onClick={onSelectJepaKernel}
-            className="rounded-lg border border-white/[0.12] bg-[#111319] px-3 py-1.5 font-mono text-[11px] text-[#D4D6DF] transition-colors hover:border-[#FF5516]/60 hover:text-white"
+            className="rounded-lg border border-white/[0.12] bg-[#111319] px-3 py-1.5 font-mono text-[11px] text-[#D4D6DF] transition-colors hover:border-accent/60 hover:text-white"
           >
             WGSL JEPA Kernel
           </button>
@@ -133,7 +133,7 @@ export const JepaWorldModelSection: React.FC<JepaWorldModelSectionProps> = ({
                 onClick={() => onUpdateConfig({ maskRatio: opt.value })}
                 className={`rounded px-2.5 py-1 whitespace-nowrap transition-colors ${
                   jepaConfig.maskRatio === opt.value
-                    ? 'bg-[#FF5516] text-white'
+                    ? 'bg-control text-white'
                     : 'text-[#8E8E98] hover:text-white'
                 }`}
               >
@@ -150,7 +150,7 @@ export const JepaWorldModelSection: React.FC<JepaWorldModelSectionProps> = ({
                 onClick={() => onUpdateConfig({ emaMomentum: opt.value })}
                 className={`rounded px-2.5 py-1 whitespace-nowrap transition-colors ${
                   jepaConfig.emaMomentum === opt.value
-                    ? 'bg-[#FF5516] text-white font-medium'
+                    ? 'bg-control text-white font-medium'
                     : 'text-[#8E8E98] hover:text-white'
                 }`}
               >
@@ -167,7 +167,7 @@ export const JepaWorldModelSection: React.FC<JepaWorldModelSectionProps> = ({
                 onClick={() => onUpdateConfig({ rolloutHorizon: h })}
                 className={`rounded px-2.5 py-1 whitespace-nowrap transition-colors ${
                   jepaConfig.rolloutHorizon === h
-                    ? 'bg-[#FF5516] text-white font-medium'
+                    ? 'bg-control text-white font-medium'
                     : 'text-[#8E8E98] hover:text-white'
                 }`}
               >
@@ -214,7 +214,7 @@ export const JepaWorldModelSection: React.FC<JepaWorldModelSectionProps> = ({
 
         <div className="py-1.5 sm:py-0 sm:px-4">
           <div className="text-[11px] text-[#8C919F]">Shot-Noise Invariance</div>
-          <div className="mt-1 text-base font-semibold text-[#FF5516]">
+          <div className="mt-1 text-base font-semibold text-emphasis">
             {jepaState.shotNoiseInvariancePct}%
           </div>
           <div className="mt-0.5 text-[10.5px] text-[#8C919F]">
@@ -244,7 +244,7 @@ export const JepaWorldModelSection: React.FC<JepaWorldModelSectionProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono">
             <span className="text-[#D4D6DF]">8D Q15 Latent Space (ŝ_y Predicted vs s_y EMA Target)</span>
             <div className="flex items-center gap-3 text-[#8C919F] tabular-nums">
-              <span className="text-[#FF5516]">■ ŝ_y Pred</span>
+              <span className="text-emphasis">■ ŝ_y Pred</span>
               <span className="text-emerald-400">◆ s_y Target EMA</span>
             </div>
           </div>
@@ -309,13 +309,13 @@ export const JepaWorldModelSection: React.FC<JepaWorldModelSectionProps> = ({
                     width={22}
                     height={Math.max(2, predH)}
                     rx={2}
-                    fill="#FF5516"
+                    fill="#B68D76"
                     fillOpacity={isSelected ? 0.95 : 0.72}
                   />
                   {/* EMA target diamond marker */}
                   <polygon
                     points={`${colX + 17},${targetY - 5} ${colX + 23},${targetY} ${colX + 17},${targetY + 5} ${colX + 11},${targetY}`}
-                    fill="#34D399"
+                    fill="#9ABFAA"
                     stroke="#0B0D12"
                     strokeWidth="1"
                   />
@@ -338,7 +338,7 @@ export const JepaWorldModelSection: React.FC<JepaWorldModelSectionProps> = ({
             <span className="text-white">
               Axis {JEPA_AXIS_LABELS[activeAxisIdx]}: s_x={activeCtx}
             </span>
-            <span className="text-[#FF5516]">ŝ_y={activePred}</span>
+            <span className="text-emphasis">ŝ_y={activePred}</span>
             <span className="text-emerald-400">s_y(EMA)={activeTarget}</span>
             <span className="text-[#8C919F]">|Δ|={Math.abs(activeTarget - activePred)} Q15</span>
           </div>
@@ -365,7 +365,7 @@ export const JepaWorldModelSection: React.FC<JepaWorldModelSectionProps> = ({
                   {/* TorchLean upper latent bound curve */}
                   <polyline
                     fill="none"
-                    stroke="#34D399"
+                    stroke="#9ABFAA"
                     strokeWidth="1.5"
                     strokeDasharray="4 3"
                     points={jepaState.rolloutSteps
@@ -379,7 +379,7 @@ export const JepaWorldModelSection: React.FC<JepaWorldModelSectionProps> = ({
                   {/* Predicted JEPA rollout energy curve */}
                   <polyline
                     fill="none"
-                    stroke="#FF5516"
+                    stroke="#B68D76"
                     strokeWidth="2"
                     points={jepaState.rolloutSteps
                       .map((step, i) => {
@@ -398,7 +398,7 @@ export const JepaWorldModelSection: React.FC<JepaWorldModelSectionProps> = ({
                           cx={x}
                           cy={y}
                           r="3.2"
-                          fill={step.withinBound ? '#FF5516' : '#F43F5E'}
+                          fill={step.withinBound ? '#B68D76' : '#B77C79'}
                           stroke="#111319"
                           strokeWidth="1"
                         />
@@ -441,7 +441,7 @@ export const JepaWorldModelSection: React.FC<JepaWorldModelSectionProps> = ({
                     kind === 0
                       ? 'border-white/[0.08] bg-[#1C2029]'
                       : kind === 2
-                      ? 'border-[#FF5516]/80 bg-[#FF5516]'
+                      ? 'border-line-strong bg-accent-muted'
                       : 'border-emerald-500/45 bg-emerald-500/25'
                   }`}
                 />
