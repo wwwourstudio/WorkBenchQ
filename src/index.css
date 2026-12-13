@@ -960,3 +960,11 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Sign-in face check */
+@keyframes wb-drift-left { 0%, 100% { transform: translate(0, -50%); opacity: .55; } 50% { transform: translate(-6px, -50%); opacity: 1; } }
+@keyframes wb-drift-right { 0%, 100% { transform: translate(0, -50%); opacity: .55; } 50% { transform: translate(6px, -50%); opacity: 1; } }
+@keyframes wb-drift-up { 0%, 100% { transform: translate(-50%, 0); opacity: .55; } 50% { transform: translate(-50%, -6px); opacity: 1; } }
+@keyframes wb-drift-down { 0%, 100% { transform: translate(-50%, 0); opacity: .55; } 50% { transform: translate(-50%, 6px); opacity: 1; } }
+@keyframes wb-pop { 0% { transform: scale(.4); opacity: 0; } 100% { transform: scale(1); opacity: 1; } }
+@keyframes wb-sheet-in { 0% { transform: translateY(12px) scale(.985); opacity: 0; } 100% { transform: none; opacity: 1; } }

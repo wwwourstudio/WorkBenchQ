@@ -291,3 +291,34 @@ test('passkey-only accounts count as verified; other custom-token accounts do no
   assert.equal(isVerifiedAccount(await verifyFirebaseIdToken(await mint(accountUid, 'password'))), false);
   assert.equal(isVerifiedAccount(await verifyFirebaseIdToken(await mint('someone-else', 'custom'))), false);
 });
+
+test('status reports whether passkey sign-in can complete, and sign-in fails before the prompt when not', async () => {
+  const ok = await fetch(`${baseUrl}/api/passkey/status`);
+  assert.equal(ok.status, 200);
+  assert.equal(((await ok.json()) as { ready: boolean }).ready, true);
+
+  backendUp = false;
+  try {
+    const down = await fetch(`${baseUrl}/api/passkey/status`);
+    assert.equal(((await down.json()) as { ready: boolean }).ready, false);
+    // No browser prompt for a sign-in that cannot be verified.
+    assert.equal((await post('/login/options')).status, 503);
+  } finally {
+    backendUp = true;
+  }
+});
+
+test('a verified passkey whose token cannot be minted gets a clear 503, not a crash', async () => {
+  const original = memoryBackend.issuer.mintCustomToken;
+  memoryBackend.issuer.mintCustomToken = async () => {
+    throw new Error('iam.serviceAccounts.signBlob denied');
+  };
+  try {
+    const opts = await post('/login/options');
+    const verify = await post('/login/verify', { response: device.authenticate(opts.body.options) });
+    assert.equal(verify.status, 503);
+    assert.match(String(verify.body.error), /can’t finish passkey sign-in/);
+  } finally {
+    memoryBackend.issuer.mintCustomToken = original;
+  }
+});
