@@ -12,6 +12,7 @@ import {
   listForResale,
   MarketError,
   migrateLegacyHeld,
+  payFillWithCredit,
   pledgeHoldingToBounty,
   sanitizeMarketState,
   sellToBid,
@@ -148,14 +149,16 @@ class QpuMarketStore {
           shots,
         });
         const res = buyListing(this.snap.market, data.listing, data.shots);
-        this.commit(res.state);
+        const paid = payFillWithCredit(res.state, res.fill);
+        this.commit(paid.state);
         void this.refreshBook(sys.id);
-        return res.fill;
+        return paid.fill;
       }
       // Simulated market-maker ask: settle locally.
       const res = buyListing(this.snap.market, listing, shots);
-      this.commit(res.state);
-      return res.fill;
+      const paid = payFillWithCredit(res.state, res.fill);
+      this.commit(paid.state);
+      return paid.fill;
     }
     // Spot: the server records the 25/75 settlement receipt (simulated), then the lot is yours.
     await postJson('/api/qpu/purchase-tokens', {
@@ -166,8 +169,9 @@ class QpuMarketStore {
       currentPaygBalance: 0,
     });
     const res = buySpot(this.snap.market, sys, shots);
-    this.commit(res.state);
-    return res.fill;
+    const paid = payFillWithCredit(res.state, res.fill);
+    this.commit(paid.state);
+    return paid.fill;
   }
 
   /** Instant sale into the best bid. Proceeds become wallet credit. */

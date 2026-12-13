@@ -56,6 +56,7 @@ import {
 import { QPU_SYSTEM_BY_ID } from '../../engine/qpuCatalogAndPricing.ts';
 import { summarizeHoldings } from '../../engine/qpuMarket.ts';
 import { qpuMarketStore, useQpuMarket } from '../../store/qpuMarketStore.ts';
+import { EscrowTimeline, FeeBreakdown, ReceiptDialog, SecureNote, receiptNumber, type ReceiptData } from '../payments/PaymentUi.tsx';
 import { Button, EmptyState, InlineNotice, Panel, PanelHeader, Segmented } from '../neural/NeuralUi.tsx';
 import { DomainChip, KernelMark, KernelStatusPill, ProofChecks, shortHash, timeAgo } from './KernelBits.tsx';
 
@@ -251,6 +252,30 @@ const BountyOrbit: React.FC<{ kernels: PublicKernel[]; onPick(id: string): void 
 
 // --- Pledge form --------------------------------------------------------------------------
 
+function bountyReceiptFor(kernel: PublicKernel, b: PublicKernel['bounties'][number]): ReceiptData {
+  const split = feeSplit(b.amountCents, PLATFORM_FEE_BPS.kernel_bounty);
+  return {
+    number: receiptNumber(b.id),
+    title: `Bounty pledge · ${kernel.title}`,
+    atMs: b.createdAtMs,
+    status: b.state === 'refunded' ? 'refunded' : b.state === 'pledged' ? 'pledged' : 'escrowed',
+    counterparty: b.sponsor,
+    items: [
+      { label: 'Pledge', cents: b.amountCents },
+      ...(b.shotsK ? [{ label: `+ ${b.shotsK}k QPU shots`, detail: 'escrowed on the sponsor device', cents: 0, info: true }] : []),
+      { label: `Solver receives on proof (${100 - PLATFORM_FEE_BPS.kernel_bounty / 100}%)`, cents: split.net, info: true },
+      { label: `Platform fee (${PLATFORM_FEE_BPS.kernel_bounty / 100}%, on release)`, cents: split.fee, info: true },
+    ],
+    totalLabel: b.state === 'refunded' ? 'Returned to sponsor' : 'Pledged',
+    footnote:
+      b.state === 'awarded'
+        ? `Proof verified. Owed to ${kernel.solvedBy ?? 'the solver'}.`
+        : b.state === 'refunded'
+          ? 'The deadline passed unsolved, so the pledge lapsed. Nothing was charged.'
+          : 'Released only when a verified proof solves this kernel. Returned if the deadline passes.',
+  };
+}
+
 const PledgeForm: React.FC<{
   kernel: PublicKernel;
   displayName: string | null;
@@ -366,7 +391,28 @@ const PledgeForm: React.FC<{
           Pledge {valid ? [usdValid ? formatUsd(cents) : '', withShots ? `${shotsK}k shots` : ''].filter(Boolean).join(' + ') : ''}
         </Button>
       </div>
-      <p className="text-[10.5px] leading-snug text-[#7E8494]">Pledge, not payment: nothing is charged until payments go live and you confirm.</p>
+      {valid && (
+        <div className="space-y-1.5 rounded-md border border-white/[0.06] bg-white/[0.02] p-2">
+          <FeeBreakdown
+            items={[
+              ...(usdValid ? [{ label: 'Your pledge', cents }] : []),
+              ...(usdValid
+                ? [
+                    { label: `Solver receives on proof (${100 - PLATFORM_FEE_BPS.kernel_bounty / 100}%)`, cents: feeSplit(cents, PLATFORM_FEE_BPS.kernel_bounty).net, info: true },
+                    { label: `Platform fee (${PLATFORM_FEE_BPS.kernel_bounty / 100}%, only on release)`, cents: feeSplit(cents, PLATFORM_FEE_BPS.kernel_bounty).fee, info: true },
+                  ]
+                : []),
+            ]}
+            totalLabel={withShots ? `Pledged${usdValid ? '' : ' (shots only)'} + ${shotsK}k QPU shots in escrow` : 'Pledged today'}
+            totalCents={usdValid ? cents : 0}
+          />
+          <EscrowTimeline state="pledged" compact />
+          <p className="text-[10px] leading-snug text-[#7E8494]">
+            Released only when a verified proof solves this kernel. Returned in full if the deadline passes unsolved.
+          </p>
+        </div>
+      )}
+      <SecureNote>Pledge, not payment: nothing is charged now. Test mode until payments go live and you confirm.</SecureNote>
       {error && (
         <p role="alert" className="text-[11.5px] text-rose-300">
           {error}
@@ -409,6 +455,7 @@ const KernelTile: React.FC<{
   onClaimed(): void;
 }> = ({ kernel, focused, isSignedIn, displayName, solvedByMe, candidates, layout, onUpdate, onRequireAuth, onHunt, onTag, onClaimed }) => {
   const [flipped, setFlipped] = useState(false);
+  const [bountyReceipt, setBountyReceipt] = useState<ReceiptData | null>(null);
   const [pledging, setPledging] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -644,10 +691,26 @@ const KernelTile: React.FC<{
           ) : (
             <p className="mt-1 text-[#8E94A4]">No pledges yet{solved ? '. Credit only.' : '. Be the first sponsor.'}</p>
           )}
+          {total > 0 && (
+            <div className="mt-1.5">
+              <EscrowTimeline
+                compact
+                state={solved ? 'awarded' : kernel.bounties.some((b) => b.state === 'refunded') && !kernel.bounties.some((b) => b.state === 'pledged') ? 'refunded' : 'pledged'}
+              />
+            </div>
+          )}
           {kernel.bounties.length > 0 && (
             <ul className="mt-2 space-y-1">
               {kernel.bounties.map((b) => (
-                <li key={b.id} className="flex items-baseline justify-between gap-2">
+                <li
+                  key={b.id}
+                  className="flex cursor-pointer items-baseline justify-between gap-2 rounded px-0.5 hover:bg-white/[0.03]"
+                  title="View pledge receipt"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setBountyReceipt(bountyReceiptFor(kernel, b));
+                  }}
+                >
                   <span className="min-w-0 truncate text-[#D6DAE4]">
                     <span className="font-mono text-white">{formatUsd(b.amountCents)}</span> · {b.sponsor}
                     {b.shotsK ? <span className="text-[#8E94A4]"> + {b.shotsK}k shots</span> : null}
@@ -660,6 +723,7 @@ const KernelTile: React.FC<{
               ))}
             </ul>
           )}
+          <ReceiptDialog receipt={bountyReceipt} onClose={() => setBountyReceipt(null)} />
         </div>
 
         {!solved &&

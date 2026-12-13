@@ -5,8 +5,11 @@ import {
   feeSplit,
   formatUsd,
   QPU_FEE_BPS,
+  type MarketFill,
   type MarketListing,
 } from '../engine/qpuMarket';
+import { FeeBreakdown, money, PaymentMethod, ReceiptDialog, SecureNote } from './payments/PaymentUi';
+import { receiptFromFill } from './payments/marketReceipts';
 import { qpuMarketStore, useQpuMarket } from '../store/qpuMarketStore';
 import type { QpuCatalogSystem, TokenPurchaseSettlementReceipt } from '../types/workbench';
 
@@ -68,6 +71,8 @@ export const QpuTradeStrip: React.FC<QpuTradeStripProps> = ({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
+  const [lastFill, setLastFill] = useState<MarketFill | null>(null);
+  const [receiptOpen, setReceiptOpen] = useState<MarketFill | null>(null);
 
   const book = useMemo(() => qpuMarketStore.bookFor(system), [system, books, market.listings]);
   const lots = market.lots.filter((l) => l.systemId === system.id);
@@ -83,7 +88,7 @@ export const QpuTradeStrip: React.FC<QpuTradeStripProps> = ({
 
   useEffect(() => {
     if (!done) return;
-    const t = window.setTimeout(() => setDone(null), 6000);
+    const t = window.setTimeout(() => setDone(null), 12000);
     return () => window.clearTimeout(t);
   }, [done]);
 
@@ -98,6 +103,8 @@ export const QpuTradeStrip: React.FC<QpuTradeStripProps> = ({
   const bestBid = book.bids[0];
   const sellNowTotal = bestBid ? costForShots(Math.min(shots, bestBid.shots), bestBid.bidPer1kCents) : 0;
   const listNet = feeSplit(costForShots(shots, askCents), QPU_FEE_BPS.qpu_trade);
+  const spotSplit = feeSplit(buyTotal, QPU_FEE_BPS.qpu_spot);
+  const resaleSplit = feeSplit(buyTotal, QPU_FEE_BPS.qpu_trade);
 
   const gate = (verb: string): boolean => {
     if (lockedByPlan) {
@@ -144,6 +151,7 @@ export const QpuTradeStrip: React.FC<QpuTradeStripProps> = ({
   const confirmBuy = () =>
     run('buy', async () => {
       const fill = await qpuMarketStore.buy(system, fillShots, venue);
+      setLastFill(fill);
       return `Bought ${k(fill.shots)} · ${formatUsd(fill.grossCents)} · ${fill.venue === 'spot' ? 'spot' : 'resale'}`;
     });
 
@@ -151,9 +159,11 @@ export const QpuTradeStrip: React.FC<QpuTradeStripProps> = ({
     run('sell', async () => {
       if (sellMode === 'list') {
         const l = await qpuMarketStore.list(system, shots, askCents);
+        setLastFill(null);
         return `Listed ${k(l.shots)} at ${formatUsd(l.askPer1kCents)}/1k`;
       }
       const fill = await qpuMarketStore.sellNow(system, shots, bestBid);
+      setLastFill(fill);
       return `Sold ${k(fill.shots)} · +${formatUsd(fill.netCents)} credit`;
     });
 
@@ -310,24 +320,46 @@ export const QpuTradeStrip: React.FC<QpuTradeStripProps> = ({
                 </label>
               )}
 
-              <div className="flex items-center justify-between gap-2 font-mono text-[10.5px] tabular-nums">
-                <span className="text-[#9BA1B0]">
-                  {mode === 'buy'
-                    ? venue?.seller === 'provider'
-                      ? '75% to the QPU API · 25% platform'
-                      : `Resale · seller pays ${QPU_FEE_BPS.qpu_trade / 100}% fee`
-                    : sellMode === 'now'
-                      ? `${bestBid?.label ?? 'Bid'} · credit to wallet`
-                      : `You get ${formatUsd(listNet.net)} after ${QPU_FEE_BPS.qpu_trade / 100}% fee`}
-                </span>
-                <span className="font-semibold text-white">
-                  {mode === 'buy'
-                    ? formatUsd(buyTotal)
-                    : sellMode === 'now'
-                      ? `+${formatUsd(sellNowTotal)}`
-                      : formatUsd(listNet.gross)}
-                </span>
-              </div>
+              {/* Itemized review: what you pay, who gets what, and how it is paid */}
+              {mode === 'buy' && venue && (
+                <>
+                  <FeeBreakdown
+                    items={
+                      venue.seller === 'provider'
+                        ? [
+                            { label: `${fillShots.toLocaleString('en-US')} shots`, detail: `${money(venue.askPer1kCents)}/1k`, cents: buyTotal },
+                            { label: `To ${venue.sellerTag} (75%)`, cents: buyTotal - spotSplit.fee, info: true },
+                            { label: 'WorkBenchQ platform (25%)', cents: spotSplit.fee, info: true },
+                          ]
+                        : [
+                            { label: `${fillShots.toLocaleString('en-US')} shots`, detail: `${money(venue.askPer1kCents)}/1k`, cents: buyTotal },
+                            { label: 'Buyer fee', cents: 0 },
+                            { label: `Seller pays ${QPU_FEE_BPS.qpu_trade / 100}% marketplace fee`, cents: resaleSplit.fee, info: true },
+                          ]
+                    }
+                    totalLabel="Total due"
+                  />
+                  <PaymentMethod creditCents={market.creditCents} dueCents={buyTotal} compact />
+                </>
+              )}
+              {mode === 'sell' && sellMode === 'now' && bestBid && (
+                <FeeBreakdown
+                  items={[
+                    { label: `${Math.min(shots, bestBid.shots).toLocaleString('en-US')} shots`, detail: `${money(bestBid.bidPer1kCents)}/1k · ${bestBid.label}`, cents: sellNowTotal },
+                    { label: 'Fee', cents: 0 },
+                  ]}
+                  totalLabel="Credited to your wallet"
+                />
+              )}
+              {mode === 'sell' && sellMode === 'list' && (
+                <FeeBreakdown
+                  items={[
+                    { label: `${shots.toLocaleString('en-US')} shots`, detail: `${money(askCents)}/1k`, cents: listNet.gross },
+                    { label: `Marketplace fee (${QPU_FEE_BPS.qpu_trade / 100}%, on sale only)`, cents: -listNet.fee },
+                  ]}
+                  totalLabel="You receive when it sells"
+                />
+              )}
 
               {error && <p className="font-mono text-[10px] text-amber-300">{error}</p>}
 
@@ -350,7 +382,9 @@ export const QpuTradeStrip: React.FC<QpuTradeStripProps> = ({
                   ) : !isSignedIn ? (
                     'Sign in'
                   ) : mode === 'buy' ? (
-                    `Buy ${k(fillShots)}`
+                    <>
+                      <Lock className="h-3 w-3" /> Pay {money(buyTotal)}
+                    </>
                   ) : sellMode === 'now' ? (
                     `Sell ${k(shots)}`
                   ) : (
@@ -358,6 +392,7 @@ export const QpuTradeStrip: React.FC<QpuTradeStripProps> = ({
                   )}
                 </button>
               </div>
+              <SecureNote />
             </>
           )}
         </div>
@@ -366,9 +401,19 @@ export const QpuTradeStrip: React.FC<QpuTradeStripProps> = ({
       {done && (
         <div className="mt-2 flex items-center gap-2 rounded-lg border border-emerald-400/30 bg-emerald-500/10 px-2.5 py-1.5 font-mono text-[10.5px] text-emerald-200">
           <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-          <span className="truncate">{done}</span>
+          <span className="min-w-0 flex-1 truncate">{done}</span>
+          {lastFill && (
+            <button
+              type="button"
+              onClick={() => setReceiptOpen(lastFill)}
+              className="shrink-0 underline decoration-white/30 underline-offset-2 hover:text-accent"
+            >
+              Receipt
+            </button>
+          )}
         </div>
       )}
+      <ReceiptDialog receipt={receiptOpen ? receiptFromFill(receiptOpen) : null} onClose={() => setReceiptOpen(null)} />
 
       {myListings.length > 0 && (
         <div className="mt-2 space-y-1">
