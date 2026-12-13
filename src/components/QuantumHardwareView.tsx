@@ -44,6 +44,7 @@ import {
 import { QUANTUM_CIRCUIT_PRESETS } from '../engine/quantumSolver';
 import { getWorkbenchSessionId } from '../lib/sessionId';
 import { HardwareFrontierPanel } from './HardwareFrontierPanel';
+import { QpuPortfolioPanel } from './QpuPortfolioPanel';
 import { QpuCardMarketTelemetry } from './QpuCardMarketTelemetry';
 import { getVendorBrandMeta, QpuVendorLogo } from './QpuVendorBrand';
 import type {
@@ -1444,7 +1445,7 @@ export const QuantumHardwareView: React.FC<QuantumHardwareViewProps> = ({
                             </dd>
                           </div>
                           <div>
-                            <dt className="text-[10px] uppercase text-[#787E8F]">API Pricing</dt>
+                            <dt className="text-[10px] uppercase text-[#787E8F]">API Wholesale</dt>
                             <dd className="mt-0.5 font-semibold text-emphasis">
                               ${sys.pricing.per1kShotsUsd.toFixed(2)}/1k · {formatTokenCount(sys.pricing.tokensPer1kShots)} tok
                             </dd>
@@ -1462,6 +1463,7 @@ export const QuantumHardwareView: React.FC<QuantumHardwareViewProps> = ({
                           onSellInline={handleInlineSellForSystem}
                           onOpenAuth={onOpenAuth}
                           onOpenPricing={onOpenPricing}
+                          onAfterTrade={() => void onRefreshServerState()}
                         />
 
                         {specsOpen && (
@@ -1566,6 +1568,15 @@ export const QuantumHardwareView: React.FC<QuantumHardwareViewProps> = ({
                 {!memberActive ? 'Start Trial' : 'Plans'}
               </button>
             </div>
+
+            <QpuPortfolioPanel
+              isSignedIn={isSignedIn}
+              onRunOnHeld={(systems) => {
+                onSetSelectedIds(systems.map((s) => s.id));
+                void onDeploySelectionToMesh(systems, null, 'mesh');
+              }}
+              onAfterSync={() => void onRefreshServerState()}
+            />
 
             {/* Compact Selected Cloud Mesh Summary */}
             <div className="space-y-1.5 border-b border-white/[0.07] pb-2.5">

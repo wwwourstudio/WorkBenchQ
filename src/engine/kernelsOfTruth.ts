@@ -12,6 +12,9 @@
  * recomputes from the receipt itself, so a client cannot claim a regime its proof does not show.
  */
 import { ZEPTO_WINDOW, type ZeptoEnvelope } from './zeptoWire.ts';
+import { PLATFORM_FEE_BPS, feeSplit, formatUsd, type EscrowState, type FeeSplit, type PaymentRecord } from './paymentsCore.ts';
+
+export { formatUsd };
 
 export type KernelDomain = 'q15_world_model' | 'lean_proof' | 'quantum_circuit' | 'guardrail';
 
@@ -43,7 +46,33 @@ export interface KernelChecks {
   lean: boolean;
 }
 
-/** Placeholder for a pledge. No money moves: payments are not integrated yet. */
+/**
+ * What the sponsor gets when the kernel is solved.
+ * - open: the kernel, its SNARK receipt and the credit go public at once. The sponsor gets a
+ *   "Sponsored by" credit and a verifiable certificate (the receipt bundle).
+ * - private_delivery: the same public kernel and proof, plus the solver hands the sponsor the
+ *   method that reached it (model config or weights) directly, device to device. The platform
+ *   never holds that method: only the proof passes through it.
+ */
+export type KernelLicense = 'open' | 'private_delivery';
+
+export const KERNEL_LICENSE_LABEL: Record<KernelLicense, string> = {
+  open: 'Open kernel',
+  private_delivery: 'Open kernel + private method',
+};
+
+export const KERNEL_LICENSE_DETAIL: Record<KernelLicense, string> = {
+  open: 'Kernel, proof and credit go public. Sponsor gets credit and the verifiable receipt.',
+  private_delivery:
+    'Kernel and proof go public; the solver also hands the sponsor the method that reached it, device to device. WorkBenchQ never sees the method.',
+};
+
+/**
+ * A pledge on a kernel. No money moves: payments are not integrated yet (see paymentsCore.ts).
+ * pledged: posted, not charged. awarded: the kernel was solved and the pledge is owed to the
+ * solver, still not charged. refunded: the problem's deadline passed unsolved, so the pledge
+ * lapsed. held and released arrive with a payment provider.
+ */
 export interface KernelBounty {
   id: string;
   /** Pledged amount in whole US cents. */
@@ -52,12 +81,11 @@ export interface KernelBounty {
   sponsor: string;
   note?: string;
   createdAtMs: number;
-  /**
-   * pledged: posted, not charged. awarded: the kernel was solved and the pledge is owed to the
-   * solver, still not charged. Real payment states arrive with a payment provider.
-   */
-  state: 'pledged' | 'awarded';
-  payment: { provider: null; charged: false };
+  state: EscrowState;
+  payment: PaymentRecord;
+  /** A compute bounty: QPU shots (thousands) pledged from a marketplace lot, shown beside the USD. */
+  shotsK?: number;
+  lotId?: string;
 }
 
 export interface KernelProofSummary {
@@ -89,6 +117,12 @@ export interface PublicKernel {
   bounties: KernelBounty[];
   createdAtMs: number;
   solvedAtMs: number | null;
+  /** Free-form topic tags, lowercase. */
+  tags: string[];
+  /** What a sponsor gets when it is solved. */
+  license: KernelLicense;
+  /** Bounties lapse if it is still unsolved by then. Null: no deadline. */
+  deadlineMs: number | null;
 }
 
 export const KERNEL_DOMAIN_LABEL: Record<KernelDomain, string> = {
@@ -139,6 +173,21 @@ export function describeQ15Kernel(envelope: ZeptoEnvelope, bucket: number): { ti
   };
 }
 
+/**
+ * True when regime `a` is at least as strong as regime `b`: the same clamp m, an eps no looser and
+ * a silent bucket no lower. A dominated run adds nothing new, so the registry folds it into the
+ * kernel that already covers it instead of recording a near-duplicate.
+ */
+export function regimeCovers(
+  a: { envelope: ZeptoEnvelope; silentPct: number },
+  b: { envelope: ZeptoEnvelope; silentPct: number },
+): boolean {
+  const ba = silentBucket(a.silentPct);
+  const bb = silentBucket(b.silentPct);
+  if (ba === null || bb === null) return false;
+  return a.envelope.maxDeltaQ15 === b.envelope.maxDeltaQ15 && a.envelope.epsQ15 <= b.envelope.epsQ15 && ba >= bb;
+}
+
 export function meetsTarget(target: KernelTarget, envelope: ZeptoEnvelope, codes: number[]): boolean {
   if (target.maxDeltaQ15 !== undefined && target.maxDeltaQ15 !== envelope.maxDeltaQ15) return false;
   if (envelope.epsQ15 > target.maxEpsQ15) return false;
@@ -146,10 +195,49 @@ export function meetsTarget(target: KernelTarget, envelope: ZeptoEnvelope, codes
   return silentPct(codes) >= target.minSilentPct;
 }
 
-export function formatUsd(cents: number): string {
-  return `$${(cents / 100).toLocaleString('en-US', { minimumFractionDigits: cents % 100 ? 2 : 0, maximumFractionDigits: 2 })}`;
+/** Live bounty value: pledged or awarded (lapsed pledges do not count). */
+export function totalPledgedCents(k: Pick<PublicKernel, 'bounties'>): number {
+  return k.bounties.reduce((sum, b) => sum + (b.state === 'refunded' ? 0 : b.amountCents), 0);
 }
 
-export function totalPledgedCents(k: Pick<PublicKernel, 'bounties'>): number {
-  return k.bounties.reduce((sum, b) => sum + b.amountCents, 0);
+/** Solver payout for a kernel's bounty pool: the platform fee comes out of the pool at release. */
+export function bountyPayout(k: Pick<PublicKernel, 'bounties'>): FeeSplit {
+  return feeSplit(totalPledgedCents(k), PLATFORM_FEE_BPS.kernel_bounty);
+}
+
+export const KERNEL_BOUNTY_FEE_PCT = PLATFORM_FEE_BPS.kernel_bounty / 100;
+
+/** Distinct named sponsors of a kernel (Anonymous counted once). */
+export function sponsorsOf(k: Pick<PublicKernel, 'bounties'>): string[] {
+  return [...new Set(k.bounties.filter((b) => b.state !== 'refunded').map((b) => b.sponsor))];
+}
+
+/** Lowercase, 2-24 chars of letters, digits and dashes; at most 5. */
+export function cleanTags(x: unknown): string[] {
+  if (!Array.isArray(x)) return [];
+  const out: string[] = [];
+  for (const t of x) {
+    if (typeof t !== 'string') continue;
+    const s = t
+      .toLowerCase()
+      .trim()
+      .replace(/[^a-z0-9-]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 24);
+    if (s.length >= 2 && !out.includes(s)) out.push(s);
+    if (out.length === 5) break;
+  }
+  return out;
+}
+
+/** How far a run's best candidate is from a target, 0 (far) to 1 (meets it). */
+export function targetProgress(
+  target: KernelTarget,
+  run: { envelope: { maxDeltaQ15: number; epsQ15: number }; silentPct: number; lanes: number },
+): number {
+  if (target.maxDeltaQ15 !== undefined && target.maxDeltaQ15 !== run.envelope.maxDeltaQ15) return 0;
+  const eps = Math.min(1, target.maxEpsQ15 / Math.max(1, run.envelope.epsQ15));
+  const silent = Math.min(1, run.silentPct / target.minSilentPct);
+  const lanes = Math.min(1, run.lanes / target.minLanes);
+  return Math.round(eps * silent * lanes * 100) / 100;
 }

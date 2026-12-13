@@ -126,6 +126,8 @@ import {
   type ZeptoWindowReceipt,
 } from '../engine/zeptoReceiptClient';
 import { submitVerifiedWindow } from '../services/kernelsService';
+import { qpuMarketStore } from './qpuMarketStore';
+import { systemIdForBackend } from '../engine/qpuMarket';
 import { jepaModuleEvolution } from '../engine/jepaModuleEvolution';
 import { isStudioModuleId } from '../engine/jepaModuleRegistry';
 import { createJournalEntry } from '../engine/formalMath';
@@ -280,6 +282,8 @@ export interface SimulationState {
   surpriseFrames: FreeWillFrame[];
   /** Mean curvature per tick, last 96 ticks. */
   surpriseHistory: number[];
+  /** Lean files from github.com/openai/math distilled into the "Lean math proofs" domain. */
+  openAiMathCorpus: OpenAiMathCorpusState;
 }
 
 const HIGH_RATE_TABS = new Set<NavTab>([
@@ -498,6 +502,17 @@ class SimulationStore {
       universeGymProgress: 0,
       surpriseFrames: [],
       surpriseHistory: [],
+      openAiMathCorpus: {
+        totalIndexedFiles: 0,
+        ingestedFilesCount: 0,
+        totalDeclarationsIngested: 0,
+        trainedAreas: [],
+        verifiedFilesCount: 0,
+        sorryFilesCount: 0,
+        lastSummary: null,
+        ingesting: false,
+        recentFiles: [],
+      },
     };
   }
 
@@ -1716,10 +1731,11 @@ class SimulationStore {
         const current = this.state.sealedWindows.find((w) => w.windowId === header.windowId);
         // A chaos action may already have marked this window; do not overwrite that.
         if (current && current.verificationValid) this.patchWindow(header.windowId, outcome);
-        // A verified receipt on a window the guardrail auditor passed may uncover a Kernel of Truth.
+        // A verified receipt on a window the guardrail auditor passed may be a Kernel of Truth. It is
+        // kept on this device as a candidate; the user decides whether to claim it.
         if (receipt && outcome.snarkStatus === 'verified' && current) {
           const guardrailPassed = current.verificationValid && !current.tampered && !current.byzantineInjected;
-          void submitVerifiedWindow(receipt, guardrailPassed);
+          submitVerifiedWindow(receipt, guardrailPassed);
         }
       })
       .finally(() => {
@@ -2935,7 +2951,6 @@ class SimulationStore {
       this.onToast?.('No healthy synced QPUs available for dispatch');
       return;
     }
-    if (!(await this.billTokens('qpu_dispatch'))) return;
 
     try {
       await this.executeSingleTick();
@@ -2958,7 +2973,7 @@ class SimulationStore {
 
       const newLogs: QpuDispatchLogEntry[] = [];
       const updatedMap = new Map<string, { sent: number; saved: number }>();
-      const firestoreWrites: Promise<void>[] = [];
+      const firestoreWrites: Array<() => Promise<void>> = [];
 
       for (const node of synced) {
         const share = node.qubitCapacity / Math.max(0.001, node.gateErr2Q) / totalWeight;
@@ -2979,7 +2994,7 @@ class SimulationStore {
         });
 
         if (activeMesh && uid && node.ownerId === uid) {
-          firestoreWrites.push(
+          firestoreWrites.push(() =>
             updateMeshQpuNodeTelemetry(activeMesh.id, node.id, {
               status: node.status,
               wgpuVerified: node.wgpuVerified,
@@ -2995,7 +3010,7 @@ class SimulationStore {
       }
 
       if (activeMesh && uid) {
-        firestoreWrites.push(
+        firestoreWrites.push(() =>
           syncMeshEnvelope(
             activeMesh.id,
             s.selectedPresetId,
@@ -3007,8 +3022,36 @@ class SimulationStore {
         );
       }
 
+      // Spend held shots from the QPU market first; only the unfunded remainder bills platform tokens.
+      const demandBySystem = new Map<string, number>();
+      const nodeSystem = new Map<string, string>();
+      for (const node of synced) {
+        const systemId = systemIdForBackend(node.backendId, node.providerId);
+        if (!systemId) continue;
+        nodeSystem.set(node.id, systemId);
+        demandBySystem.set(systemId, (demandBySystem.get(systemId) ?? 0) + (updatedMap.get(node.id)?.sent ?? 0));
+      }
+      const coverable = [...demandBySystem.entries()].every(
+        ([systemId, shots]) => qpuMarketStore.availableShots(systemId) >= shots,
+      );
+      const fullyFunded = demandBySystem.size === synced.length && demandBySystem.size > 0 && coverable;
+      if (!fullyFunded && !(await this.billTokens('qpu_dispatch'))) return;
+      const funding = qpuMarketStore.fundDispatch(
+        [...demandBySystem.entries()].map(([systemId, shots]) => ({ systemId, shots })),
+      );
+      const fundedLeft = new Map(funding.map((f) => [f.systemId, f.fundedShots]));
+      for (const log of newLogs) {
+        const node = synced.find((n) => n.backendId === log.backendId);
+        const systemId = node ? nodeSystem.get(node.id) : undefined;
+        if (!systemId) continue;
+        const take = Math.min(log.shotsSent, fundedLeft.get(systemId) ?? 0);
+        fundedLeft.set(systemId, (fundedLeft.get(systemId) ?? 0) - take);
+        log.fundedShots = take;
+      }
+      const totalFunded = funding.reduce((a, f) => a + f.fundedShots, 0);
+
       if (firestoreWrites.length > 0) {
-        await Promise.all(firestoreWrites);
+        await Promise.all(firestoreWrites.map((write) => write()));
       }
 
       this.patch({
@@ -3026,7 +3069,10 @@ class SimulationStore {
         dispatchLogs: [...newLogs, ...s.dispatchLogs].slice(0, 30),
       });
       this.onToast?.(
-        `Dispatched ${totalNeeded} shots across ${synced.length} synced QPUs (${totalSaved} cached on wgpu)`,
+        `Dispatched ${totalNeeded} shots across ${synced.length} synced QPUs (${totalSaved} cached on wgpu)` +
+          (totalFunded > 0
+            ? ` · ${totalFunded} paid from your held shots${fullyFunded ? ', no tokens billed' : ''}`
+            : ''),
       );
     } catch {
       this.onToast?.('Distributed dispatch failed while syncing mesh telemetry.');
@@ -3241,6 +3287,9 @@ class SimulationStore {
     if (domainId === 'custom_import' && prevCustom.length > 0) {
       nextFabric.customTrajectory = prevCustom;
     }
+    if (domainId === 'openai_math_lean' && this.state.agentJepaFabric.domainId === 'openai_math_lean') {
+      nextFabric.customTrajectory = prevCustom; // keep distilled Lean frames
+    }
     saveFabricCheckpoint(nextFabric);
     const spec = UNIVERSAL_DOMAIN_SPECS[domainId];
     this.updateEnvelope({
@@ -3252,6 +3301,73 @@ class SimulationStore {
     });
     this.patch({ agentJepaFabric: nextFabric });
     this.onToast?.(`Switched universal adapter to ${spec.label}`);
+  };
+
+  /**
+   * Distills real Lean 4 files from github.com/openai/math into the "Lean math proofs" domain:
+   * each file's Q15 trajectory (one frame per 8-line block) becomes state -> next-state pairs the
+   * flywheel trains on, replacing the domain's synthetic batch. Runs one flywheel round after.
+   */
+  ingestOpenAiMathBatch = async (opts: { paths?: string[]; area?: string; kind?: string; limit?: number }) => {
+    const prev = this.state.openAiMathCorpus;
+    const fail = (error: string) => ({ ok: false, ingestedCount: 0, verifiedCount: 0, sorryCount: 0, totalDeclarations: 0, promoted: false, generation: this.state.agentJepaFabric.generation, error });
+    if (prev.ingesting) return fail('Already ingesting.');
+    this.patch({ openAiMathCorpus: { ...prev, ingesting: true } });
+    try {
+      let paths = opts.paths ?? [];
+      let total = prev.totalIndexedFiles;
+      if (paths.length === 0) {
+        const qs = new URLSearchParams({ kind: opts.kind ?? 'all', area: opts.area ?? 'all', limit: String(Math.min(20, opts.limit ?? 8)) });
+        const cat = (await (await fetch(`/api/openai-math/catalog?${qs}`)).json()) as { items?: Array<{ path: string }>; summary?: { totalLeanFiles: number }; error?: string };
+        if (!cat.items) throw new Error(cat.error ?? 'Catalog unavailable');
+        paths = cat.items.map((i) => i.path);
+        total = cat.summary?.totalLeanFiles ?? total;
+      }
+      const frames: Array<{ stateQ15: number[]; targetQ15: number[] }> = [];
+      const recent: OpenAiMathRecentFile[] = [];
+      let declarations = 0;
+      let verified = 0;
+      let sorry = 0;
+      const areas = new Set(prev.trainedAreas);
+      for (const p of [...new Set(paths)].slice(0, 20)) {
+        const res = await fetch(`/api/openai-math/file?path=${encodeURIComponent(p)}`);
+        if (!res.ok) continue;
+        const f = (await res.json()) as { path: string; moduleName: string; area: string; sorryCount: number; declarations: unknown[]; q15TrajectoryMatrix: number[][] };
+        for (let i = 0; i + 1 < f.q15TrajectoryMatrix.length; i++) frames.push({ stateQ15: f.q15TrajectoryMatrix[i], targetQ15: f.q15TrajectoryMatrix[i + 1] });
+        declarations += f.declarations.length;
+        if (f.sorryCount === 0) verified++;
+        else sorry++;
+        areas.add(f.area);
+        recent.push({ path: f.path, moduleName: f.moduleName, area: f.area, sorryCount: f.sorryCount, declarationsCount: f.declarations.length, ingestedAtMs: Date.now() });
+      }
+      if (recent.length === 0) throw new Error('No Lean files could be fetched.');
+      const fabric = this.state.agentJepaFabric;
+      const base = fabric.domainId === 'openai_math_lean' ? fabric : createInitialAgentJepaFabricState('openai_math_lean');
+      const nextFabric: AgentJepaFabricState = { ...base, customTrajectory: [...base.customTrajectory, ...frames].slice(-512) };
+      saveFabricCheckpoint(nextFabric);
+      this.patch({ agentJepaFabric: nextFabric });
+      this.runAgentJepaFlywheel(1);
+      const after = this.state.agentJepaFabric;
+      const summary = `Distilled ${recent.length} Lean file(s) · ${declarations} declarations · ${frames.length} Q15 frames → Gen-${after.generation}`;
+      this.patch({
+        openAiMathCorpus: {
+          totalIndexedFiles: total,
+          ingestedFilesCount: prev.ingestedFilesCount + recent.length,
+          totalDeclarationsIngested: prev.totalDeclarationsIngested + declarations,
+          trainedAreas: [...areas].slice(0, 64),
+          verifiedFilesCount: prev.verifiedFilesCount + verified,
+          sorryFilesCount: prev.sorryFilesCount + sorry,
+          lastSummary: summary,
+          ingesting: false,
+          recentFiles: [...recent, ...prev.recentFiles].slice(0, 24),
+        },
+      });
+      this.onToast?.(summary);
+      return { ok: true, ingestedCount: recent.length, verifiedCount: verified, sorryCount: sorry, totalDeclarations: declarations, promoted: Boolean(after.lastLeagueReport?.promoted), generation: after.generation };
+    } catch (e) {
+      this.patch({ openAiMathCorpus: { ...this.state.openAiMathCorpus, ingesting: false } });
+      return fail(e instanceof Error ? e.message : 'Ingest failed');
+    }
   };
 
   importCustomTrajectory = (rawText: string): void => {

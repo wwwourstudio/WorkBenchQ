@@ -16,8 +16,11 @@ import { getDevMemoryPasskeyBackend, getFirestorePasskeyBackend } from './server
 import { createPasskeyRouter } from './server/passkeyRouter.ts';
 import { createZeptoProver, createZeptoRouter } from './server/zeptoProver.ts';
 import { createKernelsRouter, createMemoryKernelStore, seedKernels } from './server/kernelsRouter.ts';
+import { createDurableKernelStore } from './server/kernelsFirestore.ts';
+import { createQpuMarketRouter } from './server/qpuMarketRouter.ts';
 import { createQpuRouter } from './server/qpuProxy.ts';
 import { createResearchRouter } from './server/researchRouter.ts';
+import { createOpenAiMathRouter } from './server/openAiMathRouter.ts';
 import { authenticateRequest, getFirebaseUser, isAdminUser, requireFirebaseUser } from './server/firebaseAuth.ts';
 import {
   applySecurityHeaders,
@@ -97,6 +100,7 @@ async function startServer() {
   const passkeyRateLimiter = createRateLimiter(20, 60_000);
   // The browser starts at most one receipt every 4 s (prove + verify); the prover queue caps CPU.
   const zeptoRateLimiter = createRateLimiter(60, 60_000);
+  const openAiMathRateLimiter = createRateLimiter(60, 60_000);
   const kernelsRateLimiter = createRateLimiter(30, 60_000);
 
   const jepaEvolution = createJepaEvolutionSubsystem(evolutionReadLimiter, evolutionCycleLimiter);
@@ -106,7 +110,8 @@ async function startServer() {
     res.json({
       ok: true,
       localEngineReady: true,
-      geminiConfigured: false,
+      // No cloud model is used anywhere; chat, research and Lean checks run locally.
+      cloudModels: false,
     });
   });
 
@@ -132,7 +137,12 @@ async function startServer() {
   app.use(
     '/api/kernels',
     createKernelsRouter({
-      store: createMemoryKernelStore(seedKernels(Date.now()), process.env.KERNELS_STORE_PATH?.trim() || undefined),
+      // Firestore in production (survives redeploys); memory or KERNELS_STORE_PATH locally.
+      // KERNELS_STORE=memory forces memory, KERNELS_STORE=firestore forces Firestore anywhere.
+      store:
+        (process.env.KERNELS_STORE?.trim() || (isProduction ? 'firestore' : 'memory')) === 'firestore'
+          ? createDurableKernelStore(seedKernels(Date.now()), process.env.KERNELS_STORE_PATH?.trim() || undefined)
+          : createMemoryKernelStore(seedKernels(Date.now()), process.env.KERNELS_STORE_PATH?.trim() || undefined),
       verifier: zeptoProver,
       identify: async (req) => {
         const user = await authenticateRequest(req);
@@ -143,8 +153,19 @@ async function startServer() {
   );
   app.use(createGitHubOAuthRouter(githubRateLimiter));
   app.use('/api/evolution', jepaEvolution.router);
+  app.use(
+    '/api/qpu/market',
+    createQpuMarketRouter({
+      identify: async (req) => {
+        const user = await authenticateRequest(req);
+        return user ? { uid: user.uid } : null;
+      },
+      limiter: qpuRateLimiter,
+    }),
+  );
   app.use('/api/qpu', createQpuRouter(PORT, qpuRateLimiter));
   app.use(createJepaShardRouter(__dirname, jepaShardRateLimiter));
+  app.use('/api/openai-math', createOpenAiMathRouter(openAiMathRateLimiter));
   app.use('/api', createResearchRouter(__dirname, researchRateLimiter));
 
   // 100% Local Q15 JEPA + Lean 4 + QIR Quantum Solver Chat (Zero External AI)
@@ -409,6 +430,11 @@ async function startServer() {
       allNeuralIssues,
     });
     res.json(result);
+  });
+
+  // Unknown API routes answer JSON 404 instead of falling through to the app's HTML.
+  app.use('/api', (_req, res) => {
+    res.status(404).json({ error: 'No such API route.' });
   });
 
   app.use((err: unknown, _req: express.Request, res: express.Response, next: express.NextFunction) => {

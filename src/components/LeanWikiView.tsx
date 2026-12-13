@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { verificationLabel } from '../lib/verificationLabel';
 import {
   ArrowRight,
   BookOpen,
@@ -1324,7 +1325,7 @@ export const LeanWikiView: React.FC<LeanWikiViewProps> = ({
                         )}
                         <span className="text-[13.5px] font-semibold text-white">
                           {studioResult.verified
-                            ? `Tier-1 Verified (${studioResult.theoremName})`
+                            ? `${verificationLabel(studioResult.compilerMode).short} (${studioResult.theoremName})`
                             : 'Quarantined — Failed Lean 4 Gate'}
                         </span>
                       </div>
@@ -1509,7 +1510,9 @@ export const LeanWikiView: React.FC<LeanWikiViewProps> = ({
                       <div className="flex items-baseline justify-between gap-2 py-2">
                         <dt className="text-[#858B9D]">Verifier</dt>
                         <dd className="font-mono text-[11px] text-[#D4D8E4]">
-                          {activePaper.compilerMode === 'lean4_kernel' ? 'Lean 4 Kernel' : 'Core AST'}
+                          <span title={verificationLabel(activePaper.compilerMode).detail}>
+                            {verificationLabel(activePaper.compilerMode).short}
+                          </span>
                         </dd>
                       </div>
                       <div className="flex items-baseline justify-between gap-2 py-2">
@@ -1823,7 +1826,7 @@ export const LeanWikiView: React.FC<LeanWikiViewProps> = ({
         </div>
       )}
 
-      {/* Slide-Over Local Wiki Agent + Exclusive Gemini Wiki Research Drawer */}
+      {/* Slide-Over Local Wiki Agent + local Wiki Research drawer */}
       {chatDrawerOpen && (
         <div
           className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-[2px]"
@@ -1837,7 +1840,7 @@ export const LeanWikiView: React.FC<LeanWikiViewProps> = ({
               <div>
                 <h2 className="text-[14px] font-semibold text-white">Wiki &amp; Agent Army Chat</h2>
                 <p className="font-mono text-[10.5px] text-[#858B9D]">
-                  100% local Q15 engine · optional Gemini strictly for Wiki Research
+                  100% local Q15 engine · Wiki Research runs on local sources
                 </p>
               </div>
               <button
@@ -1898,9 +1901,7 @@ export const LeanWikiView: React.FC<LeanWikiViewProps> = ({
                           content: data.summary || 'Wiki research brief completed.',
                           createdAtMs: Date.now(),
                           actionNote:
-                            data.source === 'gemini_wiki_research'
-                              ? 'Gemini Wiki Research'
-                              : 'Local JEPA Wiki Fallback',
+                            'Local Wiki Research',
                         },
                       ]);
                     } catch {
@@ -1918,7 +1919,7 @@ export const LeanWikiView: React.FC<LeanWikiViewProps> = ({
                   }}
                   className="min-h-[32px] rounded border border-cyan-400/30 bg-cyan-500/10 px-2.5 py-1 text-[11px] font-medium text-cyan-200 transition-colors hover:bg-cyan-500/20"
                 >
-                  Wiki Research Brief (Gemini)
+                  Wiki Research Brief (local)
                 </button>
               )}
             </div>

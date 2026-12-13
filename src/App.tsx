@@ -56,45 +56,49 @@ import { auth, googleProvider } from './lib/firebase';
 import { createSecureId, createSecureJoinCode } from './lib/cryptoRandom';
 import { getWorkbenchSessionId } from './lib/sessionId';
 import {
-  appendChatTurnAtomic,
   cancelUserMembership,
   consumeUserTokens,
-  createChatThread,
   createQuantumMesh,
-  deleteChatThread,
-  deleteQuantumWorkspace,
-  deleteResearchReport,
-  deleteVerifiedQuantumRun,
-  deleteWikiPaper,
   ensureUserProfile,
   getTodayUtcDate,
   joinQuantumMesh,
   loadOwnedMeshes,
-  loadQuantumWorkspaces,
-  loadResearchReports,
-  loadThreadMessages,
-  loadVerifiedQuantumRuns,
-  loadWikiPapers,
   purchasePaygTokenPack,
   rankRelevantVerifiedRuns,
-  recordVerifiedQuantumRun,
   removeMeshQpuNode,
-  renameChatThread,
-  renameQuantumWorkspace,
-  saveQuantumWorkspace,
-  saveResearchReport,
-  saveWikiPaper,
   sellPaygTokens,
   subscribeMeshOperations,
   subscribeMeshQpus,
   subscribeMeshState,
-  subscribeUserThreads,
   updateUserBillingCycle,
   updateUserDisplayName,
   updateUserTier,
   updateMeshQpuNodeTelemetry,
   upsertMeshQpuNode,
 } from './services/firestoreService';
+import {
+  appendChatTurnAtomic,
+  createChatThread,
+  deleteChatThread,
+  deleteQuantumWorkspace,
+  deleteResearchReport,
+  deleteVerifiedQuantumRun,
+  deleteWikiPaper,
+  loadQuantumWorkspaces,
+  loadResearchReports,
+  loadThreadMessages,
+  loadVerifiedQuantumRuns,
+  loadWikiPapers,
+  recordVerifiedQuantumRun,
+  renameChatThread,
+  renameQuantumWorkspace,
+  saveQuantumWorkspace,
+  saveResearchReport,
+  saveWikiPaper,
+  subscribeUserThreads,
+  adoptGuestChats,
+  GUEST_OWNER_ID,
+} from './services/localWorkStore.ts';
 import { loadLocalWikiPapers, saveLocalWikiPapers } from './engine/leanWikiEngine';
 import {
   deriveMarkdownExcerpt,
@@ -159,6 +163,7 @@ import { JepaModuleShell, useJepaEvolutionSnapshot } from './components/JepaModu
 import { JepaInspectorDrawer } from './components/JepaInspectorDrawer';
 import { JepaReleasesView } from './components/JepaReleasesView';
 import { onKernelDiscovered, type KernelDiscovery } from './services/kernelsService.ts';
+import { getLocalLlmSettings, localLlmLabel, rewriteWithLocalLlm } from './services/localLlm.ts';
 
 const CommandPalette = lazy(() =>
   import('./components/CommandPalette').then((m) => ({ default: m.CommandPalette })),
@@ -170,11 +175,15 @@ const PricingModal = lazy(() =>
   import('./components/PricingModal').then((m) => ({ default: m.PricingModal })),
 );
 const KernelsOfTruthView = lazy(() => import('./components/kernels/KernelsOfTruthView.tsx'));
+const KernelCandidateChip = lazy(() =>
+  import('./components/kernels/KernelCandidateChip.tsx').then((m) => ({ default: m.KernelCandidateChip })),
+);
 const KernelDiscoveryModal = lazy(() =>
   import('./components/kernels/KernelDiscoveryModal.tsx').then((m) => ({ default: m.KernelDiscoveryModal })),
 );
 
 const PREFS_STORAGE_KEY = 'workbench_user_prefs_v1';
+const GUEST_TOKENS_KEY = 'workbench_guest_tokens_used_v1';
 const VALID_NAV_TABS = new Set<NavTab>([
   'chat',
   'research',
@@ -263,6 +272,9 @@ export default function App() {
   const [authReady, setAuthReady] = useState(false);
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const accountVerified = isVerifiedAccount(firebaseUser);
+  // Raw work (chats, reports, papers, circuits, runs) lives on this device for everyone; guests
+  // use a shared local owner id so their work also survives a reload.
+  const workOwnerId = firebaseUser?.uid && accountVerified ? firebaseUser.uid : GUEST_OWNER_ID;
   const [userProfile, setUserProfile] = useState<UserProfileDoc | null>(null);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authModalMode, setAuthModalMode] = useState<'signin' | 'signup'>('signin');
@@ -270,8 +282,16 @@ export default function App() {
   // Kernels of Truth: discoveries waiting to be celebrated, and the kernel the hub should focus.
   const [kernelDiscoveries, setKernelDiscoveries] = useState<KernelDiscovery[]>([]);
   const [focusKernelId, setFocusKernelId] = useState<string | null>(null);
+  // The congratulations moment belongs to the Chat page: a discovery made anywhere else (the hub
+  // celebrates its own claims inline) is never queued to pop up later.
+  const activeTabRef = useRef(activeTab);
+  activeTabRef.current = activeTab;
   useEffect(
-    () => onKernelDiscovered((d) => setKernelDiscoveries((q) => (q.some((x) => x.kernel.id === d.kernel.id) ? q : [...q, d]))),
+    () =>
+      onKernelDiscovered((d) => {
+        if (activeTabRef.current !== 'chat') return;
+        setKernelDiscoveries((q) => (q.some((x) => x.kernel.id === d.kernel.id) ? q : [...q, d]));
+      }),
     [],
   );
   const [pricingOpen, setPricingOpen] = useState(false);
@@ -284,7 +304,22 @@ export default function App() {
   const chatMessagesRef = useRef<LocalChatMessage[]>(chatMessages);
   chatMessagesRef.current = chatMessages;
   const [chatStreaming, setChatStreaming] = useState(false);
-  const [guestTokensUsed, setGuestTokensUsed] = useState(0);
+  // The guest allowance is kept on this device so a reload does not refill it.
+  const [guestTokensUsed, setGuestTokensUsed] = useState(() => {
+    try {
+      const n = Number(window.localStorage.getItem(GUEST_TOKENS_KEY));
+      return Number.isFinite(n) && n > 0 ? Math.min(n, GUEST_TOKEN_ALLOWANCE) : 0;
+    } catch {
+      return 0;
+    }
+  });
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(GUEST_TOKENS_KEY, String(guestTokensUsed));
+    } catch {
+      /* storage blocked */
+    }
+  }, [guestTokensUsed]);
   const [savedWorkspaces, setSavedWorkspaces] = useState<QuantumWorkspaceDoc[]>([]);
   const [savedReports, setSavedReports] = useState<SavedResearchReport[]>(() =>
     loadLocalResearchReports(),
@@ -339,6 +374,8 @@ export default function App() {
     }, 3000);
   }, []);
 
+  // A run produced a kernel candidate: the Chat page shows a claim chip (KernelCandidateChip);
+  // other pages stay quiet, and the hub lists every candidate.
   useEffect(() => {
     return () => {
       if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
@@ -468,8 +505,9 @@ export default function App() {
 
   // Lazy-load secondary collections when their consuming views/modals become active
   useEffect(() => {
-    if (!authReady || !firebaseUser?.uid || !accountVerified) return;
-    const uid = firebaseUser.uid;
+    if (!authReady) return;
+    const uid = workOwnerId;
+    const signedIn = Boolean(firebaseUser?.uid && accountVerified);
     const flags = loadedCollectionsRef.current;
     if (flags.uid !== uid) {
       loadedCollectionsRef.current = {
@@ -488,7 +526,7 @@ export default function App() {
         .then((ws) => setSavedWorkspaces(ws))
         .catch(() => {
           loadedCollectionsRef.current.workspaces = false;
-          setSyncErrorMsg('Failed to load saved workspaces from Firestore.');
+          setSyncErrorMsg('Failed to load saved workspaces from this device.');
         });
     }
 
@@ -516,7 +554,7 @@ export default function App() {
         })
         .catch(() => {
           loadedCollectionsRef.current.reports = false;
-          setSyncErrorMsg('Failed to load saved research reports from Firestore.');
+          setSyncErrorMsg('Failed to load saved research reports from this device.');
         });
     }
 
@@ -544,7 +582,7 @@ export default function App() {
         });
     }
 
-    if ((meshModalOpen || activeTab === 'account') && !loadedCollectionsRef.current.meshes) {
+    if (signedIn && (meshModalOpen || activeTab === 'account') && !loadedCollectionsRef.current.meshes) {
       loadedCollectionsRef.current.meshes = true;
       void loadOwnedMeshes(uid)
         .then((meshes) => setOwnedMeshes(meshes))
@@ -553,13 +591,15 @@ export default function App() {
           setSyncErrorMsg('Failed to load owned QPU meshes from Firestore.');
         });
     }
-  }, [authReady, firebaseUser?.uid, accountVerified, activeTab, meshModalOpen, syncRetrySeq]);
+  }, [authReady, firebaseUser?.uid, accountVerified, workOwnerId, activeTab, meshModalOpen, syncRetrySeq]);
 
-  // Live Firestore threads subscription when authenticated & verified
+  // Chat threads from this device's store (guests included). On sign-in, a guest's chats on this
+  // device move to the account.
   useEffect(() => {
-    if (!authReady || !firebaseUser?.uid || !accountVerified) return;
+    if (!authReady) return;
+    if (workOwnerId !== GUEST_OWNER_ID) void adoptGuestChats(workOwnerId).catch(() => {});
     const unsub = subscribeUserThreads(
-      firebaseUser.uid,
+      workOwnerId,
       (items) => {
         setThreads(items);
       },
@@ -568,7 +608,7 @@ export default function App() {
       },
     );
     return unsub;
-  }, [authReady, firebaseUser?.uid, accountVerified, syncRetrySeq]);
+  }, [authReady, workOwnerId, syncRetrySeq]);
 
   // Live Multi-QPU Mesh sync subscriptions
   useEffect(() => {
@@ -1262,7 +1302,7 @@ export default function App() {
 
   const handleSaveWorkspace = useCallback(
     async (name: string) => {
-      if (!firebaseUser) return;
+      // Local work: available to guests and accounts alike.
       try {
         const simState = simulationStore.getState();
         const id = makeId('ws');
@@ -1277,11 +1317,11 @@ export default function App() {
           batchWindowTicks: simState.envelope.batchWindowTicks,
           weightsQ15: simState.weightsQ15,
         };
-        const saved = await saveQuantumWorkspace(firebaseUser.uid, payload);
+        const saved = await saveQuantumWorkspace(workOwnerId, payload);
         setSavedWorkspaces((prev) => [saved, ...prev.filter((w) => w.id !== saved.id)].slice(0, 20));
-        showToast(`Saved "${saved.name}" to cloud workspace`);
+        showToast(`Saved "${saved.name}" on this device`);
       } catch {
-        showToast('Unable to save workspace to Firestore.');
+        showToast('Unable to save the workspace on this device.');
       }
     },
     [firebaseUser, showToast],
@@ -1289,10 +1329,10 @@ export default function App() {
 
   const handleSelectThread = useCallback(
     async (threadId: string) => {
-      if (!firebaseUser) return;
+      // Local work: available to guests and accounts alike.
       try {
         setActiveThreadId(threadId);
-        const msgs = await loadThreadMessages(firebaseUser.uid, threadId);
+        const msgs = await loadThreadMessages(workOwnerId, threadId);
         setChatMessages(
           msgs.map((m) => ({
             id: m.id,
@@ -1300,6 +1340,16 @@ export default function App() {
             content: m.content,
             action: parseActionDirective(m.content),
             researchRef: parseChatResearchRef(m.content),
+            ...(m.localModelAnswer
+              ? {
+                  localModel: {
+                    modelId: m.localModelId ?? '',
+                    label: localLlmLabel(m.localModelId ?? ''),
+                    text: m.localModelAnswer,
+                    status: 'done' as const,
+                  },
+                }
+              : {}),
           })),
         );
       } catch {
@@ -1311,9 +1361,9 @@ export default function App() {
 
   const handleDeleteThread = useCallback(
     async (threadId: string) => {
-      if (!firebaseUser) return;
+      // Local work: available to guests and accounts alike.
       try {
-        await deleteChatThread(firebaseUser.uid, threadId);
+        await deleteChatThread(workOwnerId, threadId);
         if (activeThreadId === threadId) {
           setActiveThreadId(null);
           setChatMessages([]);
@@ -1328,7 +1378,7 @@ export default function App() {
 
   const handleRenameThread = useCallback(
     async (threadId: string, newTitle: string) => {
-      if (!firebaseUser) return;
+      // Local work: available to guests and accounts alike.
       const clean = newTitle.trim().slice(0, 160);
       if (!clean) return;
       const existing = threads.find((t) => t.id === threadId);
@@ -1350,7 +1400,7 @@ export default function App() {
 
   const handleRenameWorkspace = useCallback(
     async (workspaceId: string, newName: string) => {
-      if (!firebaseUser) return;
+      // Local work: available to guests and accounts alike.
       const clean = newName.trim().slice(0, 120);
       if (!clean) return;
       const existing = savedWorkspaces.find((w) => w.id === workspaceId);
@@ -1372,7 +1422,7 @@ export default function App() {
 
   const handleDeleteWorkspace = useCallback(
     async (workspaceId: string) => {
-      if (!firebaseUser) return;
+      // Local work: available to guests and accounts alike.
       const target = savedWorkspaces.find((w) => w.id === workspaceId);
       try {
         await deleteQuantumWorkspace(workspaceId);
@@ -1480,7 +1530,7 @@ export default function App() {
           );
         }
         setActiveMesh(created);
-        setOwnedMeshes((prev) => [created, ...prev]);
+        setOwnedMeshes((prev) => [created, ...prev.filter((m) => m.id !== created.id)]);
         showToast(`Live Online Mesh created · Share ID ${created.id} (${created.joinCode})`);
       } catch {
         showToast('Unable to create online Multi-QPU Mesh.');
@@ -1562,6 +1612,29 @@ export default function App() {
     [activeMesh, firebaseUser, fleetNodes, showToast],
   );
 
+  /** Append fleet nodes for QPUs you hold market shots on (skips ones already in the fleet). */
+  const handleAddHeldSystemsToFleet = useCallback(
+    (systemIds: string[]) => {
+      const current = activeMesh ? meshNodesRef.current : simulationStore.getState().localFleetNodes;
+      const have = new Set(current.map((n) => n.backendId));
+      const ownerId = firebaseUser?.uid ?? 'local_session';
+      const winHash = simulationStore.getState().latestReport?.traceHash ?? '51545345314d565a';
+      const fresh = buildFleetNodesFromCatalogSelection(
+        systemIds,
+        ownerId,
+        userProfile?.displayName ?? 'WorkBenchQ Operator',
+        winHash,
+      ).filter((n) => !have.has(n.backendId));
+      if (fresh.length === 0) return;
+      simulationStore.updateLocalFleetNodes((prev) => [...prev, ...fresh]);
+      if (activeMesh && firebaseUser) {
+        void Promise.all(fresh.map((n) => upsertMeshQpuNode(activeMesh.id, n))).catch(() => undefined);
+      }
+      showToast(`Added ${fresh.map((n) => n.backendId).join(', ')} to the fleet · held shots fund its dispatch`);
+    },
+    [activeMesh, firebaseUser, showToast, userProfile?.displayName],
+  );
+
   const handleRemoveNode = useCallback(
     async (nodeId: string) => {
       simulationStore.updateLocalFleetNodes((prev) => prev.filter((n) => n.id !== nodeId));
@@ -1589,9 +1662,9 @@ export default function App() {
         saveLocalResearchReports(next);
         return next;
       });
-      if (firebaseUser && accountVerified) {
+      {
         try {
-          const saved = await saveResearchReport(firebaseUser.uid, report);
+          const saved = await saveResearchReport(workOwnerId, report);
           setSavedReports((prev) => {
             const next = [saved, ...prev.filter((r) => r.id !== saved.id)].slice(0, 30);
             saveLocalResearchReports(next);
@@ -1600,7 +1673,7 @@ export default function App() {
           showToast(`Saved "${saved.title}" to Knowledge Studio`);
           return;
         } catch {
-          showToast(`Saved "${localRecord.title}" locally (cloud sync unavailable)`);
+          showToast(`Saved "${localRecord.title}" (this device's store was unavailable, kept in session)`);
           return;
         }
       }
@@ -1624,11 +1697,11 @@ export default function App() {
         saveLocalResearchReports(next);
         return next;
       });
-      if (firebaseUser && accountVerified) {
+      {
         try {
           await deleteResearchReport(reportId);
         } catch {
-          showToast('Removed locally; Firestore deletion failed.');
+          showToast('Could not delete the report from this device.');
           return;
         }
       }
@@ -1640,11 +1713,11 @@ export default function App() {
   const handleDeleteVerifiedRun = useCallback(
     async (runId: string) => {
       setVerifiedRuns((prev) => prev.filter((r) => r.id !== runId));
-      if (firebaseUser && accountVerified) {
+      {
         try {
           await deleteVerifiedQuantumRun(runId);
         } catch {
-          showToast('Removed locally; Firestore memory deletion failed.');
+          showToast('Could not delete the run from this device.');
           return;
         }
       }
@@ -1780,15 +1853,15 @@ export default function App() {
       setChatStreaming(true);
 
       let threadId = activeThreadId;
-      if (firebaseUser && accountVerified && userProfile) {
+      {
         try {
           if (!threadId) {
             threadId = makeId('thr');
             setActiveThreadId(threadId);
-            await createChatThread(firebaseUser.uid, threadId, text.slice(0, 72), localModelId);
+            await createChatThread(workOwnerId, threadId, text.slice(0, 72), localModelId);
           }
           await appendChatTurnAtomic(
-            firebaseUser.uid,
+            workOwnerId,
             threadId,
             userMsgId,
             'user',
@@ -1926,8 +1999,8 @@ export default function App() {
                   m.id === assistantMsgId ? { ...m, verifiedRuns: turnVerifiedRuns } : m,
                 ),
               );
-              if (firebaseUser && accountVerified) {
-                void recordVerifiedQuantumRun(firebaseUser.uid, parsed.verifiedRun).catch(() => {});
+              {
+                void recordVerifiedQuantumRun(workOwnerId, parsed.verifiedRun).catch(() => {});
               }
             }
             if (parsed.text) {
@@ -1956,15 +2029,61 @@ export default function App() {
           ),
         );
 
-        if (firebaseUser && accountVerified && threadId && accumulated.trim()) {
+        // Small on-device model: rewrites the engine answer as plain prose.
+        // The engine answer stays attached as the verifier's record.
+        let localModelAnswer = '';
+        const llm = getLocalLlmSettings();
+        if (llm.enabled && accumulated.trim() && !controller.signal.aborted) {
+          const label = localLlmLabel(llm.modelId);
+          const patchLocal = (patch: Partial<NonNullable<LocalChatMessage['localModel']>>) =>
+            setChatMessages((prev) =>
+              prev.map((m) =>
+                m.id === assistantMsgId
+                  ? {
+                      ...m,
+                      localModel: {
+                        modelId: llm.modelId,
+                        label,
+                        text: '',
+                        status: 'loading' as const,
+                        ...m.localModel,
+                        ...patch,
+                      },
+                    }
+                  : m,
+              ),
+            );
+          patchLocal({ status: 'loading' });
+          try {
+            localModelAnswer = await rewriteWithLocalLlm({
+              question: text,
+              engineAnswer: accumulated.replace(/\[\[WB_ACTION:[\s\S]*?\]\]/g, ''),
+              history: baseMessages
+                .filter((m) => !m.error && m.content)
+                .map((m) => ({ role: m.role, content: m.localModel?.text || m.content })),
+              signal: controller.signal,
+              onToken: (t) => patchLocal({ text: t, status: 'streaming' }),
+            });
+            patchLocal({ text: localModelAnswer, status: localModelAnswer ? 'done' : 'error', detail: localModelAnswer ? undefined : 'The local model returned no text.' });
+          } catch (llmErr) {
+            patchLocal({
+              status: 'error',
+              detail: llmErr instanceof Error ? llmErr.message : 'Local model unavailable.',
+            });
+          }
+        }
+
+        if (threadId && accumulated.trim()) {
           await appendChatTurnAtomic(
-            firebaseUser.uid,
+            workOwnerId,
             threadId,
             assistantMsgId,
             'assistant',
             accumulated,
             localModelId,
             turnBaseCount + 2,
+            undefined,
+            localModelAnswer ? { localModelAnswer, localModelId: llm.modelId } : undefined,
           );
         }
       } catch (err) {
@@ -1978,9 +2097,9 @@ export default function App() {
                 )
               : prev.filter((m) => m.id !== assistantMsgId),
           );
-          if (hasPartial && firebaseUser && accountVerified && threadId) {
+          if (hasPartial && threadId) {
             void appendChatTurnAtomic(
-              firebaseUser.uid,
+              workOwnerId,
               threadId,
               assistantMsgId,
               'assistant',
@@ -2017,9 +2136,9 @@ export default function App() {
   const handlePublishWikiPaper = useCallback(
     async (paper: WikiPaperDoc) => {
       let persisted = paper;
-      if (firebaseUser?.uid && accountVerified) {
+      {
         try {
-          persisted = await saveWikiPaper(firebaseUser.uid, paper);
+          persisted = await saveWikiPaper(workOwnerId, paper);
         } catch {
           // keep local copy if offline
         }
@@ -2048,7 +2167,7 @@ export default function App() {
         saveLocalWikiPapers(next);
         return next;
       });
-      if (firebaseUser?.uid && accountVerified) {
+      {
         await deleteWikiPaper(paperId).catch(() => {});
       }
     },
@@ -2182,20 +2301,20 @@ export default function App() {
       setChatMessages([...baseMessages, userMsg, assistantPlaceholder]);
 
       let threadId = activeThreadId;
-      if (firebaseUser && accountVerified && userProfile) {
+      {
         try {
           if (!threadId) {
             threadId = makeId('thr');
             setActiveThreadId(threadId);
             await createChatThread(
-              firebaseUser.uid,
+              workOwnerId,
               threadId,
               cleanPrompt.slice(0, 72),
               'workbench-jepa-q15-deep',
             );
           }
           await appendChatTurnAtomic(
-            firebaseUser.uid,
+            workOwnerId,
             threadId,
             userMsgId,
             'user',
@@ -2237,9 +2356,9 @@ export default function App() {
           ),
         );
 
-        if (firebaseUser && accountVerified && threadId) {
+        if (threadId) {
           void appendChatTurnAtomic(
-            firebaseUser.uid,
+            workOwnerId,
             threadId,
             assistantMsgId,
             'assistant',
@@ -2561,6 +2680,20 @@ export default function App() {
                   displayName={userProfile?.displayName?.trim() || firebaseUser?.displayName?.trim() || null}
                   focusKernelId={focusKernelId}
                   onOpenAudit={() => handleSelectTab('audit')}
+                  onHunt={(k) => {
+                    if (k.target) {
+                      simulationStore.updateEnvelope({
+                        epsQ15: k.target.maxEpsQ15,
+                        ...(k.target.maxDeltaQ15 !== undefined ? { maxDeltaQ15: k.target.maxDeltaQ15 } : {}),
+                      });
+                    }
+                    handleSelectTab('viewport');
+                    showToast(
+                      k.target
+                        ? `Hunting “${k.title}”: envelope set to ε=${k.target.maxEpsQ15}${k.target.maxDeltaQ15 !== undefined ? `, m=${k.target.maxDeltaQ15}` : ''}. Matching windows appear as candidates in Kernels of Truth.`
+                        : `Hunting “${k.title}”.`,
+                    );
+                  }}
                   onRequireAuth={(reason) => {
                     setAuthReason(reason);
                     setAuthModalMode('signin');
@@ -2858,7 +2991,13 @@ export default function App() {
         </Suspense>
       )}
 
-      {kernelDiscoveries.length > 0 && !authModalOpen && (
+      {activeTab === 'chat' && (
+        <Suspense fallback={null}>
+          <KernelCandidateChip onOpenHub={() => handleSelectTab('kernels')} />
+        </Suspense>
+      )}
+
+      {activeTab === 'chat' && kernelDiscoveries.length > 0 && !authModalOpen && (
         <Suspense fallback={null}>
           <KernelDiscoveryModal
             key={kernelDiscoveries[0].kernel.id}
@@ -2895,7 +3034,7 @@ export default function App() {
             onSelectPlan={handleSelectPlan}
             onCancelMembership={handleCancelMembership}
             onBuyPaygTokens={handleBuyPaygTokens}
-            isSandboxBilling={sandboxBillingMode}
+            isSandboxBilling={sandboxBillingMode || !isAdminAccount}
           />
         </Suspense>
       )}
@@ -2931,6 +3070,7 @@ export default function App() {
           onDispatchDistributedRun={handleDispatchDistributedRun}
           onToggleNodeDrift={handleToggleNodeDrift}
           onRemoveNode={handleRemoveNode}
+          onAddHeldSystemsToFleet={handleAddHeldSystemsToFleet}
         />
       )}
 

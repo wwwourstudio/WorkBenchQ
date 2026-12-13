@@ -42,6 +42,7 @@ export const PricingModal: React.FC<PricingModalProps> = ({
   onSelectPlan,
   onCancelMembership,
   onBuyPaygTokens,
+  isSandboxBilling = true,
 }) => {
   const [cycle, setCycle] = useState<BillingCycle>(currentCycle);
   const [savingTier, setSavingTier] = useState<SubscriptionTier | null>(null);
@@ -135,6 +136,12 @@ export const PricingModal: React.FC<PricingModalProps> = ({
                 </span>
               )}
             </p>
+            {isSandboxBilling && (
+              <p role="note" className="mt-2 rounded-md border border-white/[0.1] bg-white/[0.03] px-2.5 py-1.5 text-[11.5px] text-[#C9CDD8]">
+                Sandbox Preview: no payment provider is connected, so nothing is charged. Plans and token packs here only
+                change your preview balance.
+              </p>
+            )}
           </div>
 
           <div className="flex w-full sm:w-auto items-center justify-between sm:justify-end gap-2.5 sm:gap-3">

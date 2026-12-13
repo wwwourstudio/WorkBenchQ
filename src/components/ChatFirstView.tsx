@@ -1,4 +1,5 @@
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { LocalModelAnswer, LocalModelToggle } from './chat/LocalModelChatBits';
 import {
   Activity,
   AlertTriangle,
@@ -132,6 +133,14 @@ export interface LocalChatMessage {
   researchRef?: ChatResearchCardRef | null;
   attachedFiles?: LocalChatMessageFileSummary[];
   error?: boolean;
+  /** Plain-language answer from the small model running on this device. `content` stays the engine answer. */
+  localModel?: {
+    modelId: string;
+    label: string;
+    text: string;
+    status: 'loading' | 'streaming' | 'done' | 'error';
+    detail?: string;
+  };
 }
 
 interface ChatFirstViewProps {
@@ -1107,7 +1116,27 @@ const ChatMessageRow: React.FC<ChatMessageRowProps> = memo(
               </div>
             )}
 
-            {cleanMarkdown ? (
+            {msg.localModel && !msg.error && (
+              <LocalModelAnswer
+                local={msg.localModel}
+                renderMarkdown={(md) => (
+                  <div className="wb-chat-prose-fade w-full">
+                    <MarkdownRenderer markdown={closeOpenFences(md)} onLoadQasmToComposer={onLoadQasmToComposer} />
+                  </div>
+                )}
+              />
+            )}
+
+            {cleanMarkdown && msg.localModel && !msg.error ? (
+              <details className="group" open={msg.localModel.status === 'error'}>
+                <summary className="cursor-pointer select-none font-mono text-[10.5px] text-[#8C919F] hover:text-white">
+                  Engine answer (verifier record)
+                </summary>
+                <div className="wb-chat-prose-fade mt-2 w-full">
+                  <MarkdownRenderer markdown={cleanMarkdown} onLoadQasmToComposer={onLoadQasmToComposer} />
+                </div>
+              </details>
+            ) : cleanMarkdown ? (
               <div className="wb-chat-prose-fade w-full">
                 <MarkdownRenderer
                   markdown={
@@ -2529,7 +2558,7 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
       {settingsPopoverOpen && (
         <div
           ref={settingsPopoverRef}
-          className="absolute bottom-full right-0 z-30 mb-2 w-[290px] max-w-[calc(100vw-2rem)] rounded-xl border border-white/[0.12] bg-[#141720] p-3.5 shadow-2xl"
+          className="absolute bottom-full right-0 z-30 mb-2 max-h-[min(70vh,520px)] w-[290px] max-w-[calc(100vw-2rem)] overflow-y-auto rounded-xl border border-white/[0.12] bg-[#141720] p-3.5 shadow-2xl"
         >
           <div className="text-[11px] font-medium text-[#8C919F]">Reasoning depth</div>
           <div className="mt-2 grid grid-cols-3 gap-1 rounded-lg border border-white/[0.08] bg-[#0D0F15] p-0.5">
@@ -2549,6 +2578,8 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
               </button>
             ))}
           </div>
+
+          <LocalModelToggle />
 
           <div className="mt-3.5 border-t border-white/[0.07] pt-3">
             <button
@@ -2869,14 +2900,14 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
   return (
     <div className="flex h-full min-h-0 flex-1 bg-transparent text-[#F4F5F7]">
       {/* Desktop & Landscape iPad Signed-in Left Thread & Saved Workspaces Rail */}
-      {userProfile && sidebarOpen && (
+      {(userProfile || threads.length > 0) && sidebarOpen && (
         <aside className="hidden lg:flex w-64 shrink-0 flex-col border-r border-white/[0.08] bg-[#13151B]">
           {renderRailContent(false)}
         </aside>
       )}
 
       {/* Mobile & Portrait iPad Slide-Over Drawer for Threads, Workspaces & Plan */}
-      {userProfile && mobileDrawerOpen && (
+      {(userProfile || threads.length > 0) && mobileDrawerOpen && (
         <div
           className="fixed inset-0 z-50 flex lg:hidden"
           role="dialog"
@@ -2898,7 +2929,7 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
         {/* Clean Minimal Chat Sub-Header */}
         <div className="flex items-center justify-between gap-2 border-b border-white/[0.07] bg-[#13151B]/90 px-3 py-2 sm:px-5">
           <div className="flex min-w-0 items-center gap-2">
-            {userProfile ? (
+            {userProfile || threads.length > 0 ? (
               <>
                 <button
                   type="button"
@@ -2929,7 +2960,7 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
             {hasMessages && (
               <>
                 <span aria-hidden="true" className="text-white/20">·</span>
-                {editingHeaderTitle && activeThreadId && userProfile && onRenameThread ? (
+                {editingHeaderTitle && activeThreadId && onRenameThread ? (
                   <div className="flex min-w-0 items-center gap-1">
                     <input
                       type="text"

@@ -16,15 +16,19 @@ import express from 'express';
 import fs from 'fs';
 import path from 'path';
 import { ZEPTO_WINDOW, receiptField, type ZeptoEnvelope } from '../src/engine/zeptoWire.ts';
+import { NO_PAYMENT } from '../src/engine/paymentsCore.ts';
 import {
+  cleanTags,
   describeQ15Kernel,
   meetsTarget,
   q15Fingerprint,
+  regimeCovers,
   silentBucket,
   silentPct,
   type KernelBounty,
   type KernelCreditMode,
   type KernelDomain,
+  type KernelLicense,
   type KernelTarget,
   type PublicKernel,
 } from '../src/engine/kernelsOfTruth.ts';
@@ -64,13 +68,17 @@ export interface KernelsRouterOptions {
 /** A hunter counts toward "in progress" for this long after they start. */
 const HUNT_TTL_MS = 24 * 60 * 60 * 1000;
 const MAX_BOUNTY_CENTS = 10_000_000; // $100,000 per pledge
+const MAX_BOUNTY_SHOTS_K = 500;
 const MIN_BOUNTY_CENTS = 100; // $1
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 const sha256 = (s: string) => crypto.createHash('sha256').update(s).digest('hex');
 
 export function toPublicKernel(k: StoredKernel, now: number): PublicKernel {
   const hunters = Object.values(k.hunterSeen).filter((t) => now - t < HUNT_TTL_MS).length;
   const status = k.status === 'solved' ? 'solved' : hunters > 0 ? 'in_progress' : 'open';
+  const deadlineMs = typeof k.deadlineMs === 'number' ? k.deadlineMs : null;
+  const lapsed = status !== 'solved' && deadlineMs !== null && now > deadlineMs;
   return {
     id: k.id,
     title: k.title,
@@ -83,9 +91,14 @@ export function toPublicKernel(k: StoredKernel, now: number): PublicKernel {
     solvedBy: k.solvedBy,
     hunters,
     proof: k.proof,
-    bounties: k.bounties,
+    // A deadline that passed unsolved lapses the open pledges (nothing was ever charged).
+    bounties: lapsed ? k.bounties.map((b) => (b.state === 'pledged' ? { ...b, state: 'refunded' as const } : b)) : k.bounties,
     createdAtMs: k.createdAtMs,
     solvedAtMs: k.solvedAtMs,
+    // Kernels stored before these fields existed get the defaults.
+    tags: Array.isArray(k.tags) ? k.tags : [],
+    license: k.license === 'private_delivery' ? 'private_delivery' : 'open',
+    deadlineMs,
   };
 }
 
@@ -95,7 +108,7 @@ export function cleanDisplayName(x: unknown): string | null {
   return s.length >= 2 ? s : null;
 }
 
-function newKernel(partial: Partial<StoredKernel> & Pick<StoredKernel, 'id' | 'title' | 'statement' | 'domain'>, now: number): StoredKernel {
+export function newKernel(partial: Partial<StoredKernel> & Pick<StoredKernel, 'id' | 'title' | 'statement' | 'domain'>, now: number): StoredKernel {
   return {
     status: 'open',
     fingerprint: null,
@@ -112,39 +125,47 @@ function newKernel(partial: Partial<StoredKernel> & Pick<StoredKernel, 'id' | 't
     posterUid: null,
     hunterSeen: {},
     receiptDigest: null,
+    tags: [],
+    license: 'open',
+    deadlineMs: null,
     ...partial,
   };
 }
 
 /** Open kernels the registry starts with: real targets any local run can try for. */
 export function seedKernels(now: number): StoredKernel[] {
-  const seeds: Array<{ id: string; target: KernelTarget; title: string; statement: string; cents?: number }> = [
+  // Targets sit well past what the default simulation reaches on its own (it idles near 95%+
+  // silent at eps 32-96), so solving one takes a sharper predictor, not just leaving a tab open.
+  const seeds: Array<{ id: string; target: KernelTarget; title: string; statement: string; cents?: number; tags: string[] }> = [
     {
-      id: 'kot-seed-silent90-eps96',
-      target: { maxEpsQ15: 96, minSilentPct: 90, minLanes: 32 },
-      title: '90% silent at ε ≤ 96',
+      id: 'kot-seed-silent95-eps16',
+      target: { maxEpsQ15: 16, minSilentPct: 95, minLanes: 64 },
+      title: '95% silent at ε ≤ 16',
       statement:
-        'Find a local world model that keeps at least 90% of a 32+ lane window silent at ε ≤ 96 (Q15). ' +
-        'Silent lanes cost zero bits on the wire, so this is a 10× compression of the correction stream.',
+        'Keep at least 95% of a full 64-lane window silent with an error budget of 16 (Q15). ' +
+        'Silent lanes cost zero bits on the wire, so this is a 20× compression of the correction stream at near-exact prediction.',
+      tags: ['compression', 'world-model'],
     },
     {
-      id: 'kot-seed-silent80-eps48',
-      target: { maxEpsQ15: 48, minSilentPct: 80, minLanes: 48 },
-      title: '80% silent at ε ≤ 48',
-      statement: 'Halve the error budget and still keep 80% of a 48+ lane window silent. Needs a sharper predictor, not a looser envelope.',
+      id: 'kot-seed-silent90-eps8',
+      target: { maxEpsQ15: 8, minSilentPct: 90, minLanes: 64 },
+      title: '90% silent at ε ≤ 8',
+      statement: 'Cut the error budget to 8 and still keep 90% of a 64-lane window silent. Needs a sharper predictor, not a looser envelope.',
       cents: 25_000,
+      tags: ['prediction', 'world-model'],
     },
     {
-      id: 'kot-seed-silent70-eps24-m256',
-      target: { maxDeltaQ15: 256, maxEpsQ15: 24, minSilentPct: 70, minLanes: 64 },
-      title: '70% silent at ε ≤ 24, m = 256',
-      statement: 'A full 64-lane window, tight ε and a small clamp: 70% of lanes must need no correction at all.',
+      id: 'kot-seed-silent85-eps4-m256',
+      target: { maxDeltaQ15: 256, maxEpsQ15: 4, minSilentPct: 85, minLanes: 64 },
+      title: '85% silent at ε ≤ 4, m = 256',
+      statement: 'A full 64-lane window, the tightest clamp and an error budget of 4: 85% of lanes must need no correction at all.',
       cents: 100_000,
+      tags: ['prediction', 'tight-clamp', 'world-model'],
     },
   ];
   return seeds.map((s) => {
     const k = newKernel(
-      { id: s.id, title: s.title, statement: s.statement, domain: 'q15_world_model', target: s.target, postedBy: 'WorkBenchQ' },
+      { id: s.id, title: s.title, statement: s.statement, domain: 'q15_world_model', target: s.target, postedBy: 'WorkBenchQ', tags: s.tags },
       now,
     );
     if (s.cents) {
@@ -155,7 +176,7 @@ export function seedKernels(now: number): StoredKernel[] {
         note: 'Seed pledge. Not charged: payments are not live yet.',
         createdAtMs: now,
         state: 'pledged',
-        payment: { provider: null, charged: false },
+        payment: { ...NO_PAYMENT },
       });
     }
     return k;
@@ -237,6 +258,17 @@ export function createKernelsRouter(opts: KernelsRouterOptions): express.Router 
     res.json({ kernels });
   });
 
+  /** Ids of the kernels the signed-in user solved, so the hub can offer credit on any device. */
+  router.get('/mine', limiter, async (req, res) => {
+    const who = await identify(req);
+    res.setHeader('Cache-Control', 'no-store');
+    if (!who) {
+      res.json({ solved: [] });
+      return;
+    }
+    res.json({ solved: (await store.list()).filter((k) => k.solverUid === who.uid).map((k) => k.id) });
+  });
+
   /** Post a new open kernel (a challenge). Signed-in users only. */
   router.post('/', limiter, async (req, res) => {
     const who = await identify(req);
@@ -253,6 +285,18 @@ export function createKernelsRouter(opts: KernelsRouterOptions): express.Router 
     }
     const credit: KernelCreditMode = req.body?.credit === 'username' ? 'username' : 'anonymous';
     const name = credit === 'username' ? cleanDisplayName(req.body?.displayName) : null;
+    const license: KernelLicense = req.body?.license === 'private_delivery' ? 'private_delivery' : 'open';
+    const days = req.body?.deadlineDays;
+    if (days !== undefined && days !== null && !(Number.isInteger(days) && days >= 7 && days <= 365)) {
+      res.status(400).json({ error: 'A deadline must be 7 to 365 days.' });
+      return;
+    }
+    const cents = req.body?.bountyCents;
+    if (cents !== undefined && cents !== null && !(Number.isInteger(cents) && cents >= MIN_BOUNTY_CENTS && cents <= MAX_BOUNTY_CENTS)) {
+      res.status(400).json({ error: 'Pledge between $1 and $100,000.' });
+      return;
+    }
+    const t0 = now();
     const k = newKernel(
       {
         id: `kot-${crypto.randomUUID()}`,
@@ -262,9 +306,23 @@ export function createKernelsRouter(opts: KernelsRouterOptions): express.Router 
         target,
         postedBy: name ?? 'Anonymous',
         posterUid: who.uid,
+        tags: cleanTags(req.body?.tags),
+        license,
+        deadlineMs: typeof days === 'number' ? t0 + days * DAY_MS : null,
       },
-      now(),
+      t0,
     );
+    // Posting with a bounty is one step: the poster's opening pledge, credited like the post.
+    if (typeof cents === 'number') {
+      k.bounties.push({
+        id: `${k.id}-b0`,
+        amountCents: cents,
+        sponsor: name ?? 'Anonymous',
+        createdAtMs: t0,
+        state: 'pledged',
+        payment: { ...NO_PAYMENT },
+      });
+    }
     await store.put(k);
     res.status(201).json({ kernel: toPublicKernel(k, now()) });
   });
@@ -329,7 +387,18 @@ export function createKernelsRouter(opts: KernelsRouterOptions): express.Router 
       return;
     }
     const target = all.find((k) => k.status !== 'solved' && k.target && meetsTarget(k.target, env, codes));
-    const existing = all.find((k) => k.status === 'solved' && k.fingerprint === fingerprint);
+    const run = { envelope: env, silentPct: silentPct(codes) };
+    // Same fingerprint, or a solved kernel at the same clamp with an eps no looser and a silent
+    // share no lower: the run is already covered, so it does not become a near-duplicate.
+    const existing =
+      all.find((k) => k.status === 'solved' && k.fingerprint === fingerprint) ??
+      all.find(
+        (k) =>
+          k.status === 'solved' &&
+          k.proof.envelope &&
+          typeof k.proof.silentPct === 'number' &&
+          regimeCovers({ envelope: k.proof.envelope, silentPct: k.proof.silentPct }, run),
+      );
     if (!target && existing) {
       res.json({ outcome: 'known', kernel: toPublicKernel(existing, now()) });
       return;
@@ -378,7 +447,8 @@ export function createKernelsRouter(opts: KernelsRouterOptions): express.Router 
     k.receiptDigest = digest;
     k.proof = proofSummary;
     k.hunterSeen = {};
-    k.bounties = k.bounties.map((b): KernelBounty => ({ ...b, state: 'awarded' }));
+    const lapsed = typeof k.deadlineMs === 'number' && t > k.deadlineMs;
+    k.bounties = k.bounties.map((b): KernelBounty => ({ ...b, state: b.state === 'pledged' && !lapsed ? 'awarded' : lapsed && b.state === 'pledged' ? 'refunded' : b.state }));
     await store.put(k);
     res.status(201).json({ outcome, kernel: toPublicKernel(k, t), claimSecret: secret, canUseUsername: Boolean(who) });
   });
@@ -387,7 +457,12 @@ export function createKernelsRouter(opts: KernelsRouterOptions): express.Router 
   router.post('/:id/credit', limiter, async (req, res) => {
     const k = await store.get(req.params.id);
     const secret = typeof req.body?.claimSecret === 'string' ? req.body.claimSecret : '';
-    if (!k || !k.claimSecretHash || sha256(secret) !== k.claimSecretHash) {
+    const who = await identify(req);
+    // The claim secret proves it on this browser; the solving account proves it on any device,
+    // so clearing browser storage does not cost a signed-in solver their credit.
+    const bySecret = Boolean(k?.claimSecretHash && secret && sha256(secret) === k.claimSecretHash);
+    const byAccount = Boolean(k?.solverUid && who && who.uid === k.solverUid);
+    if (!k || (!bySecret && !byAccount)) {
       res.status(403).json({ error: 'Only the solver can change the credit.' });
       return;
     }
@@ -395,7 +470,6 @@ export function createKernelsRouter(opts: KernelsRouterOptions): express.Router 
     if (mode === 'anonymous') {
       k.solvedBy = 'Anonymous';
     } else {
-      const who = await identify(req);
       const name = cleanDisplayName(req.body?.displayName);
       if (!who || who.uid !== k.solverUid) {
         res.status(401).json({ error: 'Sign in with the account that solved it to show your name.' });
@@ -427,9 +501,23 @@ export function createKernelsRouter(opts: KernelsRouterOptions): express.Router 
       res.status(409).json({ error: 'This kernel is already solved.' });
       return;
     }
-    const cents = req.body?.amountCents;
-    if (!Number.isInteger(cents) || cents < MIN_BOUNTY_CENTS || cents > MAX_BOUNTY_CENTS) {
-      res.status(400).json({ error: 'Pledge between $1 and $100,000.' });
+    if (typeof k.deadlineMs === 'number' && now() > k.deadlineMs) {
+      res.status(409).json({ error: 'This kernel’s bounty deadline has passed.' });
+      return;
+    }
+    // Compute bounty: QPU shots (thousands) escrowed from a marketplace lot on the sponsor's device.
+    const rawShotsK = req.body?.shotsK;
+    if (rawShotsK !== undefined && (!Number.isInteger(rawShotsK) || rawShotsK < 1 || rawShotsK > MAX_BOUNTY_SHOTS_K)) {
+      res.status(400).json({ error: `Pledge between 1k and ${MAX_BOUNTY_SHOTS_K}k shots.` });
+      return;
+    }
+    const shotsK: number | undefined = rawShotsK;
+    const lotId =
+      typeof req.body?.lotId === 'string' && /^[a-z]+_[a-z0-9]{4,40}$/.test(req.body.lotId) ? req.body.lotId : undefined;
+    const cents = req.body?.amountCents ?? (shotsK ? 0 : undefined);
+    const usdOk = Number.isInteger(cents) && cents >= MIN_BOUNTY_CENTS && cents <= MAX_BOUNTY_CENTS;
+    if (!usdOk && !(shotsK && cents === 0)) {
+      res.status(400).json({ error: 'Pledge between $1 and $100,000, or pledge QPU shots.' });
       return;
     }
     const sponsor = req.body?.credit === 'username' ? cleanDisplayName(req.body?.displayName) ?? 'Anonymous' : 'Anonymous';
@@ -441,7 +529,8 @@ export function createKernelsRouter(opts: KernelsRouterOptions): express.Router 
       note,
       createdAtMs: now(),
       state: 'pledged',
-      payment: { provider: null, charged: false },
+      payment: { ...NO_PAYMENT },
+      ...(shotsK ? { shotsK, ...(lotId ? { lotId } : {}) } : {}),
     };
     k.bounties.push(bounty);
     await store.put(k);
