@@ -3,6 +3,7 @@ import { Layers, Play, RotateCcw, Sparkles } from 'lucide-react';
 import {
   JEPA_AXIS_LABELS,
   JepaConfig,
+  JepaMaskMode,
   JepaWorldModelState,
 } from '../engine/jepaEngine';
 import { GateEnvelope } from '../types/workbench';
@@ -32,6 +33,12 @@ const TAU_OPTIONS: Array<{ value: 0.99 | 0.996 | 0.999; label: string }> = [
 ];
 
 const HORIZON_OPTIONS = [2, 4, 6, 8] as const;
+
+const MASK_MODE_OPTIONS: Array<{ value: JepaMaskMode; label: string; title: string }> = [
+  { value: 'spacetime', label: 'Spacetime tubes', title: 'Hide whole regions of space across two time slabs' },
+  { value: 'surprise', label: 'Surprise first', title: 'Curriculum: hide the tiles the model gets most wrong' },
+  { value: 'blocks', label: 'Tile blocks', title: 'Original rotating 4-tile blocks' },
+];
 
 export const JepaWorldModelSection: React.FC<JepaWorldModelSectionProps> = ({
   jepaConfig,
@@ -125,8 +132,18 @@ export const JepaWorldModelSection: React.FC<JepaWorldModelSectionProps> = ({
       <Disclosure
         className="mt-4"
         title="Training settings"
-        summary={`mask ${Math.round(jepaConfig.maskRatio * 100)}% · τ ${jepaConfig.emaMomentum} · horizon ${jepaConfig.rolloutHorizon} · tick ${jepaState.tick}`}
+        summary={`${jepaConfig.maskMode ?? 'blocks'} mask ${Math.round(jepaConfig.maskRatio * 100)}% · τ ${jepaConfig.emaMomentum} · horizon ${jepaConfig.rolloutHorizon} · tick ${jepaState.tick}`}
       >
+        <div className="mb-4">
+          <div className="mb-1.5 text-[11.5px] text-[#8E94A4]">What to hide</div>
+          <Segmented
+            ariaLabel="Mask mode"
+            size="sm"
+            value={jepaConfig.maskMode ?? 'blocks'}
+            onChange={(v) => onUpdateConfig({ maskMode: v })}
+            options={MASK_MODE_OPTIONS}
+          />
+        </div>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <div>
             <div className="mb-1.5 text-[11.5px] text-[#8E94A4]">Masked share of input</div>

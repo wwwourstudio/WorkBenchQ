@@ -94,6 +94,20 @@ import {
   runMeshChaosDrill as runMeshChaosDrillEngine,
 } from '../engine/meshChaosDrill';
 import {
+  computeSurpriseField,
+  decodeFreeWillFrame,
+  encodeFreeWillFrame,
+  type FreeWillFrame,
+  linkUniverses,
+  type UniverseLink,
+} from '../engine/surpriseSpacetime';
+import {
+  generateUniverse,
+  gymSeeds,
+  type UniverseGymRun,
+  type UniverseSpec,
+} from '../engine/universeGym';
+import {
   type LatticeExperimentResult,
   type LatticeLever,
   summarizeArm,
@@ -258,6 +272,16 @@ export interface SimulationState {
   meshStressRunning: boolean;
   meshStressProgress: number;
   agentJepaFabric: AgentJepaFabricState;
+  /** Universe Gym: the loaded seeded universe (null = the default built-in laws). */
+  universe: UniverseSpec | null;
+  universeGymRuns: UniverseGymRun[];
+  universeLinks: UniverseLink[];
+  universeGymRunning: boolean;
+  universeGymProgress: number;
+  /** Surprise Spacetime: last 32 free-will frames (unpredicted tiles only, 3-bit codes), oldest first. */
+  surpriseFrames: FreeWillFrame[];
+  /** Mean curvature per tick, last 96 ticks. */
+  surpriseHistory: number[];
   /** Lean files from github.com/openai/math distilled into the "Lean math proofs" domain. */
   openAiMathCorpus: OpenAiMathCorpusState;
 }
@@ -471,6 +495,13 @@ class SimulationStore {
       meshStressRunning: false,
       meshStressProgress: 0,
       agentJepaFabric: loadFabricCheckpoint(),
+      universe: null,
+      universeGymRuns: [],
+      universeLinks: [],
+      universeGymRunning: false,
+      universeGymProgress: 0,
+      surpriseFrames: [],
+      surpriseHistory: [],
       openAiMathCorpus: {
         totalIndexedFiles: 0,
         ingestedFilesCount: 0,
@@ -909,10 +940,11 @@ class SimulationStore {
       this.tickCounter = nextTick;
 
       const inputTiles =
-        customTiles ?? advanceTilesForTick(s.tiles, nextTick, s.regime, this.anchorMap);
+        customTiles ??
+        advanceTilesForTick(s.tiles, nextTick, s.regime, this.anchorMap, s.universe?.laws ?? null);
       const currentW = s.weightsQ15;
 
-      const { report, nextTiles } = await this.engine.stepBatch(
+      const { report, nextTiles: steppedTiles } = await this.engine.stepBatch(
         nextTick,
         inputTiles,
         activeEnv,
@@ -920,6 +952,12 @@ class SimulationStore {
         this.anchorSet,
         s.forceCpu,
       );
+
+      // Keep the exact miss at prediction time for Surprise Spacetime (pred is corrected after a step).
+      const nextTiles = steppedTiles.map((t, i) => {
+        const src = inputTiles[i];
+        return src && src.tileId === t.tileId ? { ...t, missQ15: src.actualQ15 - src.predQ15 } : t;
+      });
 
       const { nextState, updatedWeightsQ15 } = evaluateFreeWillCompaction(
         s.freeWillState,
@@ -1022,7 +1060,15 @@ class SimulationStore {
             )
           : s.superQpuState;
 
+      const field = computeSurpriseField(nextTiles, Array.from(this.anchorSet), activeEnv.epsQ15);
+      const fwFrame = encodeFreeWillFrame(nextTiles, activeEnv.epsQ15, activeEnv.maxDeltaQ15);
+      const sameShape = s.surpriseFrames.length === 0 || s.surpriseFrames[0].n === nextTiles.length;
+      const surpriseFrames = [...(sameShape ? s.surpriseFrames.slice(-31) : []), fwFrame];
+      const surpriseHistory = [...s.surpriseHistory.slice(-95), field.meanCurvature];
+
       this.patch({
+        surpriseFrames,
+        surpriseHistory,
         freeWillState: nextState,
         jepaState: nextJepaState,
         weightsQ15: weightsChanged ? updatedWeightsQ15 : currentW,
@@ -1157,6 +1203,118 @@ class SimulationStore {
     if (s.superQpuState.patches.length === 0) return null;
     const fleet = this.activeFleetCache.length > 0 ? this.activeFleetCache : fleetNodes;
     return runMeshChaosDrillEngine(s.superQpuState, fleet, s.jepaState, options);
+  };
+
+  /** Load a seeded universe (its regime, drift, crosstalk and hidden laws); null restores defaults. */
+  loadUniverse = (seed: number | null, opts: { quiet?: boolean } = {}): UniverseSpec | null => {
+    if (seed === null) {
+      this.patch({ universe: null, surpriseFrames: [], surpriseHistory: [] });
+      if (!opts.quiet) this.onToast?.('Back to the default universe');
+      return null;
+    }
+    const spec = generateUniverse(seed);
+    this.patch({
+      universe: spec,
+      regime: spec.regime,
+      driftIntensity: spec.driftIntensity,
+      crosstalkActive: spec.crosstalk,
+      surpriseFrames: [],
+      surpriseHistory: [],
+    });
+    if (!opts.quiet) this.onToast?.(`Entered universe ${spec.name} (${spec.code})`);
+    return spec;
+  };
+
+  /**
+   * Universe Gym: train the live predictor across many seeded universes, held-out ones last.
+   * For each universe we measure mean curvature over its first and last 3 ticks. Held-out universes
+   * are met only after every training universe, so their starting curvature is a zero-shot score.
+   */
+  runUniverseGym = async (options: { count: number; ticks: number; baseSeed: number }): Promise<UniverseGymRun[]> => {
+    if (this.state.universeGymRunning) return this.state.universeGymRuns;
+    const wasPlaying = this.state.isPlaying;
+    if (wasPlaying) this.setIsPlaying(false);
+    const prev = {
+      universe: this.state.universe,
+      regime: this.state.regime,
+      drift: this.state.driftIntensity,
+      crosstalk: this.state.crosstalkActive,
+    };
+    const count = Math.max(2, Math.min(32, Math.round(options.count)));
+    const ticks = Math.max(6, Math.min(96, Math.round(options.ticks)));
+    const seeds = gymSeeds(options.baseSeed, count);
+    const ordered = [...seeds.filter((x) => !x.heldOut), ...seeds.filter((x) => x.heldOut)];
+    const runs: UniverseGymRun[] = [];
+    this.patch({ universeGymRunning: true, universeGymProgress: 0, universeGymRuns: [], universeLinks: [] });
+
+    const tickOnce = async (): Promise<{ curvature: number; flatness: number; surprise: number[] }> => {
+      let guard = 0;
+      const before = this.state.latestReport?.tick ?? -1;
+      while ((this.state.latestReport?.tick ?? -1) === before && guard < 40) {
+        guard += 1;
+        await this.executeSingleTick();
+        if ((this.state.latestReport?.tick ?? -1) === before) {
+          await new Promise((resolve) => globalThis.setTimeout(resolve, 16));
+        }
+      }
+      const f = computeSurpriseField(this.state.tiles, Array.from(this.anchorSet), this.state.envelope.epsQ15);
+      const last = this.state.surpriseFrames[this.state.surpriseFrames.length - 1];
+      // Signature = free-will events only (known tiles are 0), as the 3-bit wire would carry it.
+      return { curvature: f.meanCurvature, flatness: f.flatnessPct, surprise: last ? decodeFreeWillFrame(last) : [] };
+    };
+    const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / Math.max(1, xs.length);
+
+    try {
+      for (let u = 0; u < ordered.length; u++) {
+        const { seed, heldOut } = ordered[u];
+        const spec = this.loadUniverse(seed, { quiet: true });
+        if (!spec) continue;
+        const samples: Array<{ curvature: number; flatness: number; surprise: number[] }> = [];
+        for (let k = 0; k < ticks; k++) {
+          samples.push(await tickOnce());
+          this.patch({ universeGymProgress: Math.round(((u + (k + 1) / ticks) / ordered.length) * 100) });
+        }
+        const head = samples.slice(0, 3);
+        const tail = samples.slice(-3);
+        const startCurvature = mean(head.map((x) => x.curvature));
+        const endCurvature = mean(tail.map((x) => x.curvature));
+        const lastSurprise = tail[tail.length - 1]?.surprise ?? [];
+        runs.push({
+          seed: spec.seed,
+          code: spec.code,
+          name: spec.name,
+          regime: spec.regime,
+          ticks,
+          heldOut,
+          startCurvature: Number(startCurvature.toFixed(3)),
+          endCurvature: Number(endCurvature.toFixed(3)),
+          startFlatnessPct: Number(mean(head.map((x) => x.flatness)).toFixed(1)),
+          endFlatnessPct: Number(mean(tail.map((x) => x.flatness)).toFixed(1)),
+          flatteningPct: Number(
+            (startCurvature > 0 ? ((startCurvature - endCurvature) / startCurvature) * 100 : 0).toFixed(1),
+          ),
+          signature: lastSurprise.map((v) => Number(v.toFixed(3))),
+        });
+        this.patch({ universeGymRuns: [...runs] });
+      }
+      const universeLinks = linkUniverses(runs.map((r) => ({ seed: r.seed, signature: r.signature })));
+      this.patch({ universeLinks });
+      this.onToast?.(
+        `Universe Gym finished: ${runs.length} universes, ${universeLinks.length} ER=EPR link${universeLinks.length === 1 ? '' : 's'}`,
+      );
+      return runs;
+    } finally {
+      if (prev.universe) {
+        this.loadUniverse(prev.universe.seed, { quiet: true });
+      } else {
+        this.patch({ universe: null });
+        this.setRegime(prev.regime);
+        this.setDriftIntensity(prev.drift);
+        if (this.state.crosstalkActive !== prev.crosstalk) this.toggleCrosstalk();
+      }
+      this.patch({ universeGymRunning: false, universeGymProgress: 100 });
+      if (wasPlaying) this.setIsPlaying(true);
+    }
   };
 
   resetStream = (): void => {

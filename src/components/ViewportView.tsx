@@ -42,6 +42,22 @@ import { CameraPreset, ConstellationCanvas } from './ConstellationCanvas';
 import { LatticeExperimentPanel } from './LatticeExperimentPanel';
 import type { LatticeExperimentResult, LatticeLever } from '../engine/latticeExperiment';
 import { TelemetrySeriesConfig, WebGpuTelemetryGraph } from './WebGpuTelemetryGraph';
+import { SurpriseSpacetimePanel } from './universe/SurpriseSpacetimePanel';
+import { UniverseGymPanel } from './universe/UniverseGymPanel';
+import type { UniverseGymRun, UniverseSpec } from '../engine/universeGym';
+import type { FreeWillFrame, UniverseLink } from '../engine/surpriseSpacetime';
+
+export interface UniverseModelProps {
+  universe: UniverseSpec | null;
+  gymRuns: UniverseGymRun[];
+  universeLinks: UniverseLink[];
+  gymRunning: boolean;
+  gymProgress: number;
+  surpriseFrames: FreeWillFrame[];
+  surpriseHistory: number[];
+  onLoadUniverse: (seed: number | null) => void;
+  onRunGym: (opts: { count: number; ticks: number; baseSeed: number }) => void;
+}
 
 interface ViewportViewProps {
   tiles: TileFrame4D[];
@@ -83,9 +99,10 @@ interface ViewportViewProps {
   onPrecompileWebGpu?: (forceRecompile?: boolean) => Promise<unknown> | void;
   onConnectWebGpuNodeToMesh?: () => Promise<unknown> | void;
   connectingWebGpuNode?: boolean;
+  universeModel?: UniverseModelProps;
 }
 
-type DockTab = 'envelope' | 'inspector' | 'physics';
+type DockTab = 'envelope' | 'inspector' | 'physics' | 'gym';
 type TelemetryMode = 'savings' | 'latency' | 'bandwidth';
 
 const FILTER_OPTIONS: Array<{ id: 'all' | TileStatus; label: string }> = [
@@ -145,6 +162,7 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
   onPrecompileWebGpu,
   onConnectWebGpuNodeToMesh,
   connectingWebGpuNode = false,
+  universeModel,
 }) => {
   const [statusFilter, setStatusFilter] = useState<'all' | TileStatus>('all');
   const [slabSliceT, setSlabSliceT] = useState<number | null>(null);
@@ -211,15 +229,16 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
     [circuitDepth, gateCount, driftIntensity],
   );
 
-  const reggeSnapshot = useMemo(
+  const anchorTileIds = useMemo(
     () =>
-      computeReggeCurvature(
-        tiles,
-        latestReport?.anchoredTileIds ??
-          tiles.filter((t) => t.status === 'anchored' || t.anchorSourceQubit !== null).map((t) => t.tileId),
-        estimatedCycleNs,
-      ),
-    [tiles, latestReport?.anchoredTileIds, estimatedCycleNs],
+      latestReport?.anchoredTileIds ??
+      tiles.filter((t) => t.status === 'anchored' || t.anchorSourceQubit !== null).map((t) => t.tileId),
+    [tiles, latestReport?.anchoredTileIds],
+  );
+
+  const reggeSnapshot = useMemo(
+    () => computeReggeCurvature(tiles, anchorTileIds, estimatedCycleNs, envelope.epsQ15),
+    [tiles, anchorTileIds, estimatedCycleNs, envelope.epsQ15],
   );
 
   const erEprCheck = useMemo(
@@ -718,21 +737,19 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
             type="button"
             onClick={() => setDockTab('physics')}
             className="group border-l border-white/[0.06] px-4 py-3 text-left transition-colors hover:bg-white/[0.02] lg:border-l-0"
-            title="Inspect Regge curvature and ER=EPR mesh integrity"
+            title="Open Surprise Spacetime: curvature is where the world model's predictions miss"
           >
             <div className="text-[11px] font-medium text-[#858B9D] group-hover:text-[#B4BAC8]">
-              Regge & ER=EPR
+              Surprise spacetime
             </div>
             <div className="mt-1 flex items-baseline gap-1 font-mono tabular-nums">
               <span className="text-[20px] leading-none font-semibold text-white">
-                {erEprCheck.integrityPct.toFixed(1)}
+                {(reggeSnapshot.flatnessPct ?? 0).toFixed(0)}
               </span>
-              <span className="text-[11px] text-[#7E8494]">%</span>
+              <span className="text-[11px] text-[#7E8494]">% flat</span>
             </div>
             <div className="mt-1.5 font-mono text-[11px] tabular-nums text-[#858B9D]">
-              R_p {reggeSnapshot.meanRicciScalar >= 0 ? '+' : ''}
-              {reggeSnapshot.meanRicciScalar.toFixed(3)} ·{' '}
-              {erEprCheck.integrityPct >= 95 ? 'Nominal' : 'Drift'}
+              curvature {reggeSnapshot.meanRicciScalar.toFixed(2)} · ER=EPR {erEprCheck.integrityPct.toFixed(0)}%
             </div>
           </button>
         </div>
@@ -1159,7 +1176,7 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
           <div
             role="tablist"
             aria-label="Inspector tabs"
-            className="grid grid-cols-3 border-b border-white/[0.07] bg-[#13161E]"
+            className={`grid ${universeModel ? 'grid-cols-4' : 'grid-cols-3'} border-b border-white/[0.07] bg-[#13161E]`}
           >
             <button
               type="button"
@@ -1201,8 +1218,24 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
               }`}
             >
               <Activity className="h-3.5 w-3.5" />
-              Physics
+              Spacetime
             </button>
+            {universeModel && (
+              <button
+                type="button"
+                role="tab"
+                aria-selected={dockTab === 'gym'}
+                onClick={() => setDockTab('gym')}
+                className={`inline-flex min-h-[42px] items-center justify-center gap-1.5 border-b-2 px-2 font-mono text-[11px] font-medium transition-colors whitespace-nowrap ${
+                  dockTab === 'gym'
+                    ? 'border-line-strong bg-[#13151B] text-white'
+                    : 'border-transparent text-[#8C919F] hover:text-white'
+                }`}
+              >
+                <Orbit className="h-3.5 w-3.5" />
+                Gym
+              </button>
+            )}
           </div>
 
           {/* Tab Panel Content */}
@@ -1606,110 +1639,33 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
             )}
 
             {dockTab === 'physics' && (
-              <div className="space-y-4">
-                <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <div className="font-mono text-[10px] uppercase tracking-wider text-[#7E8494]">
-                      Discrete Quantum Geometry
-                    </div>
-                    <div className="mt-0.5 font-display text-sm font-semibold text-white">
-                      Regge Gravity & ER=EPR Monitor
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setRicciOverlay((v) => !v)}
-                    className={`min-h-[30px] rounded-md border px-2.5 font-mono text-[10.5px] transition-colors whitespace-nowrap shrink-0 ${
-                      ricciOverlay
-                        ? 'border-amber-400/45 bg-amber-500/15 text-amber-200'
-                        : 'border-white/[0.1] bg-[#0B0D12] text-[#C8CCD8] hover:text-white'
-                    }`}
-                  >
-                    {ricciOverlay ? 'Heatmap ON' : 'Show Heatmap'}
-                  </button>
-                </div>
+              <SurpriseSpacetimePanel
+                tiles={tiles}
+                anchorTileIds={anchorTileIds}
+                envelope={envelope}
+                regge={reggeSnapshot}
+                erEprCheck={erEprCheck}
+                estimatedCycleNs={estimatedCycleNs}
+                surpriseFrames={universeModel?.surpriseFrames ?? []}
+                surpriseHistory={universeModel?.surpriseHistory ?? []}
+                overlayOn={ricciOverlay}
+                onToggleOverlay={() => setRicciOverlay((v) => !v)}
+                onSelectTile={(id) => {
+                  onSelectTile(id);
+                }}
+              />
+            )}
 
-                <dl className="divide-y divide-white/[0.06] border-y border-white/[0.06] font-mono text-[11.5px] tabular-nums">
-                  <div className="flex items-center justify-between py-2.5">
-                    <dt className="text-[#8C919F]">Regge Action S_R</dt>
-                    <dd className="font-semibold text-white">
-                      {reggeSnapshot.totalAction.toFixed(3)}
-                    </dd>
-                  </div>
-                  <div className="flex items-center justify-between py-2.5">
-                    <dt className="text-[#8C919F]">Mean Ricci Scalar R_p</dt>
-                    <dd
-                      className={
-                        Math.abs(reggeSnapshot.meanRicciScalar) > 0.35
-                          ? 'font-semibold text-amber-300'
-                          : 'text-white'
-                      }
-                    >
-                      {reggeSnapshot.meanRicciScalar >= 0 ? '+' : ''}
-                      {reggeSnapshot.meanRicciScalar.toFixed(3)}
-                    </dd>
-                  </div>
-                  <div className="flex items-center justify-between py-2.5">
-                    <dt className="text-[#8C919F]">Max Curved Strut</dt>
-                    <dd className="text-white">
-                      {reggeSnapshot.maxCurvatureCurvedLink.toFixed(3)}
-                    </dd>
-                  </div>
-                  <div className="flex items-center justify-between py-2.5">
-                    <dt className="text-[#8C919F]">ER=EPR Integrity (64 pairs)</dt>
-                    <dd
-                      className={`font-semibold ${
-                        erEprCheck.integrityPct >= 95 ? 'text-emerald-400' : 'text-amber-300'
-                      }`}
-                    >
-                      {erEprCheck.integrityPct.toFixed(1)}% (
-                      {erEprCheck.sampledPairs - erEprCheck.failedPairs}/{erEprCheck.sampledPairs})
-                    </dd>
-                  </div>
-                </dl>
-
-                {/* Zeno Step Horizon Meter */}
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between font-mono text-[11px] tabular-nums">
-                    <span className="text-[#9AA0B0]">Quantum Zeno Cycle Horizon</span>
-                    <span
-                      className={
-                        reggeSnapshot.zenoAdmissible ? 'text-emerald-300' : 'text-rose-400'
-                      }
-                    >
-                      {estimatedCycleNs} / {reggeSnapshot.zenoHorizonBoundNs * 2} ns
-                    </span>
-                  </div>
-                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/[0.07]">
-                    <div
-                      className={`h-full transition-all ${
-                        reggeSnapshot.zenoAdmissible ? 'bg-cyan-400' : 'bg-rose-500'
-                      }`}
-                      style={{
-                        width: `${Math.min(
-                          100,
-                          Math.round(
-                            (estimatedCycleNs / Math.max(1, reggeSnapshot.zenoHorizonBoundNs * 2)) *
-                              100,
-                          ),
-                        )}%`,
-                      }}
-                    />
-                  </div>
-                  <div className="font-mono text-[10.5px] text-[#7E8494]">
-                    {reggeSnapshot.zenoAdmissible
-                      ? 'Admissible: QEC feedback cycle stays strictly inside the 2·t₀ Zeno coherence ceiling.'
-                      : 'Warning: Cycle latency approaches Zeno ceiling — tighten drift or circuit depth.'}
-                  </div>
-                </div>
-
-                <div className="rounded-lg border border-white/[0.06] bg-[#0D0F14] p-3 font-mono text-[10.5px] leading-relaxed text-[#8C919F]">
-                  <span className="text-white">Wormhole Struts:</span>{' '}
-                  {crosstalkActive
-                    ? 'Elevated ZZ crosstalk active — orange ER=EPR edges show stressed syndrome transport paths.'
-                    : 'Nominal lattice topology — toggle Crosstalk or Spike Anomaly in the top bar to stress curvature.'}
-                </div>
-              </div>
+            {dockTab === 'gym' && universeModel && (
+              <UniverseGymPanel
+                universe={universeModel.universe}
+                runs={universeModel.gymRuns}
+                links={universeModel.universeLinks}
+                running={universeModel.gymRunning}
+                progress={universeModel.gymProgress}
+                onLoadUniverse={universeModel.onLoadUniverse}
+                onRunGym={universeModel.onRunGym}
+              />
             )}
           </div>
         </aside>
