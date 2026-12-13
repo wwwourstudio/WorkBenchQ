@@ -59,6 +59,8 @@ export interface TileFrame4D {
   activeBranchId: number;
   anchorSourceQubit: number | null;
   status: TileStatus;
+  /** What the model missed at prediction time (actual - pred before correction), set after a step. */
+  missQ15?: number;
 }
 
 export interface SpeculativeBranchState {
@@ -737,6 +739,11 @@ export interface ReggeCurvatureReport {
   zenoHorizonBoundNs: number;
   zenoAdmissible: boolean;
   strutRicciValues: Array<{ tileA: number; tileB: number; kind: 'regular' | 'wormhole'; ricci: number }>;
+  /** Share of tiles predicted within the envelope (Surprise Spacetime). */
+  flatnessPct?: number;
+  linkCount?: number;
+  meanSurpriseQ15?: number;
+  hotspots?: Array<{ tileId: number; coord: [number, number, number, number]; surprise: number; depth: number }>;
 }
 
 export interface ErEprAuditResult {
