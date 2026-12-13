@@ -97,38 +97,9 @@ export const LEAP_GATER_KERNEL_REQUEST: ComputePipelineRequest = {
 
 webgpuPipelineCache.registerKernel(LEAP_GATER_KERNEL_REQUEST);
 
-export function mixU32(a: number, b: number): number {
-  let x = (a ^ Math.imul(b >>> 0, 2654435761)) >>> 0;
-  x = Math.imul((x ^ (x >>> 16)) >>> 0, 2246822519) >>> 0;
-  x = Math.imul((x ^ (x >>> 13)) >>> 0, 3266489917) >>> 0;
-  return (x ^ (x >>> 16)) >>> 0;
-}
-
-export const Q15_MIN = -32768;
-export const Q15_MAX = 32767;
-export const Q15_HALF = 16384;
-
-export function clampQ15(x: number, lo = Q15_MIN, hi = Q15_MAX): number {
-  const xi = Math.trunc(x) | 0;
-  if (xi < lo) return lo;
-  if (xi > hi) return hi;
-  return xi;
-}
-
-export function mulQ15(a: number, b: number): number {
-  const ca = clampQ15(a);
-  const cb = clampQ15(b);
-  return clampQ15((ca * cb + Q15_HALF) >> 15);
-}
-
-export function clampStepQ15(pred: number, target: number, alphaQ15: number): number {
-  const cp = clampQ15(pred);
-  const ct = clampQ15(target);
-  const ca = clampQ15(alphaQ15, 0, Q15_MAX);
-  const diff = clampQ15(ct - cp);
-  const step = mulQ15(diff, ca);
-  return clampQ15(cp + step);
-}
+// Canonical Q15 kernel lives in ./q15 (checked against Lean, Python, Rust); re-exported for existing callers.
+export { clampQ15, clampStepQ15, mixU32, mulQ15, Q15_HALF, Q15_MAX, Q15_MIN, quantizeQ15 } from './q15';
+import { clampQ15, mixU32, Q15_MAX } from './q15';
 
 export function sigmoidQ15(xQ15: number): number {
   const cx = clampQ15(xQ15);
