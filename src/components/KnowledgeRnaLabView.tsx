@@ -123,7 +123,10 @@ export interface KnowledgeRnaLabViewProps {
   /** Attach the design to the shared Studio Chat thread. */
   onDiscussConstruct: (name: string, markdown: string) => void;
   certifying: boolean;
-  /** Set by the Agent Army when it hands a target sequence to the lab. */
+  /**
+   * Set when another part of the studio hands a target to the lab. An empty
+   * protein keeps whatever sequence is already open and only renames the design.
+   */
   incomingDesign?: { name: string; protein: string; organism: RnaOrganismId; seq: number } | null;
 }
 
@@ -162,8 +165,10 @@ export const KnowledgeRnaLabView: React.FC<KnowledgeRnaLabViewProps> = ({
   useEffect(() => {
     if (!incomingDesign) return;
     setDesignName(incomingDesign.name);
-    setInputMode('protein');
-    setProteinInput(incomingDesign.protein);
+    if (incomingDesign.protein) {
+      setInputMode('protein');
+      setProteinInput(incomingDesign.protein);
+    }
     setOrganism(incomingDesign.organism);
     setOptimized(null);
   }, [incomingDesign?.seq]); // eslint-disable-line react-hooks/exhaustive-deps

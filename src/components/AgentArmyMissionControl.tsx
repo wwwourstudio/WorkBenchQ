@@ -14,7 +14,7 @@ import { Button, Disclosure, EmptyState, Panel, PanelHeader, Segmented, Stat, St
 import type { WikiDomainId, WikiPaperDoc } from '../types/workbench';
 import { WIKI_DOMAIN_META, WIKI_DOMAINS } from '../engine/leanWikiEngine';
 
-export type MissionTargetMode = 'weakest' | 'topic' | 'rna';
+export type MissionTargetMode = 'weakest' | 'topic' | 'rna' | 'report';
 
 export type MissionStepId = 'scope' | 'research' | 'formalize' | 'verify' | 'distill' | 'file';
 
@@ -60,7 +60,14 @@ export interface AgentArmyMissionControlProps {
   autoEvolve: boolean;
   secondsToNextWrite: number;
   onToggleAutoEvolve: () => void;
-  onRunMission: (opts: { mode: MissionTargetMode; topic?: string; domain?: WikiDomainId }) => Promise<void>;
+  onRunMission: (opts: {
+    mode: MissionTargetMode;
+    topic?: string;
+    domain?: WikiDomainId;
+    reportId?: string;
+  }) => Promise<void>;
+  /** Saved research reports the army can formalize without any new paid call. */
+  reports: Array<{ id: string; title: string; citations: number }>;
   onCancelMission: () => void;
   onOpenPaper: (paperId: string) => void;
   onOpenRnaLab: () => void;
@@ -94,10 +101,12 @@ export const AgentArmyMissionControl: React.FC<AgentArmyMissionControlProps> = (
   onOpenRnaLab,
   onResearchTopic,
   rnaHandoffLabel,
+  reports,
 }) => {
   const [mode, setMode] = useState<MissionTargetMode>('weakest');
   const [topic, setTopic] = useState('');
   const [domain, setDomain] = useState<WikiDomainId>(weakestDomain);
+  const [reportId, setReportId] = useState<string>('');
 
   const lastRun = history[0] ?? null;
   const publishedCount = history.filter((h) => h.outcome === 'published').length;
@@ -106,11 +115,18 @@ export const AgentArmyMissionControl: React.FC<AgentArmyMissionControlProps> = (
   const targetLabel = useMemo(() => {
     if (mode === 'topic') return topic.trim() || 'your topic';
     if (mode === 'rna') return rnaHandoffLabel ?? 'the current RNA construct';
+    if (mode === 'report') {
+      const r = reports.find((x) => x.id === reportId) ?? reports[0];
+      return r ? r.title : 'a saved research report';
+    }
     return `${WIKI_DOMAIN_META[weakestDomain].label} (weakest coverage)`;
-  }, [mode, topic, rnaHandoffLabel, weakestDomain]);
+  }, [mode, topic, rnaHandoffLabel, weakestDomain, reports, reportId]);
 
   const canRun =
-    !running && (mode !== 'topic' || topic.trim().length >= 4) && (mode !== 'rna' || Boolean(rnaHandoffLabel));
+    !running &&
+    (mode !== 'topic' || topic.trim().length >= 4) &&
+    (mode !== 'rna' || Boolean(rnaHandoffLabel)) &&
+    (mode !== 'report' || reports.length > 0);
 
   return (
     <div className="space-y-4">
@@ -138,6 +154,7 @@ export const AgentArmyMissionControl: React.FC<AgentArmyMissionControlProps> = (
                   { value: 'weakest' as MissionTargetMode, label: 'Weakest domain' },
                   { value: 'topic' as MissionTargetMode, label: 'My topic' },
                   { value: 'rna' as MissionTargetMode, label: 'RNA construct' },
+                  { value: 'report' as MissionTargetMode, label: 'A saved report' },
                 ]}
               />
               {mode === 'weakest' && (
@@ -165,6 +182,36 @@ export const AgentArmyMissionControl: React.FC<AgentArmyMissionControlProps> = (
                 placeholder="e.g. qLDPC decoder latency bounds under shot-budget drift"
                 className="mt-2 h-9 w-full rounded-lg border border-white/[0.1] bg-[#111319] px-3 text-xs text-white placeholder-[#767B8A] focus:border-accent/60 focus:outline-none"
               />
+            )}
+
+            {mode === 'report' && (
+              <div className="mt-2">
+                {reports.length === 0 ? (
+                  <p className="text-[12px] text-[#9499A8]">
+                    No saved reports yet. Run Deep Research once and the army can formalize it from then on —
+                    no further paid calls.
+                  </p>
+                ) : (
+                  <>
+                    <select
+                      value={reportId || reports[0].id}
+                      onChange={(e) => setReportId(e.target.value)}
+                      aria-label="Research report to formalize"
+                      className="h-9 w-full rounded-lg border border-white/[0.1] bg-[#111319] px-2.5 text-xs text-white focus:border-accent/60 focus:outline-none"
+                    >
+                      {reports.map((r) => (
+                        <option key={r.id} value={r.id}>
+                          {r.title.slice(0, 90)} · {r.citations} source(s)
+                        </option>
+                      ))}
+                    </select>
+                    <p className="mt-1.5 text-[11.5px] text-[#8E94A4]">
+                      Turns research you already paid for into a Lean proof, verifies it and files it — the
+                      rest of the chain is free and runs locally.
+                    </p>
+                  </>
+                )}
+              </div>
             )}
 
             {mode === 'rna' && (
@@ -205,6 +252,8 @@ export const AgentArmyMissionControl: React.FC<AgentArmyMissionControlProps> = (
                         mode,
                         topic: mode === 'topic' ? topic.trim() : undefined,
                         domain: mode === 'weakest' ? domain : undefined,
+                        reportId:
+                          mode === 'report' ? reportId || reports[0]?.id : undefined,
                       })
                     }
                   >
