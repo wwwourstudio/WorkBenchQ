@@ -448,6 +448,8 @@ export const ConnectedViewportTab: React.FC<{
         modality={slice.modality}
         onChangeModality={simulationStore.setModality}
         onInjectAnomaly={simulationStore.injectFreeWillAnomaly}
+        onRunExperiment={(lever, ticks) => simulationStore.runLatticeExperiment(lever, ticks)}
+        onApplyLever={simulationStore.applyLatticeLever}
         wgpuAdapterName={wgpuAdapterName}
         webgpuPrecompileStatus={slice.webgpuPrecompileStatus}
         webgpuPrecompileReport={slice.webgpuPrecompileReport}
@@ -507,6 +509,8 @@ export const ConnectedQuantumHardwareTab: React.FC<{
   onShowToast,
 }) => {
   const localFleetNodes = useSimSelector((s) => s.localFleetNodes);
+  const composerQasm = useSimSelector((s) => s.qasmSource);
+  const composerShots = useSimSelector((s) => s.shots);
   const fleetNodes = activeMesh ? meshNodes : localFleetNodes;
 
   const [selectedIds, setSelectedIds] = useState<string[]>([
@@ -717,6 +721,8 @@ export const ConnectedQuantumHardwareTab: React.FC<{
         onOpenPricing={onOpenPricing}
         onNavigateTab={onNavigateTab}
         onShowToast={onShowToast}
+        composerQasm={composerQasm}
+        composerShots={composerShots}
       />
     </Suspense>
   );
@@ -1046,6 +1052,7 @@ export const ConnectedMeshTab: React.FC<{
           simulationStore.triggerMeshBitFlip(fleetNodes, nodeId, ctx, flipOpts)
         }
         onFlipAllLogicalX={() => simulationStore.flipAllLogicalXSuperQpu(fleetNodes, ctx)}
+        onRunChaosDrill={(drillOpts) => simulationStore.runMeshChaosDrill(fleetNodes, drillOpts)}
         onOpenQpuWizard={onOpenQpuWizard}
         onOpenMeshSync={onOpenMeshSync}
         onOpenCompiler={onOpenCompiler}

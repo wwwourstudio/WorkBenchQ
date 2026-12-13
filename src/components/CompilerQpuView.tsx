@@ -66,6 +66,7 @@ import { runFullNeuroQuantumAnalysis } from '../engine/neuralQuantumEngine';
 import { getWorkbenchSessionId } from '../lib/sessionId';
 
 import { OpenQasmExportModal } from './OpenQasmExportModal';
+import { CircuitStepDebugger } from './CircuitStepDebugger';
 
 const BlochSphereModal = lazy(() =>
   import('./BlochSphereModal').then((m) => ({ default: m.BlochSphereModal })),
@@ -205,6 +206,8 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
 
   // Composer Grid & Transpiler state
   const [activeGate, setActiveGate] = useState<CircuitGateKind>('H');
+  const [debugStep, setDebugStep] = useState<number | null>(null);
+  const [debugPlaying, setDebugPlaying] = useState(false);
   const [activeAngleRad, setActiveAngleRad] = useState<number>(Math.PI / 4);
   const [dialect, setDialect] = useState<DialectKind>('openqasm3');
   const [telemetryTab, setTelemetryTab] = useState<'shots' | 'density' | 'pulse'>('shots');
@@ -824,6 +827,8 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
                         const isTarget = op && op.targetQubit === qIdx;
                         const targetGlyph =
                           op?.gate === 'CZ' ? 'Z' : op?.gate === 'SWAP' ? '×' : '⊕';
+                        const debugFuture = debugStep !== null && colIdx >= debugStep;
+                        const debugCurrent = debugStep !== null && colIdx === debugStep - 1;
                         return (
                           <button
                             key={colIdx}
@@ -834,7 +839,9 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
                                 ? `Click to remove ${op.gate}${op.angleRad !== undefined ? `(${op.angleRad.toFixed(2)})` : ''}`
                                 : `Place ${activeGate} at q[${qIdx}], step t${colIdx}`
                             }
-                            className={`relative z-10 flex h-10 sm:h-8 flex-1 items-center justify-center rounded border transition-colors ${
+                            className={`relative z-10 flex h-10 sm:h-8 flex-1 items-center justify-center rounded border transition-[colors,opacity] ${
+                              debugFuture ? 'opacity-30' : ''
+                            } ${debugCurrent && op ? 'ring-1 ring-accent-muted' : ''} ${
                               op
                                 ? isTarget
                                   ? 'border-emerald-500/60 bg-emerald-950/75 text-emerald-300'
@@ -853,6 +860,14 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
                 ))}
               </div>
             </div>
+
+            <CircuitStepDebugger
+              qasmSource={qasmSource}
+              step={debugStep}
+              onStepChange={setDebugStep}
+              playing={debugPlaying}
+              onPlayingChange={setDebugPlaying}
+            />
           </section>
 
           {/* Code & Transpiler (Left) + Execution Readout (Right) */}
@@ -958,8 +973,13 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
               {/* Quiet Transpiler & Quantum Hoare Summary */}
               <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] text-[#8E8E98] tabular-nums">
                 <span>
-                  {transpiled.logicalGates} → {transpiled.nativeGates} native gates · -
-                  {transpiled.estimatedSwapSavingsPct}% SWAPs · {qirArtifact.byteLength} B .bc
+                  {transpiled.logicalGates} → {transpiled.nativeGates} native gates ·{' '}
+                  {transpiled.estimatedSwapSavingsPct > 0
+                    ? `${transpiled.estimatedSwaps} SWAPs (−${transpiled.estimatedSwapSavingsPct}% vs naive)`
+                    : transpiled.estimatedSwaps === 0
+                      ? 'no SWAPs needed'
+                      : `${transpiled.estimatedSwaps} SWAPs`}{' '}
+                  · {qirArtifact.byteLength} B .bc
                 </span>
                 <span className={transpiled.hoareMonotonic ? 'text-emerald-400' : 'text-amber-400'}>
                   QHoare {transpiled.hoarePostExpectation} ≤ {transpiled.hoarePreExpectation}

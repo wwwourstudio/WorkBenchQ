@@ -89,6 +89,16 @@ import {
   syncSupercomputerWithFleet,
 } from '../engine/meshSupercomputerEngine';
 import {
+  type ChaosDrillResult,
+  type ChaosIntensity,
+  runMeshChaosDrill as runMeshChaosDrillEngine,
+} from '../engine/meshChaosDrill';
+import {
+  type LatticeExperimentResult,
+  type LatticeLever,
+  summarizeArm,
+} from '../engine/latticeExperiment';
+import {
   webgpuPipelineCache,
   type WebGpuPrecompileReport,
 } from '../engine/webgpuPipelineCache';
@@ -1042,6 +1052,95 @@ class SimulationStore {
       maxResyncTicks: p.maxResyncTicks,
     });
     this.onToast?.(`Applied ${p.label} envelope`);
+  };
+
+  /**
+   * 4D Lattice A/B experiment: N ticks on current settings, then N ticks with one lever applied.
+   * Settings are restored afterwards unless keepChange is true.
+   */
+  runLatticeExperiment = async (
+    lever: LatticeLever,
+    ticksPerArm: number,
+    keepChange = false,
+  ): Promise<LatticeExperimentResult> => {
+    const wasPlaying = this.state.isPlaying;
+    if (wasPlaying) this.setIsPlaying(false);
+    const prevEnvelope = this.state.envelope;
+    const prevRegime = this.state.regime;
+    const n = Math.max(2, Math.min(60, Math.round(ticksPerArm)));
+
+    const runArm = async (): Promise<StepBatchReport[]> => {
+      const reports: StepBatchReport[] = [];
+      let guard = 0;
+      while (reports.length < n && guard < n * 40) {
+        guard += 1;
+        const beforeTick = this.state.latestReport?.tick ?? -1;
+        await this.executeSingleTick();
+        const rep = this.state.latestReport;
+        if (rep && rep.tick !== beforeTick) {
+          reports.push(rep);
+        } else {
+          await new Promise((resolve) => globalThis.setTimeout(resolve, 16));
+        }
+      }
+      return reports;
+    };
+
+    try {
+      const baseline = await runArm();
+      if (lever === 'tight_envelope' || lever === 'throughput_envelope') {
+        const p = ENVELOPE_PRESETS[lever === 'tight_envelope' ? 'tight' : 'throughput'];
+        this.updateEnvelope({
+          epsQ15: p.epsQ15,
+          maxDeltaQ15: p.maxDeltaQ15,
+          maxResyncTicks: p.maxResyncTicks,
+        });
+      } else if (lever === 'chaotic_regime') {
+        this.setRegime('chaotic');
+      } else if (lever === 'local_regime') {
+        this.setRegime('local');
+      } else {
+        this.injectFreeWillAnomaly();
+      }
+      const treatment = await runArm();
+      if (!keepChange) {
+        this.updateEnvelope({
+          epsQ15: prevEnvelope.epsQ15,
+          maxDeltaQ15: prevEnvelope.maxDeltaQ15,
+          maxResyncTicks: prevEnvelope.maxResyncTicks,
+        });
+        this.setRegime(prevRegime);
+      }
+      return {
+        lever,
+        ticksPerArm: n,
+        baseline: summarizeArm(baseline),
+        treatment: summarizeArm(treatment),
+        kept: keepChange,
+        finishedAt: Date.now(),
+      };
+    } finally {
+      if (wasPlaying) this.setIsPlaying(true);
+    }
+  };
+
+  applyLatticeLever = (lever: LatticeLever): void => {
+    if (lever === 'tight_envelope') this.applyPreset('tight');
+    else if (lever === 'throughput_envelope') this.applyPreset('throughput');
+    else if (lever === 'chaotic_regime') this.setRegime('chaotic');
+    else if (lever === 'local_regime') this.setRegime('local');
+    else this.injectFreeWillAnomaly();
+  };
+
+  /** Sandboxed fault storm against a copy of the mesh: no billing, live register untouched. */
+  runMeshChaosDrill = (
+    fleetNodes: ConnectedQpuNode[],
+    options: { rounds: number; intensity: ChaosIntensity; seed?: number },
+  ): ChaosDrillResult | null => {
+    const s = this.state;
+    if (s.superQpuState.patches.length === 0) return null;
+    const fleet = this.activeFleetCache.length > 0 ? this.activeFleetCache : fleetNodes;
+    return runMeshChaosDrillEngine(s.superQpuState, fleet, s.jepaState, options);
   };
 
   resetStream = (): void => {
