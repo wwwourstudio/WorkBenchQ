@@ -15,6 +15,7 @@ Vectors stay inside the documented contract: Q15 operands in [-32768, 32767], ga
 Line format (whitespace separated, `#` starts a comment):
   mul  <a> <b> <out>
   step <pred> <target> <alpha> <out>
+  r3   <delta> <max_delta> <pred> <code> <decoded> <applied>   (Zeptoverse 3-bit residual wire)
   loop <seed> <eps> <max_sq> <min_margin> <alpha> <cap> | <state,..> | <target,..> | <weights,..>
        | <pred,..> | <sq_err,..> | <accum,..> | <diverge,..> | <resync,..> | <digest_hex>
 """
@@ -24,13 +25,24 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Iterator, List, Tuple
 
-from q15_core import Q15_MAX, Q15_MIN, clamp_step_q15, jepa_batch_closed_loop_cpu, mul_q15
+from q15_core import (
+    Q15_MAX,
+    Q15_MIN,
+    apply_residual3,
+    clamp_step_q15,
+    decode_residual3,
+    encode_residual3,
+    jepa_batch_closed_loop_cpu,
+    mul_q15,
+)
 
 SCHEMA = "q15_conformance_v1"
 CORNERS = [Q15_MIN, -32767, -16385, -16384, -16383, -2, -1, 0, 1, 2, 16383, 16384, 16385, 32766, Q15_MAX]
 ALPHAS = [0, 1, 1024, 8192, 16384, 32767]
 LEAN_RANDOM_MUL = 120
 LEAN_RANDOM_STEP = 120
+LEAN_RANDOM_R3 = 120
+R3_ENVELOPES = [1, 2, 3, 5, 6, 64, 100, 512, 1000, 4096, 32767]
 
 
 class SplitMix32:
@@ -76,6 +88,30 @@ def step_cases() -> Tuple[List[Tuple[int, int, int, int]], List[Tuple[int, int, 
     for _ in range(2000):
         p, t, a = rng.q15(), rng.q15(), rng.gain()
         rand.append((p, t, a, clamp_step_q15(p, t, a)))
+    return corners, rand
+
+
+R3Case = Tuple[int, int, int, int, int, int]
+
+
+def r3_case(d: int, m: int, pred: int) -> R3Case:
+    code = encode_residual3(d, m)
+    return (d, m, pred, code, decode_residual3(code, m), apply_residual3(pred, code, m))
+
+
+def r3_cases() -> Tuple[List[R3Case], List[R3Case]]:
+    corners = []
+    for m in R3_ENVELOPES:
+        ds = sorted({0, 1, -1, m, -m, m + 1, -m - 1, m // 2, -(m // 2), m // 3, -(m // 3), m // 6, -(m // 6)})
+        for d in ds:
+            for pred in (Q15_MIN, 0, Q15_MAX):
+                corners.append(r3_case(d, m, pred))
+    rng = SplitMix32(0x3B17)
+    rand = []
+    for _ in range(2000):
+        m = 1 + rng.below(Q15_MAX)
+        d = rng.below(4 * m + 1) - 2 * m
+        rand.append(r3_case(d, m, rng.q15()))
     return corners, rand
 
 
@@ -140,6 +176,8 @@ def render_vectors() -> str:
     ]
     lines += [f"mul {a} {b} {o}" for a, b, o in mc + mr]
     lines += [f"step {p} {t} {a} {o}" for p, t, a, o in sc + sr]
+    rc, rr = r3_cases()
+    lines += [f"r3 {' '.join(str(x) for x in c)}" for c in rc + rr]
     lines += list(loop_cases())
     return "\n".join(lines) + "\n"
 
@@ -175,6 +213,13 @@ def render_lean() -> str:
         out.append(
             f"example : clampStepQ15 {_lean_int(p)} {_lean_int(t)} {_lean_int(a)} = {_lean_int(o)} := by decide"
         )
+    out.append("")
+    rc, rr = r3_cases()
+    for d, m, pred, code, dec, app in rc + rr[:LEAN_RANDOM_R3]:
+        L = _lean_int
+        out.append(f"example : encodeResidual3 {L(d)} {L(m)} = {L(code)} := by decide")
+        out.append(f"example : decodeResidual3 {L(code)} {L(m)} = {L(dec)} := by decide")
+        out.append(f"example : applyResidual3 {L(pred)} {L(code)} {L(m)} = {L(app)} := by decide")
     out += ["", "end Library.Conformance", ""]
     return "\n".join(out)
 

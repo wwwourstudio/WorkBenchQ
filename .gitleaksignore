@@ -1,0 +1,4 @@
+# Reviewed false positives: sha256 hashes of the public Zeptoverse circuit files, under fields
+# then named "zkey" and "vkey" (renamed since). They are not credentials.
+f23aba9f691784535a1031ccb70fdf6ffbeae1af:zk/artifacts/manifest.json:generic-api-key:21
+f23aba9f691784535a1031ccb70fdf6ffbeae1af:zk/artifacts/manifest.json:generic-api-key:22

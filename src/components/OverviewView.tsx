@@ -55,6 +55,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
   const wireSilencePct = latestReport ? latestReport.silentWirePct.toFixed(1) : '90.6';
   const errorReductionPct = abBenchmark.errorReductionPct.toFixed(1);
   const latestWindow = sealedWindows[sealedWindows.length - 1];
+  const latestProvedMs = [...sealedWindows].reverse().find((w) => w.snarkStatus === 'verified')?.proofLatencyMs ?? null;
 
   // Dynamic comparison points driven by current envelope & benchmark state
   const xLabels = ['16', '64', '128', '256', '512', '1024'];
@@ -356,9 +357,9 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
               </div>
             </div>
             <div className="py-1 sm:pl-4">
-              <div className="text-[11px] text-[#8E8E98]">Async Proof (SNARK Queue)</div>
+              <div className="text-[11px] text-[#8E8E98]">Async Proof (Groth16 receipt)</div>
               <div className="mt-0.5 font-mono text-xs text-white tabular-nums">
-                {latestWindow?.proofLatencyMs ?? 12.6} ms off-thread
+                {latestProvedMs != null ? `${latestProvedMs} ms off-thread` : 'awaiting first receipt'}
               </div>
             </div>
           </div>

@@ -9,6 +9,7 @@ import {
   TileFrame4D,
   TileStatus,
   WgpuAdapterDiagnostics,
+  WireTransition,
 } from '../types/workbench';
 
 import {
@@ -99,20 +100,16 @@ webgpuPipelineCache.registerKernel(LEAP_GATER_KERNEL_REQUEST);
 
 // Canonical Q15 kernel lives in ./q15 (checked against Lean, Python, Rust); re-exported for existing callers.
 export { clampQ15, clampStepQ15, mixU32, mulQ15, Q15_HALF, Q15_MAX, Q15_MIN, quantizeQ15 } from './q15';
-import { clampQ15, mixU32, Q15_MAX } from './q15';
+import { applyResidual3, clampQ15, encodeResidual3, mixU32, Q15_MAX } from './q15';
 
 export function sigmoidQ15(xQ15: number): number {
   const cx = clampQ15(xQ15);
   return clampQ15(Math.trunc((cx + 32768) / 2), 0, Q15_MAX);
 }
 
+/** @deprecated Use `encodeResidual3` from ./q15 (checked against Lean, Python and Rust). */
 export function encodeResidual3Bit(deltaQ15: number, maxDeltaQ15: number): number {
-  if (deltaQ15 === 0) return 0;
-  const safeMax = Math.max(1, maxDeltaQ15);
-  const norm = deltaQ15 / safeMax; // -1..1
-  // Quantize non-zero residual into 7 active 3-bit slots (1..7)
-  const bucket = Math.min(7, Math.max(1, Math.round((norm + 1) * 3) + 1));
-  return bucket;
+  return encodeResidual3(deltaQ15, maxDeltaQ15);
 }
 
 function digestWordsToHex(words: Uint32Array): string {
@@ -512,6 +509,7 @@ export class HybridGaterEngine {
     });
 
     const nextTiles: TileFrame4D[] = new Array(n);
+    const wireTransitions: WireTransition[] = [];
 
     for (let i = 0; i < n; i++) {
       const t = tiles[i];
@@ -537,8 +535,10 @@ export class HybridGaterEngine {
 
       if (isDiv) {
         divergentTileIds.push(t.tileId);
-        nextPred = clampQ15(t.predQ15 + clamped);
-        bits3 = encodeResidual3Bit(clamped, envelope.maxDeltaQ15);
+        // The wire carries only these 3 bits; advance on the decoded value so a receiver holding
+        // nothing but the packet reaches the same prediction (rounding error is re-sent next tick).
+        bits3 = encodeResidual3(clamped, envelope.maxDeltaQ15);
+        nextPred = applyResidual3(t.predQ15, bits3, envelope.maxDeltaQ15);
 
         if (t.ticksSinceAnchor >= envelope.maxResyncTicks) {
           resyncTileIds.push(t.tileId);
@@ -564,6 +564,10 @@ export class HybridGaterEngine {
           anchoredTileIds.push(t.tileId);
           status = 'anchored';
         }
+      }
+
+      if (status !== 'rolled_back') {
+        wireTransitions.push({ tileId: t.tileId, pred: t.predQ15, actual: t.actualQ15, code: bits3 });
       }
 
       const postErr = Math.abs(t.actualQ15 - nextPred);
@@ -604,6 +608,7 @@ export class HybridGaterEngine {
     return {
       report: {
         tick,
+        wireTransitions,
         backend: usedBackend,
         parityVerified,
         gpuDigestHex,

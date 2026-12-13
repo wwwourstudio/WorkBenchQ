@@ -93,6 +93,14 @@ import {
   type WebGpuPrecompileReport,
 } from '../engine/webgpuPipelineCache';
 import '../engine/zeptoGpu';
+import {
+  checkReceipt,
+  forgeReceipt,
+  proveWindow,
+  sampleWindowLanes,
+  toZeptoEnvelope,
+  type ZeptoWindowReceipt,
+} from '../engine/zeptoReceiptClient';
 import { jepaModuleEvolution } from '../engine/jepaModuleEvolution';
 import { isStudioModuleId } from '../engine/jepaModuleRegistry';
 import { createJournalEntry } from '../engine/formalMath';
@@ -291,6 +299,10 @@ class SimulationStore {
   private onBillTokenAction: ((action: TokenActionKey) => Promise<boolean>) | null = null;
   private activeFleetCache: ConnectedQpuNode[] = [];
   private seenOpIds = new Set<string>();
+  /** Groth16 receipts for recent sealed windows, by windowId (kept for re-checks). */
+  private zeptoReceipts = new Map<number, ZeptoWindowReceipt>();
+  private zeptoInFlight = false;
+  private zeptoLastStart = 0;
 
   constructor(initialAutoPlay = true) {
     const baseEnvelope = createDefaultEnvelope();
@@ -354,7 +366,10 @@ class SimulationStore {
       if (this.tickCounter <= 2 || this.tickCounter % 4 === 0) {
         const last = sealedWindows[sealedWindows.length - 1] ?? null;
         const winId = (last?.windowId ?? 0) + 1;
-        sealedWindows.push(sealChainWindow(last, report, envelope, winId));
+        sealedWindows.push({
+          ...sealChainWindow(last, report, envelope, winId),
+          snarkNote: 'sealed during warm-up, before the prover was asked',
+        });
         if (sealedWindows.length > 16) sealedWindows.shift();
         federatedNodes = federatedNodes.map((node) =>
           node.status === 'synchronized'
@@ -910,7 +925,7 @@ class SimulationStore {
       if (nextTick <= 2 || nextTick % 4 === 0) {
         const last = s.sealedWindows[s.sealedWindows.length - 1] ?? null;
         const winId = (last?.windowId ?? 0) + 1;
-        const header = sealChainWindow(last, report, activeEnv, winId);
+        const header = this.requestZeptoReceipt(sealChainWindow(last, report, activeEnv, winId), report, activeEnv);
         nextSealed = [...s.sealedWindows.slice(-15), header];
         nextNodes = s.federatedNodes.map((node) =>
           node.status === 'synchronized'
@@ -1411,6 +1426,52 @@ class SimulationStore {
     this.onToast?.(`Loaded ${loaded.length} tiles from ${sourceLabel}`);
   };
 
+  /** Updates one sealed window by id, if it is still in the visible chain. */
+  private patchWindow(windowId: number, update: Partial<SealedWindowHeader>): void {
+    const { sealedWindows } = this.state;
+    if (!sealedWindows.some((w) => w.windowId === windowId)) return;
+    this.patch({ sealedWindows: sealedWindows.map((w) => (w.windowId === windowId ? { ...w, ...update } : w)) });
+  }
+
+  /**
+   * Sends a sealed window's 3-bit lanes to the Groth16 prover, off the tick loop. One window is in
+   * flight at a time and at most one starts every 4 s; the rest are marked skipped, not faked.
+   */
+  private requestZeptoReceipt(
+    header: SealedWindowHeader,
+    report: StepBatchReport,
+    env: GateEnvelope,
+  ): SealedWindowHeader {
+    const lanes = sampleWindowLanes(report.wireTransitions);
+    const now = Date.now();
+    if (this.zeptoInFlight || now - this.zeptoLastStart < 4000) {
+      return { ...header, snarkStatus: 'skipped', snarkLanes: lanes.length, snarkNote: 'not sampled: one receipt at a time' };
+    }
+    this.zeptoInFlight = true;
+    this.zeptoLastStart = now;
+    void proveWindow(header.windowId, toZeptoEnvelope(env), lanes)
+      .then(({ receipt, ...outcome }) => {
+        if (receipt) {
+          this.zeptoReceipts.set(header.windowId, receipt);
+          for (const id of this.zeptoReceipts.keys()) if (id < header.windowId - 32) this.zeptoReceipts.delete(id);
+        }
+        const current = this.state.sealedWindows.find((w) => w.windowId === header.windowId);
+        // A chaos action may already have marked this window; do not overwrite that.
+        if (current && current.verificationValid) this.patchWindow(header.windowId, outcome);
+      })
+      .finally(() => {
+        this.zeptoInFlight = false;
+      });
+    return { ...header, snarkStatus: 'proving', snarkLanes: lanes.length, snarkNote: undefined };
+  }
+
+  /** Latest window that holds a Groth16 receipt, if any. */
+  private latestReceiptWindow(): SealedWindowHeader | null {
+    const ws = this.state.sealedWindows;
+    for (let i = ws.length - 1; i >= 0; i--) if (this.zeptoReceipts.has(ws[i].windowId)) return ws[i];
+    return null;
+  }
+
   injectTamper = (): void => {
     const { sealedWindows, federatedNodes } = this.state;
     if (sealedWindows.length === 0) return;
@@ -1434,6 +1495,26 @@ class SimulationStore {
       ),
     });
     this.onToast?.('Injected bit-flip tamper: Causal SNARK Auditor rejected window');
+
+    // Also forge the newest real receipt and let the Groth16 verifier judge it.
+    const target = this.latestReceiptWindow();
+    const receipt = target ? this.zeptoReceipts.get(target.windowId) : undefined;
+    if (!target || !receipt) return;
+    void checkReceipt(forgeReceipt(receipt))
+      .then(({ accepted, note }) => {
+        this.patchWindow(target.windowId, {
+          tampered: true,
+          verificationValid: false,
+          snarkStatus: accepted ? 'verified' : 'rejected',
+          snarkNote: accepted ? 'forged receipt was accepted (verifier fault)' : `forged receipt: ${note}`,
+        });
+        this.onToast?.(
+          accepted
+            ? `Window #${target.windowId}: forged receipt was ACCEPTED, check the verifier`
+            : `Window #${target.windowId}: Groth16 verifier rejected the forged receipt`,
+        );
+      })
+      .catch(() => undefined);
   };
 
   injectByzantine = (): void => {
@@ -1456,6 +1537,25 @@ class SimulationStore {
       ),
     });
     this.onToast?.('Injected out-of-envelope Byzantine delta: dropped by 50Q Anchor & Auditor');
+
+    // Ask the prover to certify a packet that lies about one residual: it must refuse.
+    const header = copy[idx];
+    const lanes = sampleWindowLanes(this.state.latestReport?.wireTransitions);
+    if (lanes.length === 0) return;
+    const lane = lanes.findIndex((t) => t.code !== 0);
+    const forged = lanes.map((t, i) =>
+      i === Math.max(0, lane) ? { ...t, code: t.code === 7 ? 1 : 7 } : t,
+    );
+    this.patchWindow(header.windowId, { snarkStatus: 'proving', snarkNote: undefined });
+    void proveWindow(header.windowId, toZeptoEnvelope(this.state.envelope), forged).then((outcome) => {
+      const refused = outcome.snarkStatus === 'rejected';
+      this.patchWindow(header.windowId, {
+        snarkStatus: outcome.snarkStatus,
+        snarkLanes: outcome.snarkLanes,
+        snarkNote: refused ? `prover refused: ${outcome.snarkNote}` : outcome.snarkNote,
+      });
+      if (refused) this.onToast?.(`Window #${header.windowId}: prover refused the lying 3-bit packet`);
+    });
   };
 
   recoverChain = (): void => {
@@ -1479,7 +1579,9 @@ class SimulationStore {
           tampered: false,
           byzantineInjected: false,
           verificationValid: true,
-          snarkStatus: 'verified',
+          // Only a window whose original receipt re-checks below becomes verified again.
+          snarkStatus: this.zeptoReceipts.has(w.windowId) ? 'proving' : 'skipped',
+          snarkNote: this.zeptoReceipts.has(w.windowId) ? undefined : 'no receipt to restore',
         };
       }),
       federatedNodes: federatedNodes.map((n) => ({
@@ -1489,6 +1591,21 @@ class SimulationStore {
       })),
     });
     this.onToast?.('Rolled back to verified anchor and rotated PQC KEM epoch');
+
+    for (const w of this.state.sealedWindows) {
+      const receipt = w.snarkStatus === 'proving' ? this.zeptoReceipts.get(w.windowId) : undefined;
+      if (!receipt) continue;
+      void checkReceipt(receipt)
+        .then(({ accepted, note }) =>
+          this.patchWindow(w.windowId, { snarkStatus: accepted ? 'verified' : 'rejected', snarkNote: note }),
+        )
+        .catch((error) =>
+          this.patchWindow(w.windowId, {
+            snarkStatus: 'unavailable',
+            snarkNote: error instanceof Error ? error.message : 'verifier unreachable',
+          }),
+        );
+    }
   };
 
   runStressTest = async (customWeights?: number[], skipBilling = false): Promise<void> => {

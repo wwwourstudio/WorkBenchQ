@@ -774,4 +774,1418 @@ example : clampStepQ15 5893 32210 21916 = 23494 := by decide
 example : clampStepQ15 (-4285) 27275 2250 = (-2118) := by decide
 example : clampStepQ15 (-16011) (-12843) 18881 = (-14186) := by decide
 
+example : encodeResidual3 (-2) 1 = 1 := by decide
+example : decodeResidual3 1 1 = (-1) := by decide
+example : applyResidual3 (-32768) 1 1 = (-32768) := by decide
+example : encodeResidual3 (-2) 1 = 1 := by decide
+example : decodeResidual3 1 1 = (-1) := by decide
+example : applyResidual3 0 1 1 = (-1) := by decide
+example : encodeResidual3 (-2) 1 = 1 := by decide
+example : decodeResidual3 1 1 = (-1) := by decide
+example : applyResidual3 32767 1 1 = 32766 := by decide
+example : encodeResidual3 (-1) 1 = 1 := by decide
+example : decodeResidual3 1 1 = (-1) := by decide
+example : applyResidual3 (-32768) 1 1 = (-32768) := by decide
+example : encodeResidual3 (-1) 1 = 1 := by decide
+example : decodeResidual3 1 1 = (-1) := by decide
+example : applyResidual3 0 1 1 = (-1) := by decide
+example : encodeResidual3 (-1) 1 = 1 := by decide
+example : decodeResidual3 1 1 = (-1) := by decide
+example : applyResidual3 32767 1 1 = 32766 := by decide
+example : encodeResidual3 0 1 = 0 := by decide
+example : decodeResidual3 0 1 = 0 := by decide
+example : applyResidual3 (-32768) 0 1 = (-32768) := by decide
+example : encodeResidual3 0 1 = 0 := by decide
+example : decodeResidual3 0 1 = 0 := by decide
+example : applyResidual3 0 0 1 = 0 := by decide
+example : encodeResidual3 0 1 = 0 := by decide
+example : decodeResidual3 0 1 = 0 := by decide
+example : applyResidual3 32767 0 1 = 32767 := by decide
+example : encodeResidual3 1 1 = 7 := by decide
+example : decodeResidual3 7 1 = 1 := by decide
+example : applyResidual3 (-32768) 7 1 = (-32767) := by decide
+example : encodeResidual3 1 1 = 7 := by decide
+example : decodeResidual3 7 1 = 1 := by decide
+example : applyResidual3 0 7 1 = 1 := by decide
+example : encodeResidual3 1 1 = 7 := by decide
+example : decodeResidual3 7 1 = 1 := by decide
+example : applyResidual3 32767 7 1 = 32767 := by decide
+example : encodeResidual3 2 1 = 7 := by decide
+example : decodeResidual3 7 1 = 1 := by decide
+example : applyResidual3 (-32768) 7 1 = (-32767) := by decide
+example : encodeResidual3 2 1 = 7 := by decide
+example : decodeResidual3 7 1 = 1 := by decide
+example : applyResidual3 0 7 1 = 1 := by decide
+example : encodeResidual3 2 1 = 7 := by decide
+example : decodeResidual3 7 1 = 1 := by decide
+example : applyResidual3 32767 7 1 = 32767 := by decide
+example : encodeResidual3 (-3) 2 = 1 := by decide
+example : decodeResidual3 1 2 = (-2) := by decide
+example : applyResidual3 (-32768) 1 2 = (-32768) := by decide
+example : encodeResidual3 (-3) 2 = 1 := by decide
+example : decodeResidual3 1 2 = (-2) := by decide
+example : applyResidual3 0 1 2 = (-2) := by decide
+example : encodeResidual3 (-3) 2 = 1 := by decide
+example : decodeResidual3 1 2 = (-2) := by decide
+example : applyResidual3 32767 1 2 = 32765 := by decide
+example : encodeResidual3 (-2) 2 = 1 := by decide
+example : decodeResidual3 1 2 = (-2) := by decide
+example : applyResidual3 (-32768) 1 2 = (-32768) := by decide
+example : encodeResidual3 (-2) 2 = 1 := by decide
+example : decodeResidual3 1 2 = (-2) := by decide
+example : applyResidual3 0 1 2 = (-2) := by decide
+example : encodeResidual3 (-2) 2 = 1 := by decide
+example : decodeResidual3 1 2 = (-2) := by decide
+example : applyResidual3 32767 1 2 = 32765 := by decide
+example : encodeResidual3 (-1) 2 = 3 := by decide
+example : decodeResidual3 3 2 = (-1) := by decide
+example : applyResidual3 (-32768) 3 2 = (-32768) := by decide
+example : encodeResidual3 (-1) 2 = 3 := by decide
+example : decodeResidual3 3 2 = (-1) := by decide
+example : applyResidual3 0 3 2 = (-1) := by decide
+example : encodeResidual3 (-1) 2 = 3 := by decide
+example : decodeResidual3 3 2 = (-1) := by decide
+example : applyResidual3 32767 3 2 = 32766 := by decide
+example : encodeResidual3 0 2 = 0 := by decide
+example : decodeResidual3 0 2 = 0 := by decide
+example : applyResidual3 (-32768) 0 2 = (-32768) := by decide
+example : encodeResidual3 0 2 = 0 := by decide
+example : decodeResidual3 0 2 = 0 := by decide
+example : applyResidual3 0 0 2 = 0 := by decide
+example : encodeResidual3 0 2 = 0 := by decide
+example : decodeResidual3 0 2 = 0 := by decide
+example : applyResidual3 32767 0 2 = 32767 := by decide
+example : encodeResidual3 1 2 = 6 := by decide
+example : decodeResidual3 6 2 = 1 := by decide
+example : applyResidual3 (-32768) 6 2 = (-32767) := by decide
+example : encodeResidual3 1 2 = 6 := by decide
+example : decodeResidual3 6 2 = 1 := by decide
+example : applyResidual3 0 6 2 = 1 := by decide
+example : encodeResidual3 1 2 = 6 := by decide
+example : decodeResidual3 6 2 = 1 := by decide
+example : applyResidual3 32767 6 2 = 32767 := by decide
+example : encodeResidual3 2 2 = 7 := by decide
+example : decodeResidual3 7 2 = 2 := by decide
+example : applyResidual3 (-32768) 7 2 = (-32766) := by decide
+example : encodeResidual3 2 2 = 7 := by decide
+example : decodeResidual3 7 2 = 2 := by decide
+example : applyResidual3 0 7 2 = 2 := by decide
+example : encodeResidual3 2 2 = 7 := by decide
+example : decodeResidual3 7 2 = 2 := by decide
+example : applyResidual3 32767 7 2 = 32767 := by decide
+example : encodeResidual3 3 2 = 7 := by decide
+example : decodeResidual3 7 2 = 2 := by decide
+example : applyResidual3 (-32768) 7 2 = (-32766) := by decide
+example : encodeResidual3 3 2 = 7 := by decide
+example : decodeResidual3 7 2 = 2 := by decide
+example : applyResidual3 0 7 2 = 2 := by decide
+example : encodeResidual3 3 2 = 7 := by decide
+example : decodeResidual3 7 2 = 2 := by decide
+example : applyResidual3 32767 7 2 = 32767 := by decide
+example : encodeResidual3 (-4) 3 = 1 := by decide
+example : decodeResidual3 1 3 = (-3) := by decide
+example : applyResidual3 (-32768) 1 3 = (-32768) := by decide
+example : encodeResidual3 (-4) 3 = 1 := by decide
+example : decodeResidual3 1 3 = (-3) := by decide
+example : applyResidual3 0 1 3 = (-3) := by decide
+example : encodeResidual3 (-4) 3 = 1 := by decide
+example : decodeResidual3 1 3 = (-3) := by decide
+example : applyResidual3 32767 1 3 = 32764 := by decide
+example : encodeResidual3 (-3) 3 = 1 := by decide
+example : decodeResidual3 1 3 = (-3) := by decide
+example : applyResidual3 (-32768) 1 3 = (-32768) := by decide
+example : encodeResidual3 (-3) 3 = 1 := by decide
+example : decodeResidual3 1 3 = (-3) := by decide
+example : applyResidual3 0 1 3 = (-3) := by decide
+example : encodeResidual3 (-3) 3 = 1 := by decide
+example : decodeResidual3 1 3 = (-3) := by decide
+example : applyResidual3 32767 1 3 = 32764 := by decide
+example : encodeResidual3 (-1) 3 = 3 := by decide
+example : decodeResidual3 3 3 = (-1) := by decide
+example : applyResidual3 (-32768) 3 3 = (-32768) := by decide
+example : encodeResidual3 (-1) 3 = 3 := by decide
+example : decodeResidual3 3 3 = (-1) := by decide
+example : applyResidual3 0 3 3 = (-1) := by decide
+example : encodeResidual3 (-1) 3 = 3 := by decide
+example : decodeResidual3 3 3 = (-1) := by decide
+example : applyResidual3 32767 3 3 = 32766 := by decide
+example : encodeResidual3 0 3 = 0 := by decide
+example : decodeResidual3 0 3 = 0 := by decide
+example : applyResidual3 (-32768) 0 3 = (-32768) := by decide
+example : encodeResidual3 0 3 = 0 := by decide
+example : decodeResidual3 0 3 = 0 := by decide
+example : applyResidual3 0 0 3 = 0 := by decide
+example : encodeResidual3 0 3 = 0 := by decide
+example : decodeResidual3 0 3 = 0 := by decide
+example : applyResidual3 32767 0 3 = 32767 := by decide
+example : encodeResidual3 1 3 = 5 := by decide
+example : decodeResidual3 5 3 = 1 := by decide
+example : applyResidual3 (-32768) 5 3 = (-32767) := by decide
+example : encodeResidual3 1 3 = 5 := by decide
+example : decodeResidual3 5 3 = 1 := by decide
+example : applyResidual3 0 5 3 = 1 := by decide
+example : encodeResidual3 1 3 = 5 := by decide
+example : decodeResidual3 5 3 = 1 := by decide
+example : applyResidual3 32767 5 3 = 32767 := by decide
+example : encodeResidual3 3 3 = 7 := by decide
+example : decodeResidual3 7 3 = 3 := by decide
+example : applyResidual3 (-32768) 7 3 = (-32765) := by decide
+example : encodeResidual3 3 3 = 7 := by decide
+example : decodeResidual3 7 3 = 3 := by decide
+example : applyResidual3 0 7 3 = 3 := by decide
+example : encodeResidual3 3 3 = 7 := by decide
+example : decodeResidual3 7 3 = 3 := by decide
+example : applyResidual3 32767 7 3 = 32767 := by decide
+example : encodeResidual3 4 3 = 7 := by decide
+example : decodeResidual3 7 3 = 3 := by decide
+example : applyResidual3 (-32768) 7 3 = (-32765) := by decide
+example : encodeResidual3 4 3 = 7 := by decide
+example : decodeResidual3 7 3 = 3 := by decide
+example : applyResidual3 0 7 3 = 3 := by decide
+example : encodeResidual3 4 3 = 7 := by decide
+example : decodeResidual3 7 3 = 3 := by decide
+example : applyResidual3 32767 7 3 = 32767 := by decide
+example : encodeResidual3 (-6) 5 = 1 := by decide
+example : decodeResidual3 1 5 = (-5) := by decide
+example : applyResidual3 (-32768) 1 5 = (-32768) := by decide
+example : encodeResidual3 (-6) 5 = 1 := by decide
+example : decodeResidual3 1 5 = (-5) := by decide
+example : applyResidual3 0 1 5 = (-5) := by decide
+example : encodeResidual3 (-6) 5 = 1 := by decide
+example : decodeResidual3 1 5 = (-5) := by decide
+example : applyResidual3 32767 1 5 = 32762 := by decide
+example : encodeResidual3 (-5) 5 = 1 := by decide
+example : decodeResidual3 1 5 = (-5) := by decide
+example : applyResidual3 (-32768) 1 5 = (-32768) := by decide
+example : encodeResidual3 (-5) 5 = 1 := by decide
+example : decodeResidual3 1 5 = (-5) := by decide
+example : applyResidual3 0 1 5 = (-5) := by decide
+example : encodeResidual3 (-5) 5 = 1 := by decide
+example : decodeResidual3 1 5 = (-5) := by decide
+example : applyResidual3 32767 1 5 = 32762 := by decide
+example : encodeResidual3 (-2) 5 = 3 := by decide
+example : decodeResidual3 3 5 = (-2) := by decide
+example : applyResidual3 (-32768) 3 5 = (-32768) := by decide
+example : encodeResidual3 (-2) 5 = 3 := by decide
+example : decodeResidual3 3 5 = (-2) := by decide
+example : applyResidual3 0 3 5 = (-2) := by decide
+example : encodeResidual3 (-2) 5 = 3 := by decide
+example : decodeResidual3 3 5 = (-2) := by decide
+example : applyResidual3 32767 3 5 = 32765 := by decide
+example : encodeResidual3 (-1) 5 = 3 := by decide
+example : decodeResidual3 3 5 = (-2) := by decide
+example : applyResidual3 (-32768) 3 5 = (-32768) := by decide
+example : encodeResidual3 (-1) 5 = 3 := by decide
+example : decodeResidual3 3 5 = (-2) := by decide
+example : applyResidual3 0 3 5 = (-2) := by decide
+example : encodeResidual3 (-1) 5 = 3 := by decide
+example : decodeResidual3 3 5 = (-2) := by decide
+example : applyResidual3 32767 3 5 = 32765 := by decide
+example : encodeResidual3 0 5 = 0 := by decide
+example : decodeResidual3 0 5 = 0 := by decide
+example : applyResidual3 (-32768) 0 5 = (-32768) := by decide
+example : encodeResidual3 0 5 = 0 := by decide
+example : decodeResidual3 0 5 = 0 := by decide
+example : applyResidual3 0 0 5 = 0 := by decide
+example : encodeResidual3 0 5 = 0 := by decide
+example : decodeResidual3 0 5 = 0 := by decide
+example : applyResidual3 32767 0 5 = 32767 := by decide
+example : encodeResidual3 1 5 = 5 := by decide
+example : decodeResidual3 5 5 = 1 := by decide
+example : applyResidual3 (-32768) 5 5 = (-32767) := by decide
+example : encodeResidual3 1 5 = 5 := by decide
+example : decodeResidual3 5 5 = 1 := by decide
+example : applyResidual3 0 5 5 = 1 := by decide
+example : encodeResidual3 1 5 = 5 := by decide
+example : decodeResidual3 5 5 = 1 := by decide
+example : applyResidual3 32767 5 5 = 32767 := by decide
+example : encodeResidual3 2 5 = 5 := by decide
+example : decodeResidual3 5 5 = 1 := by decide
+example : applyResidual3 (-32768) 5 5 = (-32767) := by decide
+example : encodeResidual3 2 5 = 5 := by decide
+example : decodeResidual3 5 5 = 1 := by decide
+example : applyResidual3 0 5 5 = 1 := by decide
+example : encodeResidual3 2 5 = 5 := by decide
+example : decodeResidual3 5 5 = 1 := by decide
+example : applyResidual3 32767 5 5 = 32767 := by decide
+example : encodeResidual3 5 5 = 7 := by decide
+example : decodeResidual3 7 5 = 5 := by decide
+example : applyResidual3 (-32768) 7 5 = (-32763) := by decide
+example : encodeResidual3 5 5 = 7 := by decide
+example : decodeResidual3 7 5 = 5 := by decide
+example : applyResidual3 0 7 5 = 5 := by decide
+example : encodeResidual3 5 5 = 7 := by decide
+example : decodeResidual3 7 5 = 5 := by decide
+example : applyResidual3 32767 7 5 = 32767 := by decide
+example : encodeResidual3 6 5 = 7 := by decide
+example : decodeResidual3 7 5 = 5 := by decide
+example : applyResidual3 (-32768) 7 5 = (-32763) := by decide
+example : encodeResidual3 6 5 = 7 := by decide
+example : decodeResidual3 7 5 = 5 := by decide
+example : applyResidual3 0 7 5 = 5 := by decide
+example : encodeResidual3 6 5 = 7 := by decide
+example : decodeResidual3 7 5 = 5 := by decide
+example : applyResidual3 32767 7 5 = 32767 := by decide
+example : encodeResidual3 (-7) 6 = 1 := by decide
+example : decodeResidual3 1 6 = (-6) := by decide
+example : applyResidual3 (-32768) 1 6 = (-32768) := by decide
+example : encodeResidual3 (-7) 6 = 1 := by decide
+example : decodeResidual3 1 6 = (-6) := by decide
+example : applyResidual3 0 1 6 = (-6) := by decide
+example : encodeResidual3 (-7) 6 = 1 := by decide
+example : decodeResidual3 1 6 = (-6) := by decide
+example : applyResidual3 32767 1 6 = 32761 := by decide
+example : encodeResidual3 (-6) 6 = 1 := by decide
+example : decodeResidual3 1 6 = (-6) := by decide
+example : applyResidual3 (-32768) 1 6 = (-32768) := by decide
+example : encodeResidual3 (-6) 6 = 1 := by decide
+example : decodeResidual3 1 6 = (-6) := by decide
+example : applyResidual3 0 1 6 = (-6) := by decide
+example : encodeResidual3 (-6) 6 = 1 := by decide
+example : decodeResidual3 1 6 = (-6) := by decide
+example : applyResidual3 32767 1 6 = 32761 := by decide
+example : encodeResidual3 (-3) 6 = 3 := by decide
+example : decodeResidual3 3 6 = (-2) := by decide
+example : applyResidual3 (-32768) 3 6 = (-32768) := by decide
+example : encodeResidual3 (-3) 6 = 3 := by decide
+example : decodeResidual3 3 6 = (-2) := by decide
+example : applyResidual3 0 3 6 = (-2) := by decide
+example : encodeResidual3 (-3) 6 = 3 := by decide
+example : decodeResidual3 3 6 = (-2) := by decide
+example : applyResidual3 32767 3 6 = 32765 := by decide
+example : encodeResidual3 (-2) 6 = 3 := by decide
+example : decodeResidual3 3 6 = (-2) := by decide
+example : applyResidual3 (-32768) 3 6 = (-32768) := by decide
+example : encodeResidual3 (-2) 6 = 3 := by decide
+example : decodeResidual3 3 6 = (-2) := by decide
+example : applyResidual3 0 3 6 = (-2) := by decide
+example : encodeResidual3 (-2) 6 = 3 := by decide
+example : decodeResidual3 3 6 = (-2) := by decide
+example : applyResidual3 32767 3 6 = 32765 := by decide
+example : encodeResidual3 (-1) 6 = 4 := by decide
+example : decodeResidual3 4 6 = 0 := by decide
+example : applyResidual3 (-32768) 4 6 = (-32768) := by decide
+example : encodeResidual3 (-1) 6 = 4 := by decide
+example : decodeResidual3 4 6 = 0 := by decide
+example : applyResidual3 0 4 6 = 0 := by decide
+example : encodeResidual3 (-1) 6 = 4 := by decide
+example : decodeResidual3 4 6 = 0 := by decide
+example : applyResidual3 32767 4 6 = 32767 := by decide
+example : encodeResidual3 0 6 = 0 := by decide
+example : decodeResidual3 0 6 = 0 := by decide
+example : applyResidual3 (-32768) 0 6 = (-32768) := by decide
+example : encodeResidual3 0 6 = 0 := by decide
+example : decodeResidual3 0 6 = 0 := by decide
+example : applyResidual3 0 0 6 = 0 := by decide
+example : encodeResidual3 0 6 = 0 := by decide
+example : decodeResidual3 0 6 = 0 := by decide
+example : applyResidual3 32767 0 6 = 32767 := by decide
+example : encodeResidual3 1 6 = 5 := by decide
+example : decodeResidual3 5 6 = 2 := by decide
+example : applyResidual3 (-32768) 5 6 = (-32766) := by decide
+example : encodeResidual3 1 6 = 5 := by decide
+example : decodeResidual3 5 6 = 2 := by decide
+example : applyResidual3 0 5 6 = 2 := by decide
+example : encodeResidual3 1 6 = 5 := by decide
+example : decodeResidual3 5 6 = 2 := by decide
+example : applyResidual3 32767 5 6 = 32767 := by decide
+example : encodeResidual3 2 6 = 5 := by decide
+example : decodeResidual3 5 6 = 2 := by decide
+example : applyResidual3 (-32768) 5 6 = (-32766) := by decide
+example : encodeResidual3 2 6 = 5 := by decide
+example : decodeResidual3 5 6 = 2 := by decide
+example : applyResidual3 0 5 6 = 2 := by decide
+example : encodeResidual3 2 6 = 5 := by decide
+example : decodeResidual3 5 6 = 2 := by decide
+example : applyResidual3 32767 5 6 = 32767 := by decide
+example : encodeResidual3 3 6 = 6 := by decide
+example : decodeResidual3 6 6 = 4 := by decide
+example : applyResidual3 (-32768) 6 6 = (-32764) := by decide
+example : encodeResidual3 3 6 = 6 := by decide
+example : decodeResidual3 6 6 = 4 := by decide
+example : applyResidual3 0 6 6 = 4 := by decide
+example : encodeResidual3 3 6 = 6 := by decide
+example : decodeResidual3 6 6 = 4 := by decide
+example : applyResidual3 32767 6 6 = 32767 := by decide
+example : encodeResidual3 6 6 = 7 := by decide
+example : decodeResidual3 7 6 = 6 := by decide
+example : applyResidual3 (-32768) 7 6 = (-32762) := by decide
+example : encodeResidual3 6 6 = 7 := by decide
+example : decodeResidual3 7 6 = 6 := by decide
+example : applyResidual3 0 7 6 = 6 := by decide
+example : encodeResidual3 6 6 = 7 := by decide
+example : decodeResidual3 7 6 = 6 := by decide
+example : applyResidual3 32767 7 6 = 32767 := by decide
+example : encodeResidual3 7 6 = 7 := by decide
+example : decodeResidual3 7 6 = 6 := by decide
+example : applyResidual3 (-32768) 7 6 = (-32762) := by decide
+example : encodeResidual3 7 6 = 7 := by decide
+example : decodeResidual3 7 6 = 6 := by decide
+example : applyResidual3 0 7 6 = 6 := by decide
+example : encodeResidual3 7 6 = 7 := by decide
+example : decodeResidual3 7 6 = 6 := by decide
+example : applyResidual3 32767 7 6 = 32767 := by decide
+example : encodeResidual3 (-65) 64 = 1 := by decide
+example : decodeResidual3 1 64 = (-64) := by decide
+example : applyResidual3 (-32768) 1 64 = (-32768) := by decide
+example : encodeResidual3 (-65) 64 = 1 := by decide
+example : decodeResidual3 1 64 = (-64) := by decide
+example : applyResidual3 0 1 64 = (-64) := by decide
+example : encodeResidual3 (-65) 64 = 1 := by decide
+example : decodeResidual3 1 64 = (-64) := by decide
+example : applyResidual3 32767 1 64 = 32703 := by decide
+example : encodeResidual3 (-64) 64 = 1 := by decide
+example : decodeResidual3 1 64 = (-64) := by decide
+example : applyResidual3 (-32768) 1 64 = (-32768) := by decide
+example : encodeResidual3 (-64) 64 = 1 := by decide
+example : decodeResidual3 1 64 = (-64) := by decide
+example : applyResidual3 0 1 64 = (-64) := by decide
+example : encodeResidual3 (-64) 64 = 1 := by decide
+example : decodeResidual3 1 64 = (-64) := by decide
+example : applyResidual3 32767 1 64 = 32703 := by decide
+example : encodeResidual3 (-32) 64 = 3 := by decide
+example : decodeResidual3 3 64 = (-22) := by decide
+example : applyResidual3 (-32768) 3 64 = (-32768) := by decide
+example : encodeResidual3 (-32) 64 = 3 := by decide
+example : decodeResidual3 3 64 = (-22) := by decide
+example : applyResidual3 0 3 64 = (-22) := by decide
+example : encodeResidual3 (-32) 64 = 3 := by decide
+example : decodeResidual3 3 64 = (-22) := by decide
+example : applyResidual3 32767 3 64 = 32745 := by decide
+example : encodeResidual3 (-21) 64 = 3 := by decide
+example : decodeResidual3 3 64 = (-22) := by decide
+example : applyResidual3 (-32768) 3 64 = (-32768) := by decide
+example : encodeResidual3 (-21) 64 = 3 := by decide
+example : decodeResidual3 3 64 = (-22) := by decide
+example : applyResidual3 0 3 64 = (-22) := by decide
+example : encodeResidual3 (-21) 64 = 3 := by decide
+example : decodeResidual3 3 64 = (-22) := by decide
+example : applyResidual3 32767 3 64 = 32745 := by decide
+example : encodeResidual3 (-10) 64 = 4 := by decide
+example : decodeResidual3 4 64 = 0 := by decide
+example : applyResidual3 (-32768) 4 64 = (-32768) := by decide
+example : encodeResidual3 (-10) 64 = 4 := by decide
+example : decodeResidual3 4 64 = 0 := by decide
+example : applyResidual3 0 4 64 = 0 := by decide
+example : encodeResidual3 (-10) 64 = 4 := by decide
+example : decodeResidual3 4 64 = 0 := by decide
+example : applyResidual3 32767 4 64 = 32767 := by decide
+example : encodeResidual3 (-1) 64 = 4 := by decide
+example : decodeResidual3 4 64 = 0 := by decide
+example : applyResidual3 (-32768) 4 64 = (-32768) := by decide
+example : encodeResidual3 (-1) 64 = 4 := by decide
+example : decodeResidual3 4 64 = 0 := by decide
+example : applyResidual3 0 4 64 = 0 := by decide
+example : encodeResidual3 (-1) 64 = 4 := by decide
+example : decodeResidual3 4 64 = 0 := by decide
+example : applyResidual3 32767 4 64 = 32767 := by decide
+example : encodeResidual3 0 64 = 0 := by decide
+example : decodeResidual3 0 64 = 0 := by decide
+example : applyResidual3 (-32768) 0 64 = (-32768) := by decide
+example : encodeResidual3 0 64 = 0 := by decide
+example : decodeResidual3 0 64 = 0 := by decide
+example : applyResidual3 0 0 64 = 0 := by decide
+example : encodeResidual3 0 64 = 0 := by decide
+example : decodeResidual3 0 64 = 0 := by decide
+example : applyResidual3 32767 0 64 = 32767 := by decide
+example : encodeResidual3 1 64 = 4 := by decide
+example : decodeResidual3 4 64 = 0 := by decide
+example : applyResidual3 (-32768) 4 64 = (-32768) := by decide
+example : encodeResidual3 1 64 = 4 := by decide
+example : decodeResidual3 4 64 = 0 := by decide
+example : applyResidual3 0 4 64 = 0 := by decide
+example : encodeResidual3 1 64 = 4 := by decide
+example : decodeResidual3 4 64 = 0 := by decide
+example : applyResidual3 32767 4 64 = 32767 := by decide
+example : encodeResidual3 10 64 = 4 := by decide
+example : decodeResidual3 4 64 = 0 := by decide
+example : applyResidual3 (-32768) 4 64 = (-32768) := by decide
+example : encodeResidual3 10 64 = 4 := by decide
+example : decodeResidual3 4 64 = 0 := by decide
+example : applyResidual3 0 4 64 = 0 := by decide
+example : encodeResidual3 10 64 = 4 := by decide
+example : decodeResidual3 4 64 = 0 := by decide
+example : applyResidual3 32767 4 64 = 32767 := by decide
+example : encodeResidual3 21 64 = 5 := by decide
+example : decodeResidual3 5 64 = 21 := by decide
+example : applyResidual3 (-32768) 5 64 = (-32747) := by decide
+example : encodeResidual3 21 64 = 5 := by decide
+example : decodeResidual3 5 64 = 21 := by decide
+example : applyResidual3 0 5 64 = 21 := by decide
+example : encodeResidual3 21 64 = 5 := by decide
+example : decodeResidual3 5 64 = 21 := by decide
+example : applyResidual3 32767 5 64 = 32767 := by decide
+example : encodeResidual3 32 64 = 6 := by decide
+example : decodeResidual3 6 64 = 42 := by decide
+example : applyResidual3 (-32768) 6 64 = (-32726) := by decide
+example : encodeResidual3 32 64 = 6 := by decide
+example : decodeResidual3 6 64 = 42 := by decide
+example : applyResidual3 0 6 64 = 42 := by decide
+example : encodeResidual3 32 64 = 6 := by decide
+example : decodeResidual3 6 64 = 42 := by decide
+example : applyResidual3 32767 6 64 = 32767 := by decide
+example : encodeResidual3 64 64 = 7 := by decide
+example : decodeResidual3 7 64 = 64 := by decide
+example : applyResidual3 (-32768) 7 64 = (-32704) := by decide
+example : encodeResidual3 64 64 = 7 := by decide
+example : decodeResidual3 7 64 = 64 := by decide
+example : applyResidual3 0 7 64 = 64 := by decide
+example : encodeResidual3 64 64 = 7 := by decide
+example : decodeResidual3 7 64 = 64 := by decide
+example : applyResidual3 32767 7 64 = 32767 := by decide
+example : encodeResidual3 65 64 = 7 := by decide
+example : decodeResidual3 7 64 = 64 := by decide
+example : applyResidual3 (-32768) 7 64 = (-32704) := by decide
+example : encodeResidual3 65 64 = 7 := by decide
+example : decodeResidual3 7 64 = 64 := by decide
+example : applyResidual3 0 7 64 = 64 := by decide
+example : encodeResidual3 65 64 = 7 := by decide
+example : decodeResidual3 7 64 = 64 := by decide
+example : applyResidual3 32767 7 64 = 32767 := by decide
+example : encodeResidual3 (-101) 100 = 1 := by decide
+example : decodeResidual3 1 100 = (-100) := by decide
+example : applyResidual3 (-32768) 1 100 = (-32768) := by decide
+example : encodeResidual3 (-101) 100 = 1 := by decide
+example : decodeResidual3 1 100 = (-100) := by decide
+example : applyResidual3 0 1 100 = (-100) := by decide
+example : encodeResidual3 (-101) 100 = 1 := by decide
+example : decodeResidual3 1 100 = (-100) := by decide
+example : applyResidual3 32767 1 100 = 32667 := by decide
+example : encodeResidual3 (-100) 100 = 1 := by decide
+example : decodeResidual3 1 100 = (-100) := by decide
+example : applyResidual3 (-32768) 1 100 = (-32768) := by decide
+example : encodeResidual3 (-100) 100 = 1 := by decide
+example : decodeResidual3 1 100 = (-100) := by decide
+example : applyResidual3 0 1 100 = (-100) := by decide
+example : encodeResidual3 (-100) 100 = 1 := by decide
+example : decodeResidual3 1 100 = (-100) := by decide
+example : applyResidual3 32767 1 100 = 32667 := by decide
+example : encodeResidual3 (-50) 100 = 3 := by decide
+example : decodeResidual3 3 100 = (-34) := by decide
+example : applyResidual3 (-32768) 3 100 = (-32768) := by decide
+example : encodeResidual3 (-50) 100 = 3 := by decide
+example : decodeResidual3 3 100 = (-34) := by decide
+example : applyResidual3 0 3 100 = (-34) := by decide
+example : encodeResidual3 (-50) 100 = 3 := by decide
+example : decodeResidual3 3 100 = (-34) := by decide
+example : applyResidual3 32767 3 100 = 32733 := by decide
+example : encodeResidual3 (-33) 100 = 3 := by decide
+example : decodeResidual3 3 100 = (-34) := by decide
+example : applyResidual3 (-32768) 3 100 = (-32768) := by decide
+example : encodeResidual3 (-33) 100 = 3 := by decide
+example : decodeResidual3 3 100 = (-34) := by decide
+example : applyResidual3 0 3 100 = (-34) := by decide
+example : encodeResidual3 (-33) 100 = 3 := by decide
+example : decodeResidual3 3 100 = (-34) := by decide
+example : applyResidual3 32767 3 100 = 32733 := by decide
+example : encodeResidual3 (-16) 100 = 4 := by decide
+example : decodeResidual3 4 100 = 0 := by decide
+example : applyResidual3 (-32768) 4 100 = (-32768) := by decide
+example : encodeResidual3 (-16) 100 = 4 := by decide
+example : decodeResidual3 4 100 = 0 := by decide
+example : applyResidual3 0 4 100 = 0 := by decide
+example : encodeResidual3 (-16) 100 = 4 := by decide
+example : decodeResidual3 4 100 = 0 := by decide
+example : applyResidual3 32767 4 100 = 32767 := by decide
+example : encodeResidual3 (-1) 100 = 4 := by decide
+example : decodeResidual3 4 100 = 0 := by decide
+example : applyResidual3 (-32768) 4 100 = (-32768) := by decide
+example : encodeResidual3 (-1) 100 = 4 := by decide
+example : decodeResidual3 4 100 = 0 := by decide
+example : applyResidual3 0 4 100 = 0 := by decide
+example : encodeResidual3 (-1) 100 = 4 := by decide
+example : decodeResidual3 4 100 = 0 := by decide
+example : applyResidual3 32767 4 100 = 32767 := by decide
+example : encodeResidual3 0 100 = 0 := by decide
+example : decodeResidual3 0 100 = 0 := by decide
+example : applyResidual3 (-32768) 0 100 = (-32768) := by decide
+example : encodeResidual3 0 100 = 0 := by decide
+example : decodeResidual3 0 100 = 0 := by decide
+example : applyResidual3 0 0 100 = 0 := by decide
+example : encodeResidual3 0 100 = 0 := by decide
+example : decodeResidual3 0 100 = 0 := by decide
+example : applyResidual3 32767 0 100 = 32767 := by decide
+example : encodeResidual3 1 100 = 4 := by decide
+example : decodeResidual3 4 100 = 0 := by decide
+example : applyResidual3 (-32768) 4 100 = (-32768) := by decide
+example : encodeResidual3 1 100 = 4 := by decide
+example : decodeResidual3 4 100 = 0 := by decide
+example : applyResidual3 0 4 100 = 0 := by decide
+example : encodeResidual3 1 100 = 4 := by decide
+example : decodeResidual3 4 100 = 0 := by decide
+example : applyResidual3 32767 4 100 = 32767 := by decide
+example : encodeResidual3 16 100 = 4 := by decide
+example : decodeResidual3 4 100 = 0 := by decide
+example : applyResidual3 (-32768) 4 100 = (-32768) := by decide
+example : encodeResidual3 16 100 = 4 := by decide
+example : decodeResidual3 4 100 = 0 := by decide
+example : applyResidual3 0 4 100 = 0 := by decide
+example : encodeResidual3 16 100 = 4 := by decide
+example : decodeResidual3 4 100 = 0 := by decide
+example : applyResidual3 32767 4 100 = 32767 := by decide
+example : encodeResidual3 33 100 = 5 := by decide
+example : decodeResidual3 5 100 = 33 := by decide
+example : applyResidual3 (-32768) 5 100 = (-32735) := by decide
+example : encodeResidual3 33 100 = 5 := by decide
+example : decodeResidual3 5 100 = 33 := by decide
+example : applyResidual3 0 5 100 = 33 := by decide
+example : encodeResidual3 33 100 = 5 := by decide
+example : decodeResidual3 5 100 = 33 := by decide
+example : applyResidual3 32767 5 100 = 32767 := by decide
+example : encodeResidual3 50 100 = 6 := by decide
+example : decodeResidual3 6 100 = 66 := by decide
+example : applyResidual3 (-32768) 6 100 = (-32702) := by decide
+example : encodeResidual3 50 100 = 6 := by decide
+example : decodeResidual3 6 100 = 66 := by decide
+example : applyResidual3 0 6 100 = 66 := by decide
+example : encodeResidual3 50 100 = 6 := by decide
+example : decodeResidual3 6 100 = 66 := by decide
+example : applyResidual3 32767 6 100 = 32767 := by decide
+example : encodeResidual3 100 100 = 7 := by decide
+example : decodeResidual3 7 100 = 100 := by decide
+example : applyResidual3 (-32768) 7 100 = (-32668) := by decide
+example : encodeResidual3 100 100 = 7 := by decide
+example : decodeResidual3 7 100 = 100 := by decide
+example : applyResidual3 0 7 100 = 100 := by decide
+example : encodeResidual3 100 100 = 7 := by decide
+example : decodeResidual3 7 100 = 100 := by decide
+example : applyResidual3 32767 7 100 = 32767 := by decide
+example : encodeResidual3 101 100 = 7 := by decide
+example : decodeResidual3 7 100 = 100 := by decide
+example : applyResidual3 (-32768) 7 100 = (-32668) := by decide
+example : encodeResidual3 101 100 = 7 := by decide
+example : decodeResidual3 7 100 = 100 := by decide
+example : applyResidual3 0 7 100 = 100 := by decide
+example : encodeResidual3 101 100 = 7 := by decide
+example : decodeResidual3 7 100 = 100 := by decide
+example : applyResidual3 32767 7 100 = 32767 := by decide
+example : encodeResidual3 (-513) 512 = 1 := by decide
+example : decodeResidual3 1 512 = (-512) := by decide
+example : applyResidual3 (-32768) 1 512 = (-32768) := by decide
+example : encodeResidual3 (-513) 512 = 1 := by decide
+example : decodeResidual3 1 512 = (-512) := by decide
+example : applyResidual3 0 1 512 = (-512) := by decide
+example : encodeResidual3 (-513) 512 = 1 := by decide
+example : decodeResidual3 1 512 = (-512) := by decide
+example : applyResidual3 32767 1 512 = 32255 := by decide
+example : encodeResidual3 (-512) 512 = 1 := by decide
+example : decodeResidual3 1 512 = (-512) := by decide
+example : applyResidual3 (-32768) 1 512 = (-32768) := by decide
+example : encodeResidual3 (-512) 512 = 1 := by decide
+example : decodeResidual3 1 512 = (-512) := by decide
+example : applyResidual3 0 1 512 = (-512) := by decide
+example : encodeResidual3 (-512) 512 = 1 := by decide
+example : decodeResidual3 1 512 = (-512) := by decide
+example : applyResidual3 32767 1 512 = 32255 := by decide
+example : encodeResidual3 (-256) 512 = 3 := by decide
+example : decodeResidual3 3 512 = (-171) := by decide
+example : applyResidual3 (-32768) 3 512 = (-32768) := by decide
+example : encodeResidual3 (-256) 512 = 3 := by decide
+example : decodeResidual3 3 512 = (-171) := by decide
+example : applyResidual3 0 3 512 = (-171) := by decide
+example : encodeResidual3 (-256) 512 = 3 := by decide
+example : decodeResidual3 3 512 = (-171) := by decide
+example : applyResidual3 32767 3 512 = 32596 := by decide
+example : encodeResidual3 (-170) 512 = 3 := by decide
+example : decodeResidual3 3 512 = (-171) := by decide
+example : applyResidual3 (-32768) 3 512 = (-32768) := by decide
+example : encodeResidual3 (-170) 512 = 3 := by decide
+example : decodeResidual3 3 512 = (-171) := by decide
+example : applyResidual3 0 3 512 = (-171) := by decide
+example : encodeResidual3 (-170) 512 = 3 := by decide
+example : decodeResidual3 3 512 = (-171) := by decide
+example : applyResidual3 32767 3 512 = 32596 := by decide
+example : encodeResidual3 (-85) 512 = 4 := by decide
+example : decodeResidual3 4 512 = 0 := by decide
+example : applyResidual3 (-32768) 4 512 = (-32768) := by decide
+example : encodeResidual3 (-85) 512 = 4 := by decide
+example : decodeResidual3 4 512 = 0 := by decide
+example : applyResidual3 0 4 512 = 0 := by decide
+example : encodeResidual3 (-85) 512 = 4 := by decide
+example : decodeResidual3 4 512 = 0 := by decide
+example : applyResidual3 32767 4 512 = 32767 := by decide
+example : encodeResidual3 (-1) 512 = 4 := by decide
+example : decodeResidual3 4 512 = 0 := by decide
+example : applyResidual3 (-32768) 4 512 = (-32768) := by decide
+example : encodeResidual3 (-1) 512 = 4 := by decide
+example : decodeResidual3 4 512 = 0 := by decide
+example : applyResidual3 0 4 512 = 0 := by decide
+example : encodeResidual3 (-1) 512 = 4 := by decide
+example : decodeResidual3 4 512 = 0 := by decide
+example : applyResidual3 32767 4 512 = 32767 := by decide
+example : encodeResidual3 0 512 = 0 := by decide
+example : decodeResidual3 0 512 = 0 := by decide
+example : applyResidual3 (-32768) 0 512 = (-32768) := by decide
+example : encodeResidual3 0 512 = 0 := by decide
+example : decodeResidual3 0 512 = 0 := by decide
+example : applyResidual3 0 0 512 = 0 := by decide
+example : encodeResidual3 0 512 = 0 := by decide
+example : decodeResidual3 0 512 = 0 := by decide
+example : applyResidual3 32767 0 512 = 32767 := by decide
+example : encodeResidual3 1 512 = 4 := by decide
+example : decodeResidual3 4 512 = 0 := by decide
+example : applyResidual3 (-32768) 4 512 = (-32768) := by decide
+example : encodeResidual3 1 512 = 4 := by decide
+example : decodeResidual3 4 512 = 0 := by decide
+example : applyResidual3 0 4 512 = 0 := by decide
+example : encodeResidual3 1 512 = 4 := by decide
+example : decodeResidual3 4 512 = 0 := by decide
+example : applyResidual3 32767 4 512 = 32767 := by decide
+example : encodeResidual3 85 512 = 4 := by decide
+example : decodeResidual3 4 512 = 0 := by decide
+example : applyResidual3 (-32768) 4 512 = (-32768) := by decide
+example : encodeResidual3 85 512 = 4 := by decide
+example : decodeResidual3 4 512 = 0 := by decide
+example : applyResidual3 0 4 512 = 0 := by decide
+example : encodeResidual3 85 512 = 4 := by decide
+example : decodeResidual3 4 512 = 0 := by decide
+example : applyResidual3 32767 4 512 = 32767 := by decide
+example : encodeResidual3 170 512 = 5 := by decide
+example : decodeResidual3 5 512 = 170 := by decide
+example : applyResidual3 (-32768) 5 512 = (-32598) := by decide
+example : encodeResidual3 170 512 = 5 := by decide
+example : decodeResidual3 5 512 = 170 := by decide
+example : applyResidual3 0 5 512 = 170 := by decide
+example : encodeResidual3 170 512 = 5 := by decide
+example : decodeResidual3 5 512 = 170 := by decide
+example : applyResidual3 32767 5 512 = 32767 := by decide
+example : encodeResidual3 256 512 = 6 := by decide
+example : decodeResidual3 6 512 = 341 := by decide
+example : applyResidual3 (-32768) 6 512 = (-32427) := by decide
+example : encodeResidual3 256 512 = 6 := by decide
+example : decodeResidual3 6 512 = 341 := by decide
+example : applyResidual3 0 6 512 = 341 := by decide
+example : encodeResidual3 256 512 = 6 := by decide
+example : decodeResidual3 6 512 = 341 := by decide
+example : applyResidual3 32767 6 512 = 32767 := by decide
+example : encodeResidual3 512 512 = 7 := by decide
+example : decodeResidual3 7 512 = 512 := by decide
+example : applyResidual3 (-32768) 7 512 = (-32256) := by decide
+example : encodeResidual3 512 512 = 7 := by decide
+example : decodeResidual3 7 512 = 512 := by decide
+example : applyResidual3 0 7 512 = 512 := by decide
+example : encodeResidual3 512 512 = 7 := by decide
+example : decodeResidual3 7 512 = 512 := by decide
+example : applyResidual3 32767 7 512 = 32767 := by decide
+example : encodeResidual3 513 512 = 7 := by decide
+example : decodeResidual3 7 512 = 512 := by decide
+example : applyResidual3 (-32768) 7 512 = (-32256) := by decide
+example : encodeResidual3 513 512 = 7 := by decide
+example : decodeResidual3 7 512 = 512 := by decide
+example : applyResidual3 0 7 512 = 512 := by decide
+example : encodeResidual3 513 512 = 7 := by decide
+example : decodeResidual3 7 512 = 512 := by decide
+example : applyResidual3 32767 7 512 = 32767 := by decide
+example : encodeResidual3 (-1001) 1000 = 1 := by decide
+example : decodeResidual3 1 1000 = (-1000) := by decide
+example : applyResidual3 (-32768) 1 1000 = (-32768) := by decide
+example : encodeResidual3 (-1001) 1000 = 1 := by decide
+example : decodeResidual3 1 1000 = (-1000) := by decide
+example : applyResidual3 0 1 1000 = (-1000) := by decide
+example : encodeResidual3 (-1001) 1000 = 1 := by decide
+example : decodeResidual3 1 1000 = (-1000) := by decide
+example : applyResidual3 32767 1 1000 = 31767 := by decide
+example : encodeResidual3 (-1000) 1000 = 1 := by decide
+example : decodeResidual3 1 1000 = (-1000) := by decide
+example : applyResidual3 (-32768) 1 1000 = (-32768) := by decide
+example : encodeResidual3 (-1000) 1000 = 1 := by decide
+example : decodeResidual3 1 1000 = (-1000) := by decide
+example : applyResidual3 0 1 1000 = (-1000) := by decide
+example : encodeResidual3 (-1000) 1000 = 1 := by decide
+example : decodeResidual3 1 1000 = (-1000) := by decide
+example : applyResidual3 32767 1 1000 = 31767 := by decide
+example : encodeResidual3 (-500) 1000 = 3 := by decide
+example : decodeResidual3 3 1000 = (-334) := by decide
+example : applyResidual3 (-32768) 3 1000 = (-32768) := by decide
+example : encodeResidual3 (-500) 1000 = 3 := by decide
+example : decodeResidual3 3 1000 = (-334) := by decide
+example : applyResidual3 0 3 1000 = (-334) := by decide
+example : encodeResidual3 (-500) 1000 = 3 := by decide
+example : decodeResidual3 3 1000 = (-334) := by decide
+example : applyResidual3 32767 3 1000 = 32433 := by decide
+example : encodeResidual3 (-333) 1000 = 3 := by decide
+example : decodeResidual3 3 1000 = (-334) := by decide
+example : applyResidual3 (-32768) 3 1000 = (-32768) := by decide
+example : encodeResidual3 (-333) 1000 = 3 := by decide
+example : decodeResidual3 3 1000 = (-334) := by decide
+example : applyResidual3 0 3 1000 = (-334) := by decide
+example : encodeResidual3 (-333) 1000 = 3 := by decide
+example : decodeResidual3 3 1000 = (-334) := by decide
+example : applyResidual3 32767 3 1000 = 32433 := by decide
+example : encodeResidual3 (-166) 1000 = 4 := by decide
+example : decodeResidual3 4 1000 = 0 := by decide
+example : applyResidual3 (-32768) 4 1000 = (-32768) := by decide
+example : encodeResidual3 (-166) 1000 = 4 := by decide
+example : decodeResidual3 4 1000 = 0 := by decide
+example : applyResidual3 0 4 1000 = 0 := by decide
+example : encodeResidual3 (-166) 1000 = 4 := by decide
+example : decodeResidual3 4 1000 = 0 := by decide
+example : applyResidual3 32767 4 1000 = 32767 := by decide
+example : encodeResidual3 (-1) 1000 = 4 := by decide
+example : decodeResidual3 4 1000 = 0 := by decide
+example : applyResidual3 (-32768) 4 1000 = (-32768) := by decide
+example : encodeResidual3 (-1) 1000 = 4 := by decide
+example : decodeResidual3 4 1000 = 0 := by decide
+example : applyResidual3 0 4 1000 = 0 := by decide
+example : encodeResidual3 (-1) 1000 = 4 := by decide
+example : decodeResidual3 4 1000 = 0 := by decide
+example : applyResidual3 32767 4 1000 = 32767 := by decide
+example : encodeResidual3 0 1000 = 0 := by decide
+example : decodeResidual3 0 1000 = 0 := by decide
+example : applyResidual3 (-32768) 0 1000 = (-32768) := by decide
+example : encodeResidual3 0 1000 = 0 := by decide
+example : decodeResidual3 0 1000 = 0 := by decide
+example : applyResidual3 0 0 1000 = 0 := by decide
+example : encodeResidual3 0 1000 = 0 := by decide
+example : decodeResidual3 0 1000 = 0 := by decide
+example : applyResidual3 32767 0 1000 = 32767 := by decide
+example : encodeResidual3 1 1000 = 4 := by decide
+example : decodeResidual3 4 1000 = 0 := by decide
+example : applyResidual3 (-32768) 4 1000 = (-32768) := by decide
+example : encodeResidual3 1 1000 = 4 := by decide
+example : decodeResidual3 4 1000 = 0 := by decide
+example : applyResidual3 0 4 1000 = 0 := by decide
+example : encodeResidual3 1 1000 = 4 := by decide
+example : decodeResidual3 4 1000 = 0 := by decide
+example : applyResidual3 32767 4 1000 = 32767 := by decide
+example : encodeResidual3 166 1000 = 4 := by decide
+example : decodeResidual3 4 1000 = 0 := by decide
+example : applyResidual3 (-32768) 4 1000 = (-32768) := by decide
+example : encodeResidual3 166 1000 = 4 := by decide
+example : decodeResidual3 4 1000 = 0 := by decide
+example : applyResidual3 0 4 1000 = 0 := by decide
+example : encodeResidual3 166 1000 = 4 := by decide
+example : decodeResidual3 4 1000 = 0 := by decide
+example : applyResidual3 32767 4 1000 = 32767 := by decide
+example : encodeResidual3 333 1000 = 5 := by decide
+example : decodeResidual3 5 1000 = 333 := by decide
+example : applyResidual3 (-32768) 5 1000 = (-32435) := by decide
+example : encodeResidual3 333 1000 = 5 := by decide
+example : decodeResidual3 5 1000 = 333 := by decide
+example : applyResidual3 0 5 1000 = 333 := by decide
+example : encodeResidual3 333 1000 = 5 := by decide
+example : decodeResidual3 5 1000 = 333 := by decide
+example : applyResidual3 32767 5 1000 = 32767 := by decide
+example : encodeResidual3 500 1000 = 6 := by decide
+example : decodeResidual3 6 1000 = 666 := by decide
+example : applyResidual3 (-32768) 6 1000 = (-32102) := by decide
+example : encodeResidual3 500 1000 = 6 := by decide
+example : decodeResidual3 6 1000 = 666 := by decide
+example : applyResidual3 0 6 1000 = 666 := by decide
+example : encodeResidual3 500 1000 = 6 := by decide
+example : decodeResidual3 6 1000 = 666 := by decide
+example : applyResidual3 32767 6 1000 = 32767 := by decide
+example : encodeResidual3 1000 1000 = 7 := by decide
+example : decodeResidual3 7 1000 = 1000 := by decide
+example : applyResidual3 (-32768) 7 1000 = (-31768) := by decide
+example : encodeResidual3 1000 1000 = 7 := by decide
+example : decodeResidual3 7 1000 = 1000 := by decide
+example : applyResidual3 0 7 1000 = 1000 := by decide
+example : encodeResidual3 1000 1000 = 7 := by decide
+example : decodeResidual3 7 1000 = 1000 := by decide
+example : applyResidual3 32767 7 1000 = 32767 := by decide
+example : encodeResidual3 1001 1000 = 7 := by decide
+example : decodeResidual3 7 1000 = 1000 := by decide
+example : applyResidual3 (-32768) 7 1000 = (-31768) := by decide
+example : encodeResidual3 1001 1000 = 7 := by decide
+example : decodeResidual3 7 1000 = 1000 := by decide
+example : applyResidual3 0 7 1000 = 1000 := by decide
+example : encodeResidual3 1001 1000 = 7 := by decide
+example : decodeResidual3 7 1000 = 1000 := by decide
+example : applyResidual3 32767 7 1000 = 32767 := by decide
+example : encodeResidual3 (-4097) 4096 = 1 := by decide
+example : decodeResidual3 1 4096 = (-4096) := by decide
+example : applyResidual3 (-32768) 1 4096 = (-32768) := by decide
+example : encodeResidual3 (-4097) 4096 = 1 := by decide
+example : decodeResidual3 1 4096 = (-4096) := by decide
+example : applyResidual3 0 1 4096 = (-4096) := by decide
+example : encodeResidual3 (-4097) 4096 = 1 := by decide
+example : decodeResidual3 1 4096 = (-4096) := by decide
+example : applyResidual3 32767 1 4096 = 28671 := by decide
+example : encodeResidual3 (-4096) 4096 = 1 := by decide
+example : decodeResidual3 1 4096 = (-4096) := by decide
+example : applyResidual3 (-32768) 1 4096 = (-32768) := by decide
+example : encodeResidual3 (-4096) 4096 = 1 := by decide
+example : decodeResidual3 1 4096 = (-4096) := by decide
+example : applyResidual3 0 1 4096 = (-4096) := by decide
+example : encodeResidual3 (-4096) 4096 = 1 := by decide
+example : decodeResidual3 1 4096 = (-4096) := by decide
+example : applyResidual3 32767 1 4096 = 28671 := by decide
+example : encodeResidual3 (-2048) 4096 = 3 := by decide
+example : decodeResidual3 3 4096 = (-1366) := by decide
+example : applyResidual3 (-32768) 3 4096 = (-32768) := by decide
+example : encodeResidual3 (-2048) 4096 = 3 := by decide
+example : decodeResidual3 3 4096 = (-1366) := by decide
+example : applyResidual3 0 3 4096 = (-1366) := by decide
+example : encodeResidual3 (-2048) 4096 = 3 := by decide
+example : decodeResidual3 3 4096 = (-1366) := by decide
+example : applyResidual3 32767 3 4096 = 31401 := by decide
+example : encodeResidual3 (-1365) 4096 = 3 := by decide
+example : decodeResidual3 3 4096 = (-1366) := by decide
+example : applyResidual3 (-32768) 3 4096 = (-32768) := by decide
+example : encodeResidual3 (-1365) 4096 = 3 := by decide
+example : decodeResidual3 3 4096 = (-1366) := by decide
+example : applyResidual3 0 3 4096 = (-1366) := by decide
+example : encodeResidual3 (-1365) 4096 = 3 := by decide
+example : decodeResidual3 3 4096 = (-1366) := by decide
+example : applyResidual3 32767 3 4096 = 31401 := by decide
+example : encodeResidual3 (-682) 4096 = 4 := by decide
+example : decodeResidual3 4 4096 = 0 := by decide
+example : applyResidual3 (-32768) 4 4096 = (-32768) := by decide
+example : encodeResidual3 (-682) 4096 = 4 := by decide
+example : decodeResidual3 4 4096 = 0 := by decide
+example : applyResidual3 0 4 4096 = 0 := by decide
+example : encodeResidual3 (-682) 4096 = 4 := by decide
+example : decodeResidual3 4 4096 = 0 := by decide
+example : applyResidual3 32767 4 4096 = 32767 := by decide
+example : encodeResidual3 (-1) 4096 = 4 := by decide
+example : decodeResidual3 4 4096 = 0 := by decide
+example : applyResidual3 (-32768) 4 4096 = (-32768) := by decide
+example : encodeResidual3 (-1) 4096 = 4 := by decide
+example : decodeResidual3 4 4096 = 0 := by decide
+example : applyResidual3 0 4 4096 = 0 := by decide
+example : encodeResidual3 (-1) 4096 = 4 := by decide
+example : decodeResidual3 4 4096 = 0 := by decide
+example : applyResidual3 32767 4 4096 = 32767 := by decide
+example : encodeResidual3 0 4096 = 0 := by decide
+example : decodeResidual3 0 4096 = 0 := by decide
+example : applyResidual3 (-32768) 0 4096 = (-32768) := by decide
+example : encodeResidual3 0 4096 = 0 := by decide
+example : decodeResidual3 0 4096 = 0 := by decide
+example : applyResidual3 0 0 4096 = 0 := by decide
+example : encodeResidual3 0 4096 = 0 := by decide
+example : decodeResidual3 0 4096 = 0 := by decide
+example : applyResidual3 32767 0 4096 = 32767 := by decide
+example : encodeResidual3 1 4096 = 4 := by decide
+example : decodeResidual3 4 4096 = 0 := by decide
+example : applyResidual3 (-32768) 4 4096 = (-32768) := by decide
+example : encodeResidual3 1 4096 = 4 := by decide
+example : decodeResidual3 4 4096 = 0 := by decide
+example : applyResidual3 0 4 4096 = 0 := by decide
+example : encodeResidual3 1 4096 = 4 := by decide
+example : decodeResidual3 4 4096 = 0 := by decide
+example : applyResidual3 32767 4 4096 = 32767 := by decide
+example : encodeResidual3 682 4096 = 4 := by decide
+example : decodeResidual3 4 4096 = 0 := by decide
+example : applyResidual3 (-32768) 4 4096 = (-32768) := by decide
+example : encodeResidual3 682 4096 = 4 := by decide
+example : decodeResidual3 4 4096 = 0 := by decide
+example : applyResidual3 0 4 4096 = 0 := by decide
+example : encodeResidual3 682 4096 = 4 := by decide
+example : decodeResidual3 4 4096 = 0 := by decide
+example : applyResidual3 32767 4 4096 = 32767 := by decide
+example : encodeResidual3 1365 4096 = 5 := by decide
+example : decodeResidual3 5 4096 = 1365 := by decide
+example : applyResidual3 (-32768) 5 4096 = (-31403) := by decide
+example : encodeResidual3 1365 4096 = 5 := by decide
+example : decodeResidual3 5 4096 = 1365 := by decide
+example : applyResidual3 0 5 4096 = 1365 := by decide
+example : encodeResidual3 1365 4096 = 5 := by decide
+example : decodeResidual3 5 4096 = 1365 := by decide
+example : applyResidual3 32767 5 4096 = 32767 := by decide
+example : encodeResidual3 2048 4096 = 6 := by decide
+example : decodeResidual3 6 4096 = 2730 := by decide
+example : applyResidual3 (-32768) 6 4096 = (-30038) := by decide
+example : encodeResidual3 2048 4096 = 6 := by decide
+example : decodeResidual3 6 4096 = 2730 := by decide
+example : applyResidual3 0 6 4096 = 2730 := by decide
+example : encodeResidual3 2048 4096 = 6 := by decide
+example : decodeResidual3 6 4096 = 2730 := by decide
+example : applyResidual3 32767 6 4096 = 32767 := by decide
+example : encodeResidual3 4096 4096 = 7 := by decide
+example : decodeResidual3 7 4096 = 4096 := by decide
+example : applyResidual3 (-32768) 7 4096 = (-28672) := by decide
+example : encodeResidual3 4096 4096 = 7 := by decide
+example : decodeResidual3 7 4096 = 4096 := by decide
+example : applyResidual3 0 7 4096 = 4096 := by decide
+example : encodeResidual3 4096 4096 = 7 := by decide
+example : decodeResidual3 7 4096 = 4096 := by decide
+example : applyResidual3 32767 7 4096 = 32767 := by decide
+example : encodeResidual3 4097 4096 = 7 := by decide
+example : decodeResidual3 7 4096 = 4096 := by decide
+example : applyResidual3 (-32768) 7 4096 = (-28672) := by decide
+example : encodeResidual3 4097 4096 = 7 := by decide
+example : decodeResidual3 7 4096 = 4096 := by decide
+example : applyResidual3 0 7 4096 = 4096 := by decide
+example : encodeResidual3 4097 4096 = 7 := by decide
+example : decodeResidual3 7 4096 = 4096 := by decide
+example : applyResidual3 32767 7 4096 = 32767 := by decide
+example : encodeResidual3 (-32768) 32767 = 1 := by decide
+example : decodeResidual3 1 32767 = (-32767) := by decide
+example : applyResidual3 (-32768) 1 32767 = (-32768) := by decide
+example : encodeResidual3 (-32768) 32767 = 1 := by decide
+example : decodeResidual3 1 32767 = (-32767) := by decide
+example : applyResidual3 0 1 32767 = (-32767) := by decide
+example : encodeResidual3 (-32768) 32767 = 1 := by decide
+example : decodeResidual3 1 32767 = (-32767) := by decide
+example : applyResidual3 32767 1 32767 = 0 := by decide
+example : encodeResidual3 (-32767) 32767 = 1 := by decide
+example : decodeResidual3 1 32767 = (-32767) := by decide
+example : applyResidual3 (-32768) 1 32767 = (-32768) := by decide
+example : encodeResidual3 (-32767) 32767 = 1 := by decide
+example : decodeResidual3 1 32767 = (-32767) := by decide
+example : applyResidual3 0 1 32767 = (-32767) := by decide
+example : encodeResidual3 (-32767) 32767 = 1 := by decide
+example : decodeResidual3 1 32767 = (-32767) := by decide
+example : applyResidual3 32767 1 32767 = 0 := by decide
+example : encodeResidual3 (-16383) 32767 = 3 := by decide
+example : decodeResidual3 3 32767 = (-10923) := by decide
+example : applyResidual3 (-32768) 3 32767 = (-32768) := by decide
+example : encodeResidual3 (-16383) 32767 = 3 := by decide
+example : decodeResidual3 3 32767 = (-10923) := by decide
+example : applyResidual3 0 3 32767 = (-10923) := by decide
+example : encodeResidual3 (-16383) 32767 = 3 := by decide
+example : decodeResidual3 3 32767 = (-10923) := by decide
+example : applyResidual3 32767 3 32767 = 21844 := by decide
+example : encodeResidual3 (-10922) 32767 = 3 := by decide
+example : decodeResidual3 3 32767 = (-10923) := by decide
+example : applyResidual3 (-32768) 3 32767 = (-32768) := by decide
+example : encodeResidual3 (-10922) 32767 = 3 := by decide
+example : decodeResidual3 3 32767 = (-10923) := by decide
+example : applyResidual3 0 3 32767 = (-10923) := by decide
+example : encodeResidual3 (-10922) 32767 = 3 := by decide
+example : decodeResidual3 3 32767 = (-10923) := by decide
+example : applyResidual3 32767 3 32767 = 21844 := by decide
+example : encodeResidual3 (-5461) 32767 = 4 := by decide
+example : decodeResidual3 4 32767 = 0 := by decide
+example : applyResidual3 (-32768) 4 32767 = (-32768) := by decide
+example : encodeResidual3 (-5461) 32767 = 4 := by decide
+example : decodeResidual3 4 32767 = 0 := by decide
+example : applyResidual3 0 4 32767 = 0 := by decide
+example : encodeResidual3 (-5461) 32767 = 4 := by decide
+example : decodeResidual3 4 32767 = 0 := by decide
+example : applyResidual3 32767 4 32767 = 32767 := by decide
+example : encodeResidual3 (-1) 32767 = 4 := by decide
+example : decodeResidual3 4 32767 = 0 := by decide
+example : applyResidual3 (-32768) 4 32767 = (-32768) := by decide
+example : encodeResidual3 (-1) 32767 = 4 := by decide
+example : decodeResidual3 4 32767 = 0 := by decide
+example : applyResidual3 0 4 32767 = 0 := by decide
+example : encodeResidual3 (-1) 32767 = 4 := by decide
+example : decodeResidual3 4 32767 = 0 := by decide
+example : applyResidual3 32767 4 32767 = 32767 := by decide
+example : encodeResidual3 0 32767 = 0 := by decide
+example : decodeResidual3 0 32767 = 0 := by decide
+example : applyResidual3 (-32768) 0 32767 = (-32768) := by decide
+example : encodeResidual3 0 32767 = 0 := by decide
+example : decodeResidual3 0 32767 = 0 := by decide
+example : applyResidual3 0 0 32767 = 0 := by decide
+example : encodeResidual3 0 32767 = 0 := by decide
+example : decodeResidual3 0 32767 = 0 := by decide
+example : applyResidual3 32767 0 32767 = 32767 := by decide
+example : encodeResidual3 1 32767 = 4 := by decide
+example : decodeResidual3 4 32767 = 0 := by decide
+example : applyResidual3 (-32768) 4 32767 = (-32768) := by decide
+example : encodeResidual3 1 32767 = 4 := by decide
+example : decodeResidual3 4 32767 = 0 := by decide
+example : applyResidual3 0 4 32767 = 0 := by decide
+example : encodeResidual3 1 32767 = 4 := by decide
+example : decodeResidual3 4 32767 = 0 := by decide
+example : applyResidual3 32767 4 32767 = 32767 := by decide
+example : encodeResidual3 5461 32767 = 4 := by decide
+example : decodeResidual3 4 32767 = 0 := by decide
+example : applyResidual3 (-32768) 4 32767 = (-32768) := by decide
+example : encodeResidual3 5461 32767 = 4 := by decide
+example : decodeResidual3 4 32767 = 0 := by decide
+example : applyResidual3 0 4 32767 = 0 := by decide
+example : encodeResidual3 5461 32767 = 4 := by decide
+example : decodeResidual3 4 32767 = 0 := by decide
+example : applyResidual3 32767 4 32767 = 32767 := by decide
+example : encodeResidual3 10922 32767 = 5 := by decide
+example : decodeResidual3 5 32767 = 10922 := by decide
+example : applyResidual3 (-32768) 5 32767 = (-21846) := by decide
+example : encodeResidual3 10922 32767 = 5 := by decide
+example : decodeResidual3 5 32767 = 10922 := by decide
+example : applyResidual3 0 5 32767 = 10922 := by decide
+example : encodeResidual3 10922 32767 = 5 := by decide
+example : decodeResidual3 5 32767 = 10922 := by decide
+example : applyResidual3 32767 5 32767 = 32767 := by decide
+example : encodeResidual3 16383 32767 = 5 := by decide
+example : decodeResidual3 5 32767 = 10922 := by decide
+example : applyResidual3 (-32768) 5 32767 = (-21846) := by decide
+example : encodeResidual3 16383 32767 = 5 := by decide
+example : decodeResidual3 5 32767 = 10922 := by decide
+example : applyResidual3 0 5 32767 = 10922 := by decide
+example : encodeResidual3 16383 32767 = 5 := by decide
+example : decodeResidual3 5 32767 = 10922 := by decide
+example : applyResidual3 32767 5 32767 = 32767 := by decide
+example : encodeResidual3 32767 32767 = 7 := by decide
+example : decodeResidual3 7 32767 = 32767 := by decide
+example : applyResidual3 (-32768) 7 32767 = (-1) := by decide
+example : encodeResidual3 32767 32767 = 7 := by decide
+example : decodeResidual3 7 32767 = 32767 := by decide
+example : applyResidual3 0 7 32767 = 32767 := by decide
+example : encodeResidual3 32767 32767 = 7 := by decide
+example : decodeResidual3 7 32767 = 32767 := by decide
+example : applyResidual3 32767 7 32767 = 32767 := by decide
+example : encodeResidual3 32768 32767 = 7 := by decide
+example : decodeResidual3 7 32767 = 32767 := by decide
+example : applyResidual3 (-32768) 7 32767 = (-1) := by decide
+example : encodeResidual3 32768 32767 = 7 := by decide
+example : decodeResidual3 7 32767 = 32767 := by decide
+example : applyResidual3 0 7 32767 = 32767 := by decide
+example : encodeResidual3 32768 32767 = 7 := by decide
+example : decodeResidual3 7 32767 = 32767 := by decide
+example : applyResidual3 32767 7 32767 = 32767 := by decide
+example : encodeResidual3 9108 4688 = 7 := by decide
+example : decodeResidual3 7 4688 = 4688 := by decide
+example : applyResidual3 (-28528) 7 4688 = (-23840) := by decide
+example : encodeResidual3 (-2141) 9242 = 3 := by decide
+example : decodeResidual3 3 9242 = (-3081) := by decide
+example : applyResidual3 (-31030) 3 9242 = (-32768) := by decide
+example : encodeResidual3 (-3587) 18901 = 3 := by decide
+example : decodeResidual3 3 18901 = (-6301) := by decide
+example : applyResidual3 23355 3 18901 = 17054 := by decide
+example : encodeResidual3 (-2203) 10090 = 3 := by decide
+example : decodeResidual3 3 10090 = (-3364) := by decide
+example : applyResidual3 12797 3 10090 = 9433 := by decide
+example : encodeResidual3 640 17574 = 4 := by decide
+example : decodeResidual3 4 17574 = 0 := by decide
+example : applyResidual3 5703 4 17574 = 5703 := by decide
+example : encodeResidual3 13858 12320 = 7 := by decide
+example : decodeResidual3 7 12320 = 12320 := by decide
+example : applyResidual3 30398 7 12320 = 32767 := by decide
+example : encodeResidual3 8768 25027 = 5 := by decide
+example : decodeResidual3 5 25027 = 8342 := by decide
+example : applyResidual3 14784 5 25027 = 23126 := by decide
+example : encodeResidual3 (-50006) 26163 = 1 := by decide
+example : decodeResidual3 1 26163 = (-26163) := by decide
+example : applyResidual3 (-677) 1 26163 = (-26840) := by decide
+example : encodeResidual3 3193 11182 = 5 := by decide
+example : decodeResidual3 5 11182 = 3727 := by decide
+example : applyResidual3 14892 5 11182 = 18619 := by decide
+example : encodeResidual3 11773 19032 = 6 := by decide
+example : decodeResidual3 6 19032 = 12688 := by decide
+example : applyResidual3 (-7698) 6 19032 = 4990 := by decide
+example : encodeResidual3 (-33152) 17202 = 1 := by decide
+example : decodeResidual3 1 17202 = (-17202) := by decide
+example : applyResidual3 11971 1 17202 = (-5231) := by decide
+example : encodeResidual3 (-9967) 6356 = 1 := by decide
+example : decodeResidual3 1 6356 = (-6356) := by decide
+example : applyResidual3 2218 1 6356 = (-4138) := by decide
+example : encodeResidual3 13030 10675 = 7 := by decide
+example : decodeResidual3 7 10675 = 10675 := by decide
+example : applyResidual3 (-15853) 7 10675 = (-5178) := by decide
+example : encodeResidual3 8264 18690 = 5 := by decide
+example : decodeResidual3 5 18690 = 6230 := by decide
+example : applyResidual3 29340 5 18690 = 32767 := by decide
+example : encodeResidual3 2418 9813 = 5 := by decide
+example : decodeResidual3 5 9813 = 3271 := by decide
+example : applyResidual3 (-22497) 5 9813 = (-19226) := by decide
+example : encodeResidual3 40555 20597 = 7 := by decide
+example : decodeResidual3 7 20597 = 20597 := by decide
+example : applyResidual3 (-28865) 7 20597 = (-8268) := by decide
+example : encodeResidual3 3048 25771 = 4 := by decide
+example : decodeResidual3 4 25771 = 0 := by decide
+example : applyResidual3 32501 4 25771 = 32501 := by decide
+example : encodeResidual3 (-31556) 16528 = 1 := by decide
+example : decodeResidual3 1 16528 = (-16528) := by decide
+example : applyResidual3 (-28146) 1 16528 = (-32768) := by decide
+example : encodeResidual3 22250 17279 = 7 := by decide
+example : decodeResidual3 7 17279 = 17279 := by decide
+example : applyResidual3 (-28326) 7 17279 = (-11047) := by decide
+example : encodeResidual3 (-16556) 10072 = 1 := by decide
+example : decodeResidual3 1 10072 = (-10072) := by decide
+example : applyResidual3 (-14790) 1 10072 = (-24862) := by decide
+example : encodeResidual3 (-1114) 597 = 1 := by decide
+example : decodeResidual3 1 597 = (-597) := by decide
+example : applyResidual3 (-18829) 1 597 = (-19426) := by decide
+example : encodeResidual3 (-10161) 25617 = 3 := by decide
+example : decodeResidual3 3 25617 = (-8539) := by decide
+example : applyResidual3 31982 3 25617 = 23443 := by decide
+example : encodeResidual3 (-14019) 22057 = 2 := by decide
+example : decodeResidual3 2 22057 = (-14705) := by decide
+example : applyResidual3 (-11359) 2 22057 = (-26064) := by decide
+example : encodeResidual3 618 407 = 7 := by decide
+example : decodeResidual3 7 407 = 407 := by decide
+example : applyResidual3 22447 7 407 = 22854 := by decide
+example : encodeResidual3 9214 18686 = 5 := by decide
+example : decodeResidual3 5 18686 = 6228 := by decide
+example : applyResidual3 2265 5 18686 = 8493 := by decide
+example : encodeResidual3 (-11918) 26984 = 3 := by decide
+example : decodeResidual3 3 26984 = (-8995) := by decide
+example : applyResidual3 12871 3 26984 = 3876 := by decide
+example : encodeResidual3 (-53212) 27748 = 1 := by decide
+example : decodeResidual3 1 27748 = (-27748) := by decide
+example : applyResidual3 24857 1 27748 = (-2891) := by decide
+example : encodeResidual3 2671 9698 = 5 := by decide
+example : decodeResidual3 5 9698 = 3232 := by decide
+example : applyResidual3 14519 5 9698 = 17751 := by decide
+example : encodeResidual3 57569 31535 = 7 := by decide
+example : decodeResidual3 7 31535 = 31535 := by decide
+example : applyResidual3 1510 7 31535 = 32767 := by decide
+example : encodeResidual3 (-2443) 1572 = 1 := by decide
+example : decodeResidual3 1 1572 = (-1572) := by decide
+example : applyResidual3 25001 1 1572 = 23429 := by decide
+example : encodeResidual3 13156 30970 = 5 := by decide
+example : decodeResidual3 5 30970 = 10323 := by decide
+example : applyResidual3 12939 5 30970 = 23262 := by decide
+example : encodeResidual3 53908 27496 = 7 := by decide
+example : decodeResidual3 7 27496 = 27496 := by decide
+example : applyResidual3 (-10504) 7 27496 = 16992 := by decide
+example : encodeResidual3 (-24393) 14781 = 1 := by decide
+example : decodeResidual3 1 14781 = (-14781) := by decide
+example : applyResidual3 (-9853) 1 14781 = (-24634) := by decide
+example : encodeResidual3 (-7737) 7813 = 1 := by decide
+example : decodeResidual3 1 7813 = (-7813) := by decide
+example : applyResidual3 (-22071) 1 7813 = (-29884) := by decide
+example : encodeResidual3 17129 27929 = 6 := by decide
+example : decodeResidual3 6 27929 = 18619 := by decide
+example : applyResidual3 4863 6 27929 = 23482 := by decide
+example : encodeResidual3 (-30094) 16545 = 1 := by decide
+example : decodeResidual3 1 16545 = (-16545) := by decide
+example : applyResidual3 (-7461) 1 16545 = (-24006) := by decide
+example : encodeResidual3 26678 19436 = 7 := by decide
+example : decodeResidual3 7 19436 = 19436 := by decide
+example : applyResidual3 12104 7 19436 = 31540 := by decide
+example : encodeResidual3 14981 10672 = 7 := by decide
+example : decodeResidual3 7 10672 = 10672 := by decide
+example : applyResidual3 (-23727) 7 10672 = (-13055) := by decide
+example : encodeResidual3 3077 8752 = 5 := by decide
+example : decodeResidual3 5 8752 = 2917 := by decide
+example : applyResidual3 (-30674) 5 8752 = (-27757) := by decide
+example : encodeResidual3 4965 22087 = 5 := by decide
+example : decodeResidual3 5 22087 = 7362 := by decide
+example : applyResidual3 (-17145) 5 22087 = (-9783) := by decide
+example : encodeResidual3 (-1330) 855 = 1 := by decide
+example : decodeResidual3 1 855 = (-855) := by decide
+example : applyResidual3 (-12889) 1 855 = (-13744) := by decide
+example : encodeResidual3 9867 11901 = 6 := by decide
+example : decodeResidual3 6 11901 = 7934 := by decide
+example : applyResidual3 24115 6 11901 = 32049 := by decide
+example : encodeResidual3 11509 18623 = 6 := by decide
+example : decodeResidual3 6 18623 = 12415 := by decide
+example : applyResidual3 (-29722) 6 18623 = (-17307) := by decide
+example : encodeResidual3 6579 25510 = 5 := by decide
+example : decodeResidual3 5 25510 = 8503 := by decide
+example : applyResidual3 19427 5 25510 = 27930 := by decide
+example : encodeResidual3 29133 24644 = 7 := by decide
+example : decodeResidual3 7 24644 = 24644 := by decide
+example : applyResidual3 (-10363) 7 24644 = 14281 := by decide
+example : encodeResidual3 (-865) 1290 = 2 := by decide
+example : decodeResidual3 2 1290 = (-860) := by decide
+example : applyResidual3 (-30403) 2 1290 = (-31263) := by decide
+example : encodeResidual3 (-8506) 6014 = 1 := by decide
+example : decodeResidual3 1 6014 = (-6014) := by decide
+example : applyResidual3 (-14771) 1 6014 = (-20785) := by decide
+example : encodeResidual3 (-7951) 4563 = 1 := by decide
+example : decodeResidual3 1 4563 = (-4563) := by decide
+example : applyResidual3 16934 1 4563 = 12371 := by decide
+example : encodeResidual3 14662 25645 = 6 := by decide
+example : decodeResidual3 6 25645 = 17096 := by decide
+example : applyResidual3 2889 6 25645 = 19985 := by decide
+example : encodeResidual3 (-3154) 6881 = 3 := by decide
+example : decodeResidual3 3 6881 = (-2294) := by decide
+example : applyResidual3 25451 3 6881 = 23157 := by decide
+example : encodeResidual3 (-22944) 25385 = 1 := by decide
+example : decodeResidual3 1 25385 = (-25385) := by decide
+example : applyResidual3 2095 1 25385 = (-23290) := by decide
+example : encodeResidual3 12982 10280 = 7 := by decide
+example : decodeResidual3 7 10280 = 10280 := by decide
+example : applyResidual3 30786 7 10280 = 32767 := by decide
+example : encodeResidual3 43606 27002 = 7 := by decide
+example : decodeResidual3 7 27002 = 27002 := by decide
+example : applyResidual3 (-32142) 7 27002 = (-5140) := by decide
+example : encodeResidual3 (-34291) 19723 = 1 := by decide
+example : decodeResidual3 1 19723 = (-19723) := by decide
+example : applyResidual3 30741 1 19723 = 11018 := by decide
+example : encodeResidual3 (-23691) 16711 = 1 := by decide
+example : decodeResidual3 1 16711 = (-16711) := by decide
+example : applyResidual3 14392 1 16711 = (-2319) := by decide
+example : encodeResidual3 2850 25697 = 4 := by decide
+example : decodeResidual3 4 25697 = 0 := by decide
+example : applyResidual3 6898 4 25697 = 6898 := by decide
+example : encodeResidual3 (-17936) 13947 = 1 := by decide
+example : decodeResidual3 1 13947 = (-13947) := by decide
+example : applyResidual3 (-8686) 1 13947 = (-22633) := by decide
+example : encodeResidual3 (-13482) 10634 = 1 := by decide
+example : decodeResidual3 1 10634 = (-10634) := by decide
+example : applyResidual3 (-26788) 1 10634 = (-32768) := by decide
+example : encodeResidual3 10605 5939 = 7 := by decide
+example : decodeResidual3 7 5939 = 5939 := by decide
+example : applyResidual3 (-17326) 7 5939 = (-11387) := by decide
+example : encodeResidual3 30598 29635 = 7 := by decide
+example : decodeResidual3 7 29635 = 29635 := by decide
+example : applyResidual3 19802 7 29635 = 32767 := by decide
+example : encodeResidual3 (-30315) 20941 = 1 := by decide
+example : decodeResidual3 1 20941 = (-20941) := by decide
+example : applyResidual3 (-19962) 1 20941 = (-32768) := by decide
+example : encodeResidual3 19361 15024 = 7 := by decide
+example : decodeResidual3 7 15024 = 15024 := by decide
+example : applyResidual3 778 7 15024 = 15802 := by decide
+example : encodeResidual3 26295 24718 = 7 := by decide
+example : decodeResidual3 7 24718 = 24718 := by decide
+example : applyResidual3 27442 7 24718 = 32767 := by decide
+example : encodeResidual3 (-2433) 1313 = 1 := by decide
+example : decodeResidual3 1 1313 = (-1313) := by decide
+example : applyResidual3 (-14945) 1 1313 = (-16258) := by decide
+example : encodeResidual3 26525 13709 = 7 := by decide
+example : decodeResidual3 7 13709 = 13709 := by decide
+example : applyResidual3 22021 7 13709 = 32767 := by decide
+example : encodeResidual3 15477 25238 = 6 := by decide
+example : decodeResidual3 6 25238 = 16825 := by decide
+example : applyResidual3 (-10413) 6 25238 = 6412 := by decide
+example : encodeResidual3 1194 877 = 7 := by decide
+example : decodeResidual3 7 877 = 877 := by decide
+example : applyResidual3 (-12689) 7 877 = (-11812) := by decide
+example : encodeResidual3 (-55725) 29817 = 1 := by decide
+example : decodeResidual3 1 29817 = (-29817) := by decide
+example : applyResidual3 28610 1 29817 = (-1207) := by decide
+example : encodeResidual3 17812 26741 = 6 := by decide
+example : decodeResidual3 6 26741 = 17827 := by decide
+example : applyResidual3 (-15386) 6 26741 = 2441 := by decide
+example : encodeResidual3 55264 32611 = 7 := by decide
+example : decodeResidual3 7 32611 = 32611 := by decide
+example : applyResidual3 30860 7 32611 = 32767 := by decide
+example : encodeResidual3 (-55644) 28103 = 1 := by decide
+example : decodeResidual3 1 28103 = (-28103) := by decide
+example : applyResidual3 20147 1 28103 = (-7956) := by decide
+example : encodeResidual3 (-1228) 3409 = 3 := by decide
+example : decodeResidual3 3 3409 = (-1137) := by decide
+example : applyResidual3 11032 3 3409 = 9895 := by decide
+example : encodeResidual3 14487 23822 = 6 := by decide
+example : decodeResidual3 6 23822 = 15881 := by decide
+example : applyResidual3 (-3925) 6 23822 = 11956 := by decide
+example : encodeResidual3 14764 30535 = 5 := by decide
+example : decodeResidual3 5 30535 = 10178 := by decide
+example : applyResidual3 (-5341) 5 30535 = 4837 := by decide
+example : encodeResidual3 1371 1288 = 7 := by decide
+example : decodeResidual3 7 1288 = 1288 := by decide
+example : applyResidual3 (-8780) 7 1288 = (-7492) := by decide
+example : encodeResidual3 33976 21373 = 7 := by decide
+example : decodeResidual3 7 21373 = 21373 := by decide
+example : applyResidual3 (-18836) 7 21373 = 2537 := by decide
+example : encodeResidual3 13222 12085 = 7 := by decide
+example : decodeResidual3 7 12085 = 12085 := by decide
+example : applyResidual3 2121 7 12085 = 14206 := by decide
+example : encodeResidual3 (-131) 1383 = 4 := by decide
+example : decodeResidual3 4 1383 = 0 := by decide
+example : applyResidual3 (-3275) 4 1383 = (-3275) := by decide
+example : encodeResidual3 (-2565) 27827 = 4 := by decide
+example : decodeResidual3 4 27827 = 0 := by decide
+example : applyResidual3 (-8849) 4 27827 = (-8849) := by decide
+example : encodeResidual3 (-8979) 8244 = 1 := by decide
+example : decodeResidual3 1 8244 = (-8244) := by decide
+example : applyResidual3 (-21232) 1 8244 = (-29476) := by decide
+example : encodeResidual3 (-18530) 11642 = 1 := by decide
+example : decodeResidual3 1 11642 = (-11642) := by decide
+example : applyResidual3 (-14666) 1 11642 = (-26308) := by decide
+example : encodeResidual3 513 10210 = 4 := by decide
+example : decodeResidual3 4 10210 = 0 := by decide
+example : applyResidual3 (-22214) 4 10210 = (-22214) := by decide
+example : encodeResidual3 1157 3631 = 5 := by decide
+example : decodeResidual3 5 3631 = 1210 := by decide
+example : applyResidual3 7702 5 3631 = 8912 := by decide
+example : encodeResidual3 (-9078) 18109 = 2 := by decide
+example : decodeResidual3 2 18109 = (-12073) := by decide
+example : applyResidual3 (-4296) 2 18109 = (-16369) := by decide
+example : encodeResidual3 35250 30938 = 7 := by decide
+example : decodeResidual3 7 30938 = 30938 := by decide
+example : applyResidual3 (-21420) 7 30938 = 9518 := by decide
+example : encodeResidual3 4265 5781 = 6 := by decide
+example : decodeResidual3 6 5781 = 3854 := by decide
+example : applyResidual3 18853 6 5781 = 22707 := by decide
+example : encodeResidual3 5601 21580 = 5 := by decide
+example : decodeResidual3 5 21580 = 7193 := by decide
+example : applyResidual3 (-26400) 5 21580 = (-19207) := by decide
+example : encodeResidual3 28953 15005 = 7 := by decide
+example : decodeResidual3 7 15005 = 15005 := by decide
+example : applyResidual3 11354 7 15005 = 26359 := by decide
+example : encodeResidual3 (-10377) 30119 = 3 := by decide
+example : decodeResidual3 3 30119 = (-10040) := by decide
+example : applyResidual3 19098 3 30119 = 9058 := by decide
+example : encodeResidual3 (-8515) 25593 = 3 := by decide
+example : decodeResidual3 3 25593 = (-8531) := by decide
+example : applyResidual3 16202 3 25593 = 7671 := by decide
+example : encodeResidual3 22146 18730 = 7 := by decide
+example : decodeResidual3 7 18730 = 18730 := by decide
+example : applyResidual3 (-9219) 7 18730 = 9511 := by decide
+example : encodeResidual3 40414 21564 = 7 := by decide
+example : decodeResidual3 7 21564 = 21564 := by decide
+example : applyResidual3 (-12953) 7 21564 = 8611 := by decide
+example : encodeResidual3 (-12385) 6529 = 1 := by decide
+example : decodeResidual3 1 6529 = (-6529) := by decide
+example : applyResidual3 7128 1 6529 = 599 := by decide
+example : encodeResidual3 (-28968) 24840 = 1 := by decide
+example : decodeResidual3 1 24840 = (-24840) := by decide
+example : applyResidual3 (-20319) 1 24840 = (-32768) := by decide
+example : encodeResidual3 (-32113) 23845 = 1 := by decide
+example : decodeResidual3 1 23845 = (-23845) := by decide
+example : applyResidual3 (-9945) 1 23845 = (-32768) := by decide
+example : encodeResidual3 23564 19802 = 7 := by decide
+example : decodeResidual3 7 19802 = 19802 := by decide
+example : applyResidual3 (-8632) 7 19802 = 11170 := by decide
+example : encodeResidual3 3 5955 = 4 := by decide
+example : decodeResidual3 4 5955 = 0 := by decide
+example : applyResidual3 (-11207) 4 5955 = (-11207) := by decide
+example : encodeResidual3 39252 23598 = 7 := by decide
+example : decodeResidual3 7 23598 = 23598 := by decide
+example : applyResidual3 (-11839) 7 23598 = 11759 := by decide
+example : encodeResidual3 (-936) 2849 = 3 := by decide
+example : decodeResidual3 3 2849 = (-950) := by decide
+example : applyResidual3 (-2580) 3 2849 = (-3530) := by decide
+example : encodeResidual3 (-3988) 2737 = 1 := by decide
+example : decodeResidual3 1 2737 = (-2737) := by decide
+example : applyResidual3 12434 1 2737 = 9697 := by decide
+example : encodeResidual3 (-27974) 23017 = 1 := by decide
+example : decodeResidual3 1 23017 = (-23017) := by decide
+example : applyResidual3 (-2861) 1 23017 = (-25878) := by decide
+example : encodeResidual3 (-1564) 3362 = 3 := by decide
+example : decodeResidual3 3 3362 = (-1121) := by decide
+example : applyResidual3 13181 3 3362 = 12060 := by decide
+example : encodeResidual3 46860 24405 = 7 := by decide
+example : decodeResidual3 7 24405 = 24405 := by decide
+example : applyResidual3 (-16860) 7 24405 = 7545 := by decide
+example : encodeResidual3 (-7099) 14739 = 3 := by decide
+example : decodeResidual3 3 14739 = (-4913) := by decide
+example : applyResidual3 (-12620) 3 14739 = (-17533) := by decide
+example : encodeResidual3 14595 9386 = 7 := by decide
+example : decodeResidual3 7 9386 = 9386 := by decide
+example : applyResidual3 (-28536) 7 9386 = (-19150) := by decide
+example : encodeResidual3 6409 3705 = 7 := by decide
+example : decodeResidual3 7 3705 = 3705 := by decide
+example : applyResidual3 20779 7 3705 = 24484 := by decide
+example : encodeResidual3 (-372) 13277 = 4 := by decide
+example : decodeResidual3 4 13277 = 0 := by decide
+example : applyResidual3 (-23934) 4 13277 = (-23934) := by decide
+example : encodeResidual3 17520 17679 = 7 := by decide
+example : decodeResidual3 7 17679 = 17679 := by decide
+example : applyResidual3 1761 7 17679 = 19440 := by decide
+example : encodeResidual3 (-10759) 19090 = 2 := by decide
+example : decodeResidual3 2 19090 = (-12727) := by decide
+example : applyResidual3 (-14953) 2 19090 = (-27680) := by decide
+example : encodeResidual3 240 348 = 6 := by decide
+example : decodeResidual3 6 348 = 232 := by decide
+example : applyResidual3 (-11177) 6 348 = (-10945) := by decide
+example : encodeResidual3 28 1424 = 4 := by decide
+example : decodeResidual3 4 1424 = 0 := by decide
+example : applyResidual3 (-13010) 4 1424 = (-13010) := by decide
+example : encodeResidual3 3375 2966 = 7 := by decide
+example : decodeResidual3 7 2966 = 2966 := by decide
+example : applyResidual3 3544 7 2966 = 6510 := by decide
+example : encodeResidual3 1079 31663 = 4 := by decide
+example : decodeResidual3 4 31663 = 0 := by decide
+example : applyResidual3 (-4222) 4 31663 = (-4222) := by decide
+example : encodeResidual3 5323 32339 = 4 := by decide
+example : decodeResidual3 4 32339 = 0 := by decide
+example : applyResidual3 22474 4 32339 = 22474 := by decide
+example : encodeResidual3 (-3023) 11388 = 3 := by decide
+example : decodeResidual3 3 11388 = (-3796) := by decide
+example : applyResidual3 17485 3 11388 = 13689 := by decide
+example : encodeResidual3 (-29191) 31655 = 1 := by decide
+example : decodeResidual3 1 31655 = (-31655) := by decide
+example : applyResidual3 (-676) 1 31655 = (-32331) := by decide
+example : encodeResidual3 (-101) 11046 = 4 := by decide
+example : decodeResidual3 4 11046 = 0 := by decide
+example : applyResidual3 (-17758) 4 11046 = (-17758) := by decide
+example : encodeResidual3 14613 15937 = 7 := by decide
+example : decodeResidual3 7 15937 = 15937 := by decide
+example : applyResidual3 4016 7 15937 = 19953 := by decide
+example : encodeResidual3 (-8596) 6225 = 1 := by decide
+example : decodeResidual3 1 6225 = (-6225) := by decide
+example : applyResidual3 (-19383) 1 6225 = (-25608) := by decide
+example : encodeResidual3 (-2349) 19700 = 4 := by decide
+example : decodeResidual3 4 19700 = 0 := by decide
+example : applyResidual3 (-1252) 4 19700 = (-1252) := by decide
+
 end Library.Conformance

@@ -14,6 +14,7 @@ import { createJepaEvolutionSubsystem } from './server/jepaEvolutionRouter.ts';
 import { createJepaShardRouter } from './server/jepaShardRouter.ts';
 import { getDevMemoryPasskeyBackend, getFirestorePasskeyBackend } from './server/passkeyFirestore.ts';
 import { createPasskeyRouter } from './server/passkeyRouter.ts';
+import { createZeptoProver, createZeptoRouter } from './server/zeptoProver.ts';
 import { createQpuRouter } from './server/qpuProxy.ts';
 import { createResearchRouter } from './server/researchRouter.ts';
 import { getFirebaseUser, isAdminUser, requireFirebaseUser } from './server/firebaseAuth.ts';
@@ -93,6 +94,8 @@ async function startServer() {
   const evolutionReadLimiter = createRateLimiter(60, 60_000);
   const evolutionCycleLimiter = createRateLimiter(12, 60_000);
   const passkeyRateLimiter = createRateLimiter(20, 60_000);
+  // The browser starts at most one receipt every 4 s (prove + verify); the prover queue caps CPU.
+  const zeptoRateLimiter = createRateLimiter(60, 60_000);
 
   const jepaEvolution = createJepaEvolutionSubsystem(evolutionReadLimiter, evolutionCycleLimiter);
   app.use(jepaEvolution.telemetryMiddleware);
@@ -120,6 +123,7 @@ async function startServer() {
       passkeyRateLimiter,
     ),
   );
+  app.use('/api/zepto', createZeptoRouter(createZeptoProver(__dirname), zeptoRateLimiter));
   app.use(createGitHubOAuthRouter(githubRateLimiter));
   app.use('/api/evolution', jepaEvolution.router);
   app.use('/api/qpu', createQpuRouter(PORT, qpuRateLimiter));

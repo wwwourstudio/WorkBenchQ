@@ -10,7 +10,14 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "python"))
 
 from q15_conformance import render_lean, render_vectors  # noqa: E402
-from q15_core import clamp_step_q15, jepa_batch_closed_loop_cpu, mul_q15  # noqa: E402
+from q15_core import (  # noqa: E402
+    apply_residual3,
+    clamp_step_q15,
+    decode_residual3,
+    encode_residual3,
+    jepa_batch_closed_loop_cpu,
+    mul_q15,
+)
 
 VECTORS = ROOT / "artifacts" / "q15_conformance_v1.txt"
 LEAN = ROOT / "lean" / "Library" / "Conformance.lean"
@@ -37,6 +44,11 @@ class Q15ConformanceTests(unittest.TestCase):
             elif line.startswith("step "):
                 _, p, t, a, out = line.split()
                 self.assertEqual(clamp_step_q15(int(p), int(t), int(a)), int(out), line)
+            elif line.startswith("r3 "):
+                d, m, pred, code, dec, app = (int(x) for x in line.split()[1:])
+                self.assertEqual(encode_residual3(d, m), code, line)
+                self.assertEqual(decode_residual3(code, m), dec, line)
+                self.assertEqual(apply_residual3(pred, code, m), app, line)
             elif line.startswith("loop "):
                 loops += 1
                 head, state, target, weights, pred, sq, accum, div, rs, digest = line.split("|")

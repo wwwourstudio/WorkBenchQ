@@ -50,6 +50,23 @@ import {
 import { FormalProofGraphAuditor } from './FormalProofGraphAuditor';
 import { SweepsCliPanel } from './SweepsCliPanel';
 
+
+/** Text for a window's Groth16 receipt; only `verified` means a proof checked. */
+function snarkStatusLabel(w: SealedWindowHeader): string {
+  switch (w.snarkStatus) {
+    case 'verified':
+      return `Verified · ${w.snarkLanes ?? 0} lanes · ${w.proofLatencyMs} ms`;
+    case 'proving':
+      return 'Proving…';
+    case 'rejected':
+      return w.snarkNote ? `Rejected · ${w.snarkNote}` : w.tampered ? 'Rejected · hash mismatch' : 'Rejected';
+    case 'skipped':
+      return 'Not sampled';
+    default:
+      return 'No prover';
+  }
+}
+
 export type AuditSubTab = 'proofs' | 'stress' | 'sweeps';
 type ProofSubMode = 'theorems' | 'graph';
 type StressSubMode = 'monte_carlo' | 'kernels' | 'deepmind';
@@ -1418,7 +1435,9 @@ export const AuditStressView: React.FC<AuditStressViewProps> = ({
                         <th className="py-2 font-medium">Ticks</th>
                         <th className="py-2 font-medium">Prev → Window Hash</th>
                         <th className="py-2 text-right font-medium">Queue / W</th>
-                        <th className="py-2 text-right font-medium">SNARK Status</th>
+                        <th className="py-2 text-right font-medium" title="Groth16 receipt over the window's 3-bit lanes">
+                          Groth16 receipt
+                        </th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-white/[0.06]">
@@ -1446,19 +1465,18 @@ export const AuditStressView: React.FC<AuditStressViewProps> = ({
                             </td>
                             <td className="py-2 text-right">
                               <span
+                                title={w.snarkNote}
                                 className={
                                   w.snarkStatus === 'verified'
                                     ? 'text-emerald-400'
                                     : w.snarkStatus === 'rejected'
                                     ? 'text-rose-400'
-                                    : 'text-amber-400'
+                                    : w.snarkStatus === 'proving'
+                                    ? 'text-amber-300'
+                                    : 'text-[#8E8E98]'
                                 }
                               >
-                                {w.snarkStatus === 'verified'
-                                  ? `Verified (${w.proofLatencyMs} ms)`
-                                  : w.tampered
-                                  ? 'Rejected (Hash Mismatch)'
-                                  : 'Rejected (Envelope Violation)'}
+                                {snarkStatusLabel(w)}
                               </span>
                             </td>
                           </tr>

@@ -2,7 +2,10 @@
 //! against the Rust kernel. The same file is replayed by Python, TypeScript and, in part,
 //! by the Lean kernel via `lean/Library/Conformance.lean`.
 
-use workbench_qpu::{clamp_step_q15, jepa_batch_closed_loop_cpu, mul_q15, ShardParams};
+use workbench_qpu::{
+    apply_residual3, clamp_step_q15, decode_residual3, encode_residual3, jepa_batch_closed_loop_cpu, mul_q15,
+    ShardParams,
+};
 
 const VECTORS: &str = include_str!("../../../artifacts/q15_conformance_v1.txt");
 
@@ -43,6 +46,20 @@ fn clamp_step_q15_matches_vectors() {
     for l in lines().filter(|l| l.starts_with("step ")) {
         let v: Vec<i32> = l.split_whitespace().skip(1).map(|x| x.parse().unwrap()).collect();
         assert_eq!(clamp_step_q15(v[0], v[1], v[2]), v[3], "{l}");
+        n += 1;
+    }
+    assert!(n > 2000);
+}
+
+#[test]
+fn residual3_matches_vectors() {
+    let mut n = 0;
+    for l in lines().filter(|l| l.starts_with("r3 ")) {
+        let v: Vec<i32> = l.split_whitespace().skip(1).map(|x| x.parse().unwrap()).collect();
+        let (d, m, pred, code, dec, app) = (v[0], v[1], v[2], v[3], v[4], v[5]);
+        assert_eq!(encode_residual3(d, m), code, "{l}");
+        assert_eq!(decode_residual3(code, m), dec, "{l}");
+        assert_eq!(apply_residual3(pred, code, m), app, "{l}");
         n += 1;
     }
     assert!(n > 2000);
