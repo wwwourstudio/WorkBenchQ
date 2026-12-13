@@ -8,7 +8,16 @@
  */
 import { buildApiHeaders } from '../lib/authHeaders.ts';
 import type { ZeptoWindowReceipt } from '../engine/zeptoReceiptClient.ts';
-import { q15Fingerprint, regimeCovers, silentPct, type KernelCreditMode, type KernelTarget, type PublicKernel } from '../engine/kernelsOfTruth.ts';
+import {
+  meetsTarget,
+  q15Fingerprint,
+  regimeCovers,
+  silentPct,
+  type KernelCreditMode,
+  type KernelLicense,
+  type KernelTarget,
+  type PublicKernel,
+} from '../engine/kernelsOfTruth.ts';
 
 export interface KernelDiscovery {
   outcome: 'solved' | 'discovered';
@@ -56,6 +65,12 @@ export const postKernel = (args: {
   target: KernelTarget;
   credit: KernelCreditMode;
   displayName?: string;
+  tags?: string[];
+  license?: KernelLicense;
+  /** 7-365, or omit for no deadline. */
+  deadlineDays?: number;
+  /** Opening pledge in cents (not charged). */
+  bountyCents?: number;
 }) => call<{ kernel: PublicKernel }>('POST', '/api/kernels', args).then((d) => d.kernel);
 
 // --- Candidates and discovery ---------------------------------------------------------------
@@ -119,6 +134,14 @@ function saveCandidates(list: KernelCandidate[]): void {
 export function onCandidatesChanged(fn: (c: KernelCandidate[]) => void): () => void {
   candidateListeners.add(fn);
   return () => candidateListeners.delete(fn);
+}
+
+/** Local candidates whose window meets this target, strongest first. */
+export function candidatesFor(target: KernelTarget | null): KernelCandidate[] {
+  if (!target) return [];
+  return listCandidates()
+    .filter((c) => meetsTarget(target, c.claim.envelope, c.claim.codes))
+    .sort((a, b) => b.silentPct - a.silentPct);
 }
 
 export function dismissCandidate(fingerprint: string): void {

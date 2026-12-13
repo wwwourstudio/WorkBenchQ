@@ -85,3 +85,60 @@ export function timeAgo(ms: number, now = Date.now()): string {
   if (h < 48) return `${h} h ago`;
   return `${Math.round(h / 24)} d ago`;
 }
+
+/** Counts from 0 to `to` once, easing out. Jumps straight there when motion is reduced. */
+export function useCountUp(to: number, ms = 900, delayMs = 0): number {
+  const [v, setV] = React.useState(0);
+  React.useEffect(() => {
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      setV(to);
+      return;
+    }
+    let raf = 0;
+    let start = 0;
+    const tick = (t: number) => {
+      if (!start) start = t;
+      const p = Math.min(1, Math.max(0, (t - start - delayMs) / ms));
+      setV(Math.round(to * (1 - Math.pow(1 - p, 3))));
+      if (p < 1) raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [to, ms, delayMs]);
+  return v;
+}
+
+/**
+ * The kernel mark: a faceted hexagon. `burst` plays the arrival (spin in, shock rings);
+ * `size` is the box in px.
+ */
+export const KernelMark: React.FC<{ size?: number; burst?: boolean; solved?: boolean; className?: string }> = ({
+  size = 64,
+  burst = false,
+  solved = true,
+  className = '',
+}) => (
+  <div className={`relative ${className}`} style={{ width: size, height: size }} aria-hidden="true">
+    {burst &&
+      [0, 180, 360].map((d) => (
+        <span
+          key={d}
+          className="kot-motion absolute inset-0 rounded-full border border-[#d2d4da]/50 opacity-0"
+          style={{ animation: `kot-ring 1100ms cubic-bezier(.2,.7,.2,1) ${d}ms both` }}
+        />
+      ))}
+    <svg
+      viewBox="0 0 64 64"
+      width={size}
+      height={size}
+      className={burst ? 'kot-motion' : ''}
+      style={burst ? { animation: 'kot-core-in 640ms cubic-bezier(.2,.9,.25,1.2) both' } : undefined}
+    >
+      <polygon points="32,3 57,17.5 57,46.5 32,61 7,46.5 7,17.5" fill={solved ? '#24262c' : '#1b1d23'} stroke={solved ? '#d2d4da' : '#5a5f6c'} strokeWidth="1.6" />
+      <polygon points="32,14 47,22.5 47,41.5 32,50 17,41.5 17,22.5" fill={solved ? '#30333b' : '#22242a'} stroke={solved ? '#9499a8' : '#43464f'} strokeWidth="1" />
+      <path d="M32 3 L32 14 M57 17.5 L47 22.5 M57 46.5 L47 41.5 M32 61 L32 50 M7 46.5 L17 41.5 M7 17.5 L17 22.5" stroke={solved ? '#6b7080' : '#3a3d45'} strokeWidth="1" />
+      <polygon points="32,22 40,27 40,37 32,42 24,37 24,27" fill={solved ? '#a8836f' : '#43464f'} />
+      <polygon points="32,22 40,27 32,32 24,27" fill={solved ? '#c9b8a8' : '#5a5f6c'} opacity=".9" />
+    </svg>
+  </div>
+);

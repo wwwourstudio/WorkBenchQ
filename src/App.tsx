@@ -162,7 +162,7 @@ import { jepaModuleEvolution } from './engine/jepaModuleEvolution';
 import { JepaModuleShell, useJepaEvolutionSnapshot } from './components/JepaModuleShell';
 import { JepaInspectorDrawer } from './components/JepaInspectorDrawer';
 import { JepaReleasesView } from './components/JepaReleasesView';
-import { onCandidatesChanged, onKernelDiscovered, type KernelDiscovery } from './services/kernelsService.ts';
+import { onKernelDiscovered, type KernelDiscovery } from './services/kernelsService.ts';
 import { getLocalLlmSettings, localLlmLabel, rewriteWithLocalLlm } from './services/localLlm.ts';
 
 const CommandPalette = lazy(() =>
@@ -175,6 +175,9 @@ const PricingModal = lazy(() =>
   import('./components/PricingModal').then((m) => ({ default: m.PricingModal })),
 );
 const KernelsOfTruthView = lazy(() => import('./components/kernels/KernelsOfTruthView.tsx'));
+const KernelCandidateChip = lazy(() =>
+  import('./components/kernels/KernelCandidateChip.tsx').then((m) => ({ default: m.KernelCandidateChip })),
+);
 const KernelDiscoveryModal = lazy(() =>
   import('./components/kernels/KernelDiscoveryModal.tsx').then((m) => ({ default: m.KernelDiscoveryModal })),
 );
@@ -279,8 +282,16 @@ export default function App() {
   // Kernels of Truth: discoveries waiting to be celebrated, and the kernel the hub should focus.
   const [kernelDiscoveries, setKernelDiscoveries] = useState<KernelDiscovery[]>([]);
   const [focusKernelId, setFocusKernelId] = useState<string | null>(null);
+  // The congratulations moment belongs to the Chat page: a discovery made anywhere else (the hub
+  // celebrates its own claims inline) is never queued to pop up later.
+  const activeTabRef = useRef(activeTab);
+  activeTabRef.current = activeTab;
   useEffect(
-    () => onKernelDiscovered((d) => setKernelDiscoveries((q) => (q.some((x) => x.kernel.id === d.kernel.id) ? q : [...q, d]))),
+    () =>
+      onKernelDiscovered((d) => {
+        if (activeTabRef.current !== 'chat') return;
+        setKernelDiscoveries((q) => (q.some((x) => x.kernel.id === d.kernel.id) ? q : [...q, d]));
+      }),
     [],
   );
   const [pricingOpen, setPricingOpen] = useState(false);
@@ -363,18 +374,8 @@ export default function App() {
     }, 3000);
   }, []);
 
-  // A run produced a kernel candidate: say so once per session; the user claims it from the hub.
-  const candidateToastShownRef = useRef(false);
-  useEffect(
-    () =>
-      onCandidatesChanged((list) => {
-        if (list.length === 0 || candidateToastShownRef.current) return;
-        candidateToastShownRef.current = true;
-        showToast('A verified run could be a Kernel of Truth. Review it in Kernels of Truth (Alt+0); nothing is shared until you claim it.');
-      }),
-    [showToast],
-  );
-
+  // A run produced a kernel candidate: the Chat page shows a claim chip (KernelCandidateChip);
+  // other pages stay quiet, and the hub lists every candidate.
   useEffect(() => {
     return () => {
       if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
@@ -2967,7 +2968,13 @@ export default function App() {
         </Suspense>
       )}
 
-      {kernelDiscoveries.length > 0 && !authModalOpen && (
+      {activeTab === 'chat' && (
+        <Suspense fallback={null}>
+          <KernelCandidateChip onOpenHub={() => handleSelectTab('kernels')} />
+        </Suspense>
+      )}
+
+      {activeTab === 'chat' && kernelDiscoveries.length > 0 && !authModalOpen && (
         <Suspense fallback={null}>
           <KernelDiscoveryModal
             key={kernelDiscoveries[0].kernel.id}
