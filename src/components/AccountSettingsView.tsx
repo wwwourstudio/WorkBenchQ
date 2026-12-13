@@ -21,6 +21,8 @@ import {
 } from 'lucide-react';
 import { AddPasskeyButton } from './AddPasskeyButton';
 import { isPasskeyAccount, isVerifiedAccount } from '../lib/accountTrust';
+import { LocalWorkPanel } from './LocalWorkPanel';
+import { GUEST_OWNER_ID } from '../services/localWorkStore';
 import {
   ComputeBackendKind,
   ConnectedQpuNode,
@@ -417,12 +419,17 @@ export const AccountSettingsView: React.FC<AccountSettingsViewProps> = ({
         {/* Header Profile Summary */}
         <AccountProfileHeader />
 
+        <LocalWorkPanel
+          ownerId={firebaseUser && isVerifiedAccount(firebaseUser) ? firebaseUser.uid : GUEST_OWNER_ID}
+          signedIn={Boolean(firebaseUser && isVerifiedAccount(firebaseUser))}
+        />
+
       {/* Email verification prompt when signed up with unverified email/password */}
       {!isVerifiedAccount(firebaseUser) && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/35 bg-[#161108] px-5 py-3.5 text-xs text-amber-100">
           <div>
             <span className="font-semibold text-amber-300">Verify your email address</span> to
-            unlock cloud Firestore persistence for threads, workspaces, and multi-QPU meshes.
+            unlock multi-QPU meshes and your kernel credit across devices. Your own work stays on this device either way.
           </div>
           <div className="flex items-center gap-2">
             <button

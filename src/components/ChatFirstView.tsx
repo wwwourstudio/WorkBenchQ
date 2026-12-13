@@ -2869,14 +2869,14 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
   return (
     <div className="flex h-full min-h-0 flex-1 bg-transparent text-[#F4F5F7]">
       {/* Desktop & Landscape iPad Signed-in Left Thread & Saved Workspaces Rail */}
-      {userProfile && sidebarOpen && (
+      {(userProfile || threads.length > 0) && sidebarOpen && (
         <aside className="hidden lg:flex w-64 shrink-0 flex-col border-r border-white/[0.08] bg-[#13151B]">
           {renderRailContent(false)}
         </aside>
       )}
 
       {/* Mobile & Portrait iPad Slide-Over Drawer for Threads, Workspaces & Plan */}
-      {userProfile && mobileDrawerOpen && (
+      {(userProfile || threads.length > 0) && mobileDrawerOpen && (
         <div
           className="fixed inset-0 z-50 flex lg:hidden"
           role="dialog"
@@ -2898,7 +2898,7 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
         {/* Clean Minimal Chat Sub-Header */}
         <div className="flex items-center justify-between gap-2 border-b border-white/[0.07] bg-[#13151B]/90 px-3 py-2 sm:px-5">
           <div className="flex min-w-0 items-center gap-2">
-            {userProfile ? (
+            {userProfile || threads.length > 0 ? (
               <>
                 <button
                   type="button"
@@ -2929,7 +2929,7 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
             {hasMessages && (
               <>
                 <span aria-hidden="true" className="text-white/20">·</span>
-                {editingHeaderTitle && activeThreadId && userProfile && onRenameThread ? (
+                {editingHeaderTitle && activeThreadId && onRenameThread ? (
                   <div className="flex min-w-0 items-center gap-1">
                     <input
                       type="text"
