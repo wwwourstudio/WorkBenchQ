@@ -7,7 +7,7 @@
  * and the receiver's next state is exact. This module builds the circuit input and checks the
  * same relation in plain TypeScript, so a bad window is caught before the prover runs.
  */
-import { applyResidual3, clampQ15, encodeResidual3, Q15_MAX, Q15_MIN, RESIDUAL3_SILENT } from './q15';
+import { applyResidual3, clampQ15, encodeResidual3, Q15_MAX, Q15_MIN, RESIDUAL3_SILENT } from './q15.ts';
 
 /** Transitions per receipt; must match `ZeptoWindow(64)` in the circuit. */
 export const ZEPTO_WINDOW = 64;
