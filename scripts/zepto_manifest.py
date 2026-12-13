@@ -11,8 +11,8 @@ ART = ROOT / "zk" / "artifacts"
 FILES = {
     "circuit": "zk/circuits/zepto_window.circom",
     "wasm": "zk/artifacts/zepto_window.wasm",
-    "zkey": "zk/artifacts/zepto_window.zkey",
-    "vkey": "zk/artifacts/zepto_window.vkey.json",
+    "proving": "zk/artifacts/zepto_window.zkey",
+    "verifying": "zk/artifacts/zepto_window.vkey.json",
 }
 
 
@@ -23,7 +23,7 @@ def sha256(path: pathlib.Path) -> str:
 def main() -> None:
     src = (ROOT / FILES["circuit"]).read_text()
     window = int(re.search(r"ZeptoWindow\((\d+)\)", src.split("component main")[1]).group(1))
-    vkey = json.loads((ROOT / FILES["vkey"]).read_text())
+    vkey = json.loads((ROOT / FILES["verifying"]).read_text())
     previous = {}
     if (ART / "manifest.json").exists():
         previous = json.loads((ART / "manifest.json").read_text())
