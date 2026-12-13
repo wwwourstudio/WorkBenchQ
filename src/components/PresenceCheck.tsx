@@ -387,7 +387,7 @@ export const PresenceCheck: React.FC<PresenceCheckProps> = ({ onDone, onSkip }) 
 
   return (
     <div className="flex flex-col items-center">
-      <div className="relative aspect-square w-56 max-w-full sm:w-64">
+      <div className="relative aspect-square w-52 max-w-full sm:w-56 [@media(min-height:900px)]:sm:w-64">
         <div
           className={`absolute inset-[9%] overflow-hidden rounded-full bg-black ring-1 transition-shadow duration-500 ${
             phase === 'done' ? 'ring-emerald-400/60' : 'ring-white/10'

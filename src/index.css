@@ -968,3 +968,14 @@
 @keyframes wb-drift-down { 0%, 100% { transform: translate(-50%, 0); opacity: .55; } 50% { transform: translate(-50%, 6px); opacity: 1; } }
 @keyframes wb-pop { 0% { transform: scale(.4); opacity: 0; } 100% { transform: scale(1); opacity: 1; } }
 @keyframes wb-sheet-in { 0% { transform: translateY(12px) scale(.985); opacity: 0; } 100% { transform: none; opacity: 1; } }
+
+@keyframes wb-panel-in {
+  0% {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}

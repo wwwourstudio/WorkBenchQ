@@ -18,6 +18,7 @@ import { WorkBenchWordmark } from "./WorkBenchLogo";
 import type { PresenceTranscriptEntry } from "./PresenceCheck";
 import {
   commitPresence,
+  hasPasskeyOnDevice,
   completeRegistration,
   completeSignIn,
   describePasskeyError,
@@ -35,6 +36,7 @@ const PresenceCheck = lazy(() =>
 );
 
 type Tab = "signin" | "signup";
+type Method = "passkey" | "google" | "email";
 type Prepared = PreparedSignIn | PreparedRegistration;
 
 interface AuthModalProps {
@@ -112,8 +114,9 @@ const Stepper: React.FC<{ faceState: "active" | "done" | "skipped"; confirmActiv
   confirmActive,
 }) => {
   const item = (n: number, label: string, state: "active" | "done" | "skipped" | "waiting") => (
-    <li className="flex items-center gap-2">
+    <li className="flex items-center gap-2" aria-current={state === "active" ? "step" : undefined}>
       <span
+        aria-hidden
         className={`flex h-5 w-5 items-center justify-center rounded-full text-[10.5px] font-semibold transition-colors duration-300 ${
           state === "done"
             ? "bg-emerald-400 text-black"
@@ -130,15 +133,75 @@ const Stepper: React.FC<{ faceState: "active" | "done" | "skipped"; confirmActiv
         } ${state === "skipped" ? "line-through decoration-zinc-600" : ""}`}
       >
         {label}
+        <span className="sr-only">
+          {state === "done" ? " (done)" : state === "skipped" ? " (skipped)" : state === "active" ? " (current step)" : ""}
+        </span>
       </span>
     </li>
   );
   return (
-    <ol className="flex items-center gap-3" aria-label="Sign-in steps">
+    <ol className="flex list-none items-center gap-3 p-0" aria-label="Sign-in steps">
       {item(1, "Face check", faceState)}
-      <span className="h-px w-6 bg-white/10" aria-hidden />
+      <li className="h-px w-6 bg-white/10" aria-hidden role="presentation" />
       {item(2, "Confirm on this device", confirmActive ? "active" : "waiting")}
     </ol>
+  );
+};
+
+/** Horizontal sign-in method switcher: one method on screen at a time, no scrolling to find the others. */
+const MethodTabs: React.FC<{
+  method: Method;
+  onChange: (m: Method) => void;
+  passkeyAvailable: boolean;
+  deviceLabel: string;
+}> = ({ method, onChange, passkeyAvailable, deviceLabel }) => {
+  const tabs: Array<{ id: Method; label: string; icon: React.ReactNode; dim?: boolean }> = [
+    { id: "passkey", label: deviceLabel, icon: <Fingerprint className="h-4 w-4" aria-hidden />, dim: !passkeyAvailable },
+    { id: "google", label: "Google", icon: <GoogleMark /> },
+    { id: "email", label: "Email", icon: <Mail className="h-4 w-4" aria-hidden /> },
+  ];
+  const index = tabs.findIndex((t) => t.id === method);
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+    e.preventDefault();
+    const next = tabs[(index + (e.key === "ArrowRight" ? 1 : tabs.length - 1)) % tabs.length].id;
+    onChange(next);
+    document.getElementById(`wb-auth-tab-${next}`)?.focus();
+  };
+  return (
+    <div
+      role="tablist"
+      aria-label="How do you want to sign in?"
+      onKeyDown={onKeyDown}
+      className="relative mt-4 grid grid-cols-3 rounded-xl border border-white/[0.07] bg-white/[0.03] p-1"
+    >
+      <span
+        aria-hidden
+        className="absolute inset-y-1 left-1 rounded-lg border border-white/[0.08] bg-[#1A1B22] shadow-[0_4px_14px_-6px_rgba(0,0,0,0.8)] transition-transform duration-300 ease-[cubic-bezier(.2,.8,.2,1)] motion-reduce:transition-none"
+        style={{ width: "calc((100% - 0.5rem) / 3)", transform: `translateX(${index * 100}%)` }}
+      />
+      {tabs.map((t) => {
+        const active = t.id === method;
+        return (
+          <button
+            key={t.id}
+            id={`wb-auth-tab-${t.id}`}
+            type="button"
+            role="tab"
+            aria-selected={active}
+            aria-controls={`wb-auth-panel-${t.id}`}
+            tabIndex={active ? 0 : -1}
+            onClick={() => onChange(t.id)}
+            className={`relative z-10 flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg px-2 text-[12.5px] font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#FF5516] ${
+              active ? "text-white" : t.dim ? "text-zinc-600 hover:text-zinc-400" : "text-zinc-400 hover:text-zinc-200"
+            }`}
+          >
+            <span className={active && t.id === "passkey" ? "text-[#FF7A45]" : ""}>{t.icon}</span>
+            <span className="truncate">{t.label}</span>
+          </button>
+        );
+      })}
+    </div>
   );
 };
 
@@ -163,7 +226,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [googleLoading, setGoogleLoading] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [err, setErr] = useState<PasskeyErrorInfo | null>(null);
-  const [showOther, setShowOther] = useState(false);
+  const [method, setMethod] = useState<Method>("passkey");
 
   const [support, setSupport] = useState<PasskeySupport | null>(null);
   const [useCamera, setUseCamera] = useState(true);
@@ -182,10 +245,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   // Reset whenever the window opens.
   useEffect(() => {
     if (!open) return;
-    setTab(mode);
+    // Signing in on a device that has never had a passkey just opens the browser's
+    // "No passkeys available" dialog, so start new devices on account creation.
+    setTab(mode === "signin" && !hasPasskeyOnDevice() ? "signup" : mode);
     setErr(null);
     setNotice(null);
-    setShowOther(false);
+    setMethod("passkey");
     setUseCamera(true);
     setTranscript(null);
     setCameraRun((n) => n + 1);
@@ -194,7 +259,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     void detectPasskeySupport().then((s) => {
       if (!alive) return;
       setSupport(s);
-      if (!(s.webauthn && s.serverReady && !s.embedded)) setShowOther(true);
+      if (!(s.webauthn && s.serverReady && !s.embedded)) setMethod("google");
     });
     return () => {
       alive = false;
@@ -258,11 +323,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const canConfirm = faceGateOpen && prepared !== null && (!faceDone || commitment !== null) && !working;
   const busy = working || emailLoading || googleLoading;
 
-  const switchTab = (next: Tab) => {
+  /** keepFace: carry a finished face check over (it is re-bound to the new challenge). */
+  const switchTab = (next: Tab, keepFace = false) => {
     if (next === tab) return;
     setTab(next);
     setErr(null);
     setNotice(null);
+    if (keepFace && faceDone) return;
     setTranscript(null);
     setCameraRun((n) => n + 1);
   };
@@ -372,7 +439,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       onClick={onClose}
     >
       <div
-        className="relative max-h-[94dvh] w-full max-w-[420px] overflow-y-auto rounded-t-3xl border border-white/[0.09] bg-[#0B0B0F] px-5 pb-[calc(1.5rem+env(safe-area-inset-bottom))] pt-5 shadow-[0_30px_80px_-20px_rgba(0,0,0,0.9)] motion-safe:animate-[wb-sheet-in_260ms_cubic-bezier(.2,.8,.2,1)] sm:rounded-3xl sm:px-7 sm:pb-7 sm:pt-6"
+        className="relative max-h-[96dvh] w-full max-w-[420px] overflow-y-auto rounded-t-3xl border border-white/[0.09] bg-[#0B0B0F] px-5 pb-[calc(1.5rem+env(safe-area-inset-bottom))] pt-4 shadow-[0_30px_80px_-20px_rgba(0,0,0,0.9)] motion-safe:animate-[wb-sheet-in_260ms_cubic-bezier(.2,.8,.2,1)] sm:rounded-3xl sm:px-7 sm:pb-6 sm:pt-5"
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
@@ -395,8 +462,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           </button>
         </header>
 
-        <div className="relative mt-6">
-          <h2 className="font-display text-[26px] font-semibold leading-tight tracking-tight text-white">
+        <div className="relative mt-4">
+          <h2 className="font-display text-[24px] font-semibold leading-tight tracking-tight text-white">
             {tab === "signup" ? "Create your account" : "Welcome back"}
           </h2>
           <p className="mt-1.5 text-[13px] leading-relaxed text-zinc-400">
@@ -424,10 +491,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               {err.suggestCreate && tab === "signin" && (
                 <button
                   type="button"
-                  onClick={() => switchTab("signup")}
+                  onClick={() => switchTab("signup", true)}
                   className="mt-1.5 font-semibold text-white underline underline-offset-2"
                 >
-                  Create an account instead
+                  Create a passkey on this device
                 </button>
               )}
             </div>
@@ -446,15 +513,32 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           </div>
         )}
 
-        {passkeyReady && (
-          <section className="relative mt-6" aria-label="Face check and passkey">
+        {support && (
+          <MethodTabs
+            method={method}
+            onChange={(m) => {
+              setMethod(m);
+              setErr(null);
+            }}
+            passkeyAvailable={passkeyReady}
+            deviceLabel={support?.platformAuthenticator ? "Face ID" : "Passkey"}
+          />
+        )}
+
+        {passkeyReady && method === "passkey" && (
+          <section
+            id="wb-auth-panel-passkey"
+            role="tabpanel"
+            aria-labelledby="wb-auth-tab-passkey"
+            className="relative mt-5 motion-safe:animate-[wb-panel-in_220ms_cubic-bezier(.2,.8,.2,1)]"
+          >
             <Stepper
               faceState={!useCamera ? "skipped" : faceDone ? "done" : "active"}
               confirmActive={faceGateOpen}
             />
 
             {tab === "signup" && (
-              <div className="mt-5">
+              <div className="mt-4">
                 <Field id="wb-auth-pk-name" label="Your name (optional)" icon={UserIcon}>
                   <input
                     id="wb-auth-pk-name"
@@ -470,7 +554,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               </div>
             )}
 
-            <div className="mt-5">
+            <div className="mt-4">
               {useCamera ? (
                 <Suspense fallback={<div className="mx-auto aspect-square w-56 sm:w-64" />}>
                   <PresenceCheck
@@ -504,7 +588,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               type="button"
               disabled={!canConfirm && !prepareFailed}
               onClick={() => (prepareFailed ? prepare() : void runPasskey())}
-              className={`mt-5 flex w-full items-center justify-center gap-2.5 rounded-xl px-4 py-3.5 text-[14.5px] font-semibold transition-all focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#FF5516] ${
+              className={`mt-4 flex w-full items-center justify-center gap-2.5 rounded-xl px-4 py-3.5 text-[14.5px] font-semibold transition-all focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#FF5516] ${
                 canConfirm || prepareFailed
                   ? "bg-[#FF5516] text-white shadow-[0_10px_30px_-10px_rgba(255,85,22,0.7)] hover:bg-[#FF6A33] active:scale-[0.99]"
                   : "cursor-not-allowed bg-white/[0.05] text-zinc-500"
@@ -521,8 +605,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           </section>
         )}
 
-        {unavailableReason && (
-          <div className="relative mt-6 rounded-xl border border-white/[0.07] bg-white/[0.02] px-4 py-3.5 text-[12.5px] leading-relaxed text-zinc-400">
+        {unavailableReason && method === "passkey" && (
+          <div className="relative mt-5 rounded-xl border border-white/[0.07] bg-white/[0.02] px-4 py-3.5 text-[12.5px] leading-relaxed text-zinc-400">
             <p className="flex items-center gap-2 font-medium text-zinc-200">
               <Fingerprint className="h-4 w-4 text-zinc-500" aria-hidden />
               Face ID sign-in isn’t available here
@@ -547,24 +631,18 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           </div>
         )}
 
-        {support && (
-          <div className="relative mt-6">
-            {passkeyReady ? (
-              <button
-                type="button"
-                onClick={() => setShowOther((v) => !v)}
-                aria-expanded={showOther}
-                className="flex w-full items-center gap-3 text-[12px] font-medium text-zinc-500 hover:text-zinc-200"
-              >
-                <span className="h-px flex-1 bg-white/[0.07]" />
-                Use Google or email instead
-                <ChevronDown className={`h-3.5 w-3.5 transition-transform ${showOther ? "rotate-180" : ""}`} />
-                <span className="h-px flex-1 bg-white/[0.07]" />
-              </button>
-            ) : null}
-
-            {showOther && (
-              <div className={passkeyReady ? "mt-5" : ""}>
+        {support && method === "google" && (
+          <section
+            id="wb-auth-panel-google"
+            role="tabpanel"
+            aria-labelledby="wb-auth-tab-google"
+            className="relative mt-5 motion-safe:animate-[wb-panel-in_220ms_cubic-bezier(.2,.8,.2,1)]"
+          >
+            <p className="mb-4 text-[13px] leading-relaxed text-zinc-400">
+              {tab === "signup"
+                ? "Use your Google account. We only see your name and email."
+                : "Sign in with the Google account you used before."}
+            </p>
                 <button
                   type="button"
                   disabled={busy}
@@ -574,15 +652,18 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   {googleLoading ? <Loader2 className="h-4 w-4 motion-safe:animate-spin" aria-hidden /> : <GoogleMark />}
                   {googleLoading ? "Opening Google…" : "Continue with Google"}
                 </button>
+          </section>
+        )}
 
-                <div className="my-5 flex items-center gap-3 text-[11px] uppercase tracking-[0.14em] text-zinc-600">
-                  <span className="h-px flex-1 bg-white/[0.07]" />
-                  or email
-                  <span className="h-px flex-1 bg-white/[0.07]" />
-                </div>
-
+        {support && method === "email" && (
+          <section
+            id="wb-auth-panel-email"
+            role="tabpanel"
+            aria-labelledby="wb-auth-tab-email"
+            className="relative mt-5 motion-safe:animate-[wb-panel-in_220ms_cubic-bezier(.2,.8,.2,1)]"
+          >
                 <form onSubmit={(e) => void handleEmail(e)} className="space-y-3.5" noValidate>
-                  {tab === "signup" && !passkeyReady && (
+                  {tab === "signup" && (
                     <Field id="wb-auth-name" label="Full name" icon={UserIcon}>
                       <input
                         id="wb-auth-name"
@@ -668,9 +749,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                         : "Sign in with email"}
                   </button>
                 </form>
-              </div>
-            )}
-          </div>
+          </section>
         )}
 
       </div>
