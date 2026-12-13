@@ -103,20 +103,19 @@ theorem clampQ15_bounded (x : Int) :
 
 theorem clampQ15_idempotent (x : Int) :
     clampQ15 (clampQ15 x) = clampQ15 x := by
+  have hb := clampQ15_bounded x
+  unfold Q15_MIN Q15_MAX at hb
+  generalize clampQ15 x = c at *
   unfold clampQ15 Q15_MIN Q15_MAX
-  split
-  · simp
-  · split
-    · simp
-    · split
-      · omega
-      · split <;> omega
+  by_cases h1 : c < -32768 <;> by_cases h2 : c > 32767 <;>
+    simp only [h1, h2, if_true, if_false] <;> omega
 
 theorem clampQ15_monotone {x y : Int} (h : x ≤ y) :
     clampQ15 x ≤ clampQ15 y := by
   unfold clampQ15 Q15_MIN Q15_MAX
-  split <;> split <;> try omega
-  all_goals (split <;> omega)
+  by_cases h1 : x < -32768 <;> by_cases h2 : x > 32767 <;>
+    by_cases h3 : y < -32768 <;> by_cases h4 : y > 32767 <;>
+    simp only [h1, h2, h3, h4, if_true, if_false] <;> omega
 
 /-- Proves pre-clamped Q15 product + rounding bias never overflows signed 32-bit WGSL `i32`.
     Pure Lean 4 core proof without Mathlib `nlinarith`. -/
@@ -226,25 +225,22 @@ theorem quadratic_error_nonneg (actual pred : Int) :
 theorem ibpReluQ15_sound (x : Int) (iv : Q15Interval)
     (hvalid : iv.valid) (hmem : iv.mem x) :
     (ibpReluQ15 iv).mem (reluQ15 x) := by
-  unfold ibpReluQ15 Q15Interval.mem Q15Interval.valid reluQ15 clampQ15 Q15_MIN Q15_MAX at *
+  unfold ibpReluQ15 Q15Interval.mem Q15Interval.valid at *
+  unfold reluQ15 clampQ15 Q15_MIN Q15_MAX at *
+  obtain ⟨hlo, hhi⟩ := hmem
   constructor
-  · split
-    · split <;> omega
-    · split
-      · omega
-      · split <;> split <;> try omega
-        all_goals (split <;> omega)
-  · split
-    · split <;> omega
-    · split
-      · omega
-      · split <;> split <;> try omega
-        all_goals (split <;> omega)
+  · by_cases a1 : iv.lo < 0 <;> by_cases a2 : iv.lo < -32768 <;> by_cases a3 : iv.lo > 32767 <;>
+      by_cases b1 : x < 0 <;> by_cases b2 : x < -32768 <;> by_cases b3 : x > 32767 <;>
+      simp only [a1, a2, a3, b1, b2, b3, if_true, if_false] <;> omega
+  · by_cases a1 : iv.hi < 0 <;> by_cases a2 : iv.hi < -32768 <;> by_cases a3 : iv.hi > 32767 <;>
+      by_cases b1 : x < 0 <;> by_cases b2 : x < -32768 <;> by_cases b3 : x > 32767 <;>
+      simp only [a1, a2, a3, b1, b2, b3, if_true, if_false] <;> omega
 
 /-- Proves signed cumulative sub-epsilon drift stays strictly inside `[-cap, +cap]` (and resets to 0 on trip). -/
 theorem subEpsStep_bounded (accum residual cap : Int) (hcap : 0 ≤ cap) :
     -cap ≤ subEpsStep accum residual cap ∧ subEpsStep accum residual cap ≤ cap := by
   unfold subEpsStep
+  dsimp only
   split <;> omega
 
 /-- Bounded multi-tick drift ceiling: N clamped steps of size at most `maxDelta` cannot exceed `N * maxDelta`. -/
@@ -270,5 +266,74 @@ theorem clampedDriftAccum_bounded (maxDelta : Int) (hnonneg : 0 ≤ maxDelta) (d
       · split
         · constructor <;> omega
         · constructor <;> omega
+
+/-- `clampQ15` is the identity on the Q15 range. -/
+theorem clampQ15_of_mem {x : Int} (h : Q15_MIN ≤ x ∧ x ≤ Q15_MAX) : clampQ15 x = x := by
+  unfold Q15_MIN Q15_MAX at h
+  unfold clampQ15 Q15_MIN Q15_MAX
+  by_cases h1 : x < -32768 <;> by_cases h2 : x > 32767 <;>
+    simp only [h1, h2, if_true, if_false] <;> omega
+
+/-- Clamping never flips the sign of `x` nor increases its magnitude. -/
+theorem clampQ15_sign (x : Int) :
+    (0 ≤ x → 0 ≤ clampQ15 x ∧ clampQ15 x ≤ x) ∧ (x ≤ 0 → x ≤ clampQ15 x ∧ clampQ15 x ≤ 0) := by
+  unfold clampQ15 Q15_MIN Q15_MAX
+  by_cases h1 : x < -32768 <;> by_cases h2 : x > 32767 <;>
+    simp only [h1, h2, if_true, if_false] <;> omega
+
+/-- No-overshoot (stability) theorem for the closed-loop predictor update: for in-range
+    prediction, target and gain `0 ≤ alphaQ15 ≤ 32767`, one `clampStepQ15` lands between the
+    prediction and the target. The predictor therefore never oscillates around or diverges
+    from a fixed target, and `|target - step| ≤ |target - pred|`. -/
+theorem clampStepQ15_between (pred target alphaQ15 : Int)
+    (hp : Q15_MIN ≤ pred ∧ pred ≤ Q15_MAX) (ht : Q15_MIN ≤ target ∧ target ≤ Q15_MAX)
+    (ha : 0 ≤ alphaQ15 ∧ alphaQ15 ≤ Q15_MAX) :
+    (pred ≤ target →
+      pred ≤ clampStepQ15 pred target alphaQ15 ∧ clampStepQ15 pred target alphaQ15 ≤ target) ∧
+    (target ≤ pred →
+      target ≤ clampStepQ15 pred target alphaQ15 ∧ clampStepQ15 pred target alphaQ15 ≤ pred) := by
+  have hsign := clampQ15_sign (target - pred)
+  have hdb := clampQ15_bounded (target - pred)
+  have haa : clampQ15 alphaQ15 = alphaQ15 :=
+    clampQ15_of_mem ⟨by unfold Q15_MIN at *; omega, ha.2⟩
+  unfold clampStepQ15 mulQ15
+  dsimp only
+  generalize clampQ15 (target - pred) = d at *
+  have hdd : clampQ15 d = d := clampQ15_of_mem hdb
+  rw [hdd, haa]
+  unfold Q15_MIN Q15_MAX Q15_HALF Q15_SCALE at *
+  have hpos : 0 ≤ d → 0 ≤ d * alphaQ15 ∧ d * alphaQ15 ≤ d * 32767 := by
+    intro h
+    have h1 : 0 ≤ d * alphaQ15 := Int.mul_nonneg h ha.1
+    have h2 : 0 ≤ d * (32767 - alphaQ15) := Int.mul_nonneg h (by omega)
+    rw [Int.mul_sub] at h2
+    omega
+  have hneg : d ≤ 0 → d * 32767 ≤ d * alphaQ15 ∧ d * alphaQ15 ≤ 0 := by
+    intro h
+    have h1 : 0 ≤ (-d) * alphaQ15 := Int.mul_nonneg (by omega) ha.1
+    have h2 : 0 ≤ (-d) * (32767 - alphaQ15) := Int.mul_nonneg (by omega) (by omega)
+    rw [Int.neg_mul] at h1
+    rw [Int.neg_mul, Int.mul_sub] at h2
+    omega
+  generalize d * alphaQ15 = p at *
+  have hq : (0 ≤ d → 0 ≤ (p + 16384) / 32768 ∧ (p + 16384) / 32768 ≤ d) ∧
+      (d ≤ 0 → d ≤ (p + 16384) / 32768 ∧ (p + 16384) / 32768 ≤ 0) := by
+    constructor
+    · intro h; have := hpos h; omega
+    · intro h; have := hneg h; omega
+  generalize (p + 16384) / 32768 = q at *
+  constructor
+  · intro hle
+    have hs := hsign.1 (by omega)
+    have hqq := hq.1 hs.1
+    rw [clampQ15_of_mem (x := q) (by unfold Q15_MIN Q15_MAX; omega),
+      clampQ15_of_mem (x := pred + q) (by unfold Q15_MIN Q15_MAX; omega)]
+    omega
+  · intro hle
+    have hs := hsign.2 (by omega)
+    have hqq := hq.2 hs.2
+    rw [clampQ15_of_mem (x := q) (by unfold Q15_MIN Q15_MAX; omega),
+      clampQ15_of_mem (x := pred + q) (by unfold Q15_MIN Q15_MAX; omega)]
+    omega
 
 end Library.Core.Q15Bounds

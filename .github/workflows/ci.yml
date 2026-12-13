@@ -42,7 +42,7 @@ jobs:
       - name: CI gate must not change committed artifacts
         run: |
           python scripts/ci_gate.py
-          git diff --exit-code -- artifacts manifest.lock.json
+          git diff --exit-code -- artifacts manifest.lock.json lean
 
   rust:
     name: Rust build and tests
@@ -55,6 +55,28 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo build --release --bins
       - run: cargo test
+
+  lean:
+    name: Lean proofs and Q15 conformance
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: lean
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install elan (toolchain pinned by lean/lean-toolchain)
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Build every proof and kernel conformance check
+        run: lake build --wfail 2>&1 | tee build.log
+      - name: No theorem may depend on sorry
+        run: |
+          if grep -n "sorryAx" build.log; then
+            echo "A theorem depends on sorryAx" >&2
+            exit 1
+          fi
 
   secrets:
     name: Secret scan
