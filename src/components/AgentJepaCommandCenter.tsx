@@ -142,7 +142,7 @@ export const AgentJepaCommandCenter: React.FC<AgentJepaCommandCenterProps> = ({
             <button
               type="button"
               onClick={() => onRunFlywheelRound(1)}
-              className="inline-flex h-[34px] items-center gap-1.5 rounded-lg bg-[#FF5516] px-3.5 text-xs font-medium text-white transition-colors hover:bg-[#FF6A33] whitespace-nowrap shrink-0"
+              className="inline-flex h-[34px] items-center gap-1.5 rounded-lg bg-control px-3.5 text-xs font-medium text-white transition-colors hover:bg-accent whitespace-nowrap shrink-0"
             >
               <Play className="h-3.5 w-3.5" />
               <span>Run Round</span>
@@ -150,9 +150,9 @@ export const AgentJepaCommandCenter: React.FC<AgentJepaCommandCenterProps> = ({
             <button
               type="button"
               onClick={() => onRunFlywheelRound(5)}
-              className="inline-flex h-[34px] items-center gap-1.5 rounded-lg border border-white/[0.11] bg-[#111319] px-3 text-xs font-medium text-white transition-colors hover:border-[#FF5516]/60 whitespace-nowrap shrink-0"
+              className="inline-flex h-[34px] items-center gap-1.5 rounded-lg border border-white/[0.11] bg-[#111319] px-3 text-xs font-medium text-white transition-colors hover:border-accent/60 whitespace-nowrap shrink-0"
             >
-              <Activity className="h-3.5 w-3.5 text-[#FF5516]" />
+              <Activity className="h-3.5 w-3.5 text-emphasis" />
               <span>Run 5×</span>
             </button>
             <button
@@ -211,7 +211,7 @@ export const AgentJepaCommandCenter: React.FC<AgentJepaCommandCenterProps> = ({
               <button
                 type="button"
                 onClick={handleImport}
-                className="flex items-center gap-1.5 rounded-md bg-[#FF5516] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#FF6A33]"
+                className="flex items-center gap-1.5 rounded-md bg-control px-3 py-1.5 text-xs font-medium text-white hover:bg-accent"
               >
                 <Upload className="h-3.5 w-3.5" />
                 <span>Load into Q15 Adapter</span>
@@ -222,7 +222,7 @@ export const AgentJepaCommandCenter: React.FC<AgentJepaCommandCenterProps> = ({
               onChange={(e) => setCustomDraft(e.target.value)}
               rows={3}
               aria-label="Custom CSV or JSON trajectory rows"
-              className="mt-2.5 w-full rounded-md border border-white/[0.08] bg-[#0C0E13] p-2.5 font-mono text-[11px] text-[#D4D4DC] focus:border-[#FF5516] focus:outline-none"
+              className="mt-2.5 w-full rounded-md border border-white/[0.08] bg-[#0C0E13] p-2.5 font-mono text-[11px] text-[#D4D4DC] focus:border-accent focus:outline-none"
             />
             {importError && (
               <div className="mt-1.5 font-mono text-[11px] text-rose-400">{importError}</div>
@@ -310,7 +310,7 @@ export const AgentJepaCommandCenter: React.FC<AgentJepaCommandCenterProps> = ({
                 <button
                   type="button"
                   onClick={onApplyAgentEnvelope}
-                  className="rounded-md border border-[#FF5516]/40 bg-[#FF5516]/10 px-2.5 py-1 text-[11px] font-medium text-[#FF8855] hover:bg-[#FF5516]/20"
+                  className="rounded-md border border-line-strong bg-tint px-2.5 py-1 text-[11px] font-medium text-emphasis hover:bg-accent/20"
                 >
                   Apply Proposed Envelope
                 </button>

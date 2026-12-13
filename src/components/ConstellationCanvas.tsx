@@ -38,10 +38,10 @@ const STATUS_LIST: readonly TileStatus[] = [
 
 const STATUS_COLORS: Record<TileStatus, string> = {
   nominal: '#D4D4DC',
-  divergent: '#FF5516',
-  resync: '#F59E0B',
-  anchored: '#10B981',
-  rolled_back: '#EF4444',
+  divergent: '#B68D76',
+  resync: '#D4A992',
+  anchored: '#83A793',
+  rolled_back: '#AA816B',
 };
 
 const STATUS_INDEX: Record<TileStatus, number> = {
@@ -501,7 +501,7 @@ export const ConstellationCanvas: React.FC<ConstellationCanvasProps> = ({
           wormColorsSrc[colOff + 1] = 0.62 - heat * 0.29;
           wormColorsSrc[colOff + 2] = 0.04 + (1 - heat) * 0.08;
         } else {
-          // #FF5516 in linear sRGB
+          // #B68D76 in linear sRGB
           wormColorsSrc[colOff] = 1.0;
           wormColorsSrc[colOff + 1] = 0.0908;
           wormColorsSrc[colOff + 2] = 0.0075;
@@ -1553,7 +1553,7 @@ export const ConstellationCanvas: React.FC<ConstellationCanvasProps> = ({
           ctx.fillStyle = ricciHeatCss(res, eps);
         } else if (t.status === 'nominal') {
           ctx.fillStyle = isAnchor
-            ? 'rgba(16,185,129,0.52)'
+            ? 'rgba(131,167,147,0.52)'
             : `rgba(212,212,220,${Math.min(0.28, 0.07 + res / 1100)})`;
         } else {
           ctx.fillStyle = STATUS_COLORS[t.status];
@@ -1562,7 +1562,7 @@ export const ConstellationCanvas: React.FC<ConstellationCanvasProps> = ({
 
         // Corner diamond accent on 50Q physical anchor cells
         if (isAnchor && rw >= 8 && rh >= 8) {
-          ctx.fillStyle = '#34D399';
+          ctx.fillStyle = '#9ABFAA';
           ctx.fillRect(cx + rw - 4, cy + 2, 3, 3);
         }
 
@@ -1692,8 +1692,8 @@ export const ConstellationCanvas: React.FC<ConstellationCanvasProps> = ({
             <span className="h-1.5 w-1.5 rounded-full bg-white" aria-hidden="true" />
             Nominal
           </span>
-          <span className="inline-flex items-center gap-1.5 text-[#FF5516]">
-            <span className="h-1.5 w-1.5 rounded-full bg-[#FF5516]" aria-hidden="true" />
+          <span className="inline-flex items-center gap-1.5 text-emphasis">
+            <span className="h-1.5 w-1.5 rounded-full bg-accent-muted" aria-hidden="true" />
             Divergent
           </span>
           <span className="inline-flex items-center gap-1.5 text-amber-400">
@@ -1731,7 +1731,7 @@ export const ConstellationCanvas: React.FC<ConstellationCanvasProps> = ({
                   onClick={() => selectPreset(p)}
                   className={`rounded px-2 py-0.5 capitalize transition-colors ${
                     cameraPreset === p
-                      ? 'bg-[#FF5516] text-white'
+                      ? 'bg-control text-white'
                       : 'text-[#8E8E98] hover:text-white'
                   }`}
                 >

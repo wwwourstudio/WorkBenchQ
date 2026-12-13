@@ -47,7 +47,7 @@ export const AddPasskeyButton: React.FC<{ onMessage: (text: string) => void }> =
       type="button"
       disabled={busy}
       onClick={() => void add()}
-      className="flex items-center gap-1.5 rounded-lg border border-[#FF5516]/40 bg-[#1A0F0A] px-3.5 py-2 text-xs font-medium text-[#FFB08F] transition-colors hover:border-[#FF5516]/70 disabled:opacity-50"
+      className="flex items-center gap-1.5 rounded-lg border border-line-strong bg-[#1A0F0A] px-3.5 py-2 text-xs font-medium text-[#E7BBA4] transition-colors hover:border-accent/70 disabled:opacity-50"
     >
       <Fingerprint className="h-3.5 w-3.5" aria-hidden />
       {busy ? 'Waiting for your device…' : 'Add a passkey for this device'}

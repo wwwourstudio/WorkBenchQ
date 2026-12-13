@@ -78,7 +78,7 @@ const MarketTelemetryTooltip: React.FC<CustomChartTooltipProps> = ({ active, pay
       </div>
       <div className="space-y-0.5">
         <div className="flex items-center justify-between gap-3">
-          <span className="text-[#FF8C5A]">Spot Rate</span>
+          <span className="text-emphasis">Spot Rate</span>
           <span className="font-semibold text-white">${pt.pricePer1kUsd.toFixed(2)}/1k</span>
         </div>
         <div className="flex items-center justify-between gap-3">
@@ -315,8 +315,8 @@ export const QpuCardMarketTelemetry: React.FC<QpuCardMarketTelemetryProps> = ({
           >
             <defs>
               <linearGradient id={`priceFill_${gradientUid}`} x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#FF5516" stopOpacity={0.28} />
-                <stop offset="100%" stopColor="#FF5516" stopOpacity={0.01} />
+                <stop offset="0%" stopColor="#B68D76" stopOpacity={0.28} />
+                <stop offset="100%" stopColor="#B68D76" stopOpacity={0.01} />
               </linearGradient>
             </defs>
             <CartesianGrid
@@ -339,7 +339,7 @@ export const QpuCardMarketTelemetry: React.FC<QpuCardMarketTelemetryProps> = ({
               axisLine={false}
               tickLine={false}
               width={44}
-              tick={{ fill: '#FF8C5A', fontSize: 9.5, fontFamily: 'monospace' }}
+              tick={{ fill: '#D0A58E', fontSize: 9.5, fontFamily: 'monospace' }}
               tickFormatter={(v: number) => `$${v.toFixed(1)}`}
             />
             <YAxis
@@ -350,7 +350,7 @@ export const QpuCardMarketTelemetry: React.FC<QpuCardMarketTelemetryProps> = ({
               axisLine={false}
               tickLine={false}
               width={seriesMode === 'telemetry' ? 46 : 36}
-              tick={{ fill: '#22D3EE', fontSize: 9.5, fontFamily: 'monospace' }}
+              tick={{ fill: '#B8BDC5', fontSize: 9.5, fontFamily: 'monospace' }}
               tickFormatter={(v: number) => `${v.toFixed(2)}%`}
             />
             <Tooltip
@@ -363,10 +363,10 @@ export const QpuCardMarketTelemetry: React.FC<QpuCardMarketTelemetryProps> = ({
                 type="monotone"
                 dataKey="pricePer1kUsd"
                 name="Spot Price"
-                stroke="#FF6A33"
+                stroke="#BF957E"
                 strokeWidth={1.75}
                 fill={`url(#priceFill_${gradientUid})`}
-                activeDot={{ r: 3.5, fill: '#FF6A33', stroke: '#0E1016', strokeWidth: 1.5 }}
+                activeDot={{ r: 3.5, fill: '#BF957E', stroke: '#0E1016', strokeWidth: 1.5 }}
                 animationDuration={220}
               />
             )}
@@ -376,11 +376,11 @@ export const QpuCardMarketTelemetry: React.FC<QpuCardMarketTelemetryProps> = ({
                 type="monotone"
                 dataKey="twoQubitErrorPct"
                 name="2Q Gate Error"
-                stroke="#22D3EE"
+                stroke="#B8BDC5"
                 strokeWidth={1.6}
                 strokeDasharray="3 2"
                 dot={false}
-                activeDot={{ r: 3.5, fill: '#22D3EE', stroke: '#0E1016', strokeWidth: 1.5 }}
+                activeDot={{ r: 3.5, fill: '#B8BDC5', stroke: '#0E1016', strokeWidth: 1.5 }}
                 animationDuration={220}
               />
             )}

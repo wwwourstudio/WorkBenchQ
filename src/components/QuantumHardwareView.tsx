@@ -770,13 +770,13 @@ export const QuantumHardwareView: React.FC<QuantumHardwareViewProps> = ({
       >
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute -right-24 -top-24 h-72 w-72 rounded-full bg-[radial-gradient(circle,rgba(255,85,22,0.14),transparent_68%)]"
+          className="pointer-events-none absolute -right-24 -top-24 h-72 w-72 rounded-full bg-[radial-gradient(circle,rgba(182,141,118,0.14),transparent_68%)]"
         />
 
         {/* Hero Top Row: Clear Value Prop + Single Primary Upsell CTA */}
         <div className="relative z-10 flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div className="max-w-2xl space-y-2">
-            <div className="font-mono text-[10.5px] uppercase tracking-[0.12em] text-[#FF8C5A]">
+            <div className="font-mono text-[10.5px] uppercase tracking-[0.12em] text-emphasis">
               Multi-Vendor Quantum Compute Cloud
             </div>
             <h1 className="font-display text-2xl sm:text-[28px] font-semibold leading-[1.15] tracking-tight text-white">
@@ -791,7 +791,7 @@ export const QuantumHardwareView: React.FC<QuantumHardwareViewProps> = ({
 
           <div className="shrink-0 rounded-xl border border-white/[0.1] bg-[#101218]/90 p-4 lg:w-[320px]">
             <div className="flex items-center justify-between gap-2">
-              <span className="truncate font-mono text-[10.5px] uppercase tracking-wider text-[#FF8C5A]">
+              <span className="truncate font-mono text-[10.5px] uppercase tracking-wider text-emphasis">
                 {upsellCopy.eyebrow}
               </span>
               <span className="shrink-0 font-mono text-[11px] tabular-nums text-[#8B91A2]">
@@ -802,7 +802,7 @@ export const QuantumHardwareView: React.FC<QuantumHardwareViewProps> = ({
             <button
               type="button"
               onClick={onOpenPricing}
-              className="mt-3 inline-flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-lg bg-[#FF5516] px-3.5 text-xs font-semibold text-white whitespace-nowrap transition-colors hover:bg-[#FF6A33]"
+              className="mt-3 inline-flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-lg bg-control px-3.5 text-xs font-semibold text-white whitespace-nowrap transition-colors hover:bg-accent"
             >
               <span>{upsellCopy.ctaLabel}</span>
               <ArrowRight className="h-3.5 w-3.5 shrink-0" />
@@ -826,7 +826,7 @@ export const QuantumHardwareView: React.FC<QuantumHardwareViewProps> = ({
                 value={problemInput}
                 onChange={(e) => onChangeProblemInput(e.target.value)}
                 placeholder="What are you running? e.g. Titanium alloys, Li2S battery chemistry, 240-node QAOA..."
-                className="min-h-[44px] w-full rounded-xl border border-white/[0.12] bg-[#101218] pl-10 pr-9 text-sm text-white placeholder:text-[#6E7485] focus:border-[#FF5516] focus:outline-none"
+                className="min-h-[44px] w-full rounded-xl border border-white/[0.12] bg-[#101218] pl-10 pr-9 text-sm text-white placeholder:text-[#6E7485] focus:border-accent focus:outline-none"
               />
               {problemInput.length > 0 && (
                 <button
@@ -842,12 +842,12 @@ export const QuantumHardwareView: React.FC<QuantumHardwareViewProps> = ({
             <button
               type="submit"
               disabled={jepaLoading}
-              className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-xl bg-white px-5 text-xs sm:text-sm font-semibold text-[#0B0D12] whitespace-nowrap transition-colors hover:bg-[#E4E6EC] disabled:opacity-60"
+              className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-xl bg-control px-5 text-xs sm:text-sm font-semibold text-white whitespace-nowrap transition-colors hover:bg-accent disabled:opacity-60"
             >
               {jepaLoading ? (
                 <RefreshCw className="h-4 w-4 animate-spin" />
               ) : (
-                <Sparkles className="h-4 w-4 text-[#FF5516]" />
+                <Sparkles className="h-4 w-4 text-emphasis" />
               )}
               <span>{jepaLoading ? 'Matching QPUs...' : 'Find Best QPUs'}</span>
             </button>
@@ -867,7 +867,7 @@ export const QuantumHardwareView: React.FC<QuantumHardwareViewProps> = ({
                     onClick={() => void handleRunJepaSearch(item.preset.prompt, activeRefinement)}
                     className={`min-h-[32px] shrink-0 rounded-lg border px-2.5 text-xs font-medium whitespace-nowrap transition-colors ${
                       active
-                        ? 'border-[#FF5516]/65 bg-[#FF5516]/15 text-white'
+                        ? 'border-line-strong bg-tint text-white'
                         : 'border-white/[0.08] bg-[#111319] text-[#9BA1B0] hover:border-white/25 hover:text-white'
                     }`}
                   >
@@ -925,7 +925,7 @@ export const QuantumHardwareView: React.FC<QuantumHardwareViewProps> = ({
                     : 'border-white/[0.09] bg-[#111319] text-[#9BA1B0] hover:border-white/25 hover:text-white'
                 }`}
               >
-                {!allowance.allowRoadmapQpus && <Lock className="h-3 w-3 shrink-0 text-[#FF8C5A]" />}
+                {!allowance.allowRoadmapQpus && <Lock className="h-3 w-3 shrink-0 text-emphasis" />}
                 <span>{allowance.allowRoadmapQpus ? 'Include 2027 Fleet' : 'Unlock 2027 Fleet · Pro'}</span>
               </button>
             </div>
@@ -943,7 +943,7 @@ export const QuantumHardwareView: React.FC<QuantumHardwareViewProps> = ({
                   {jepaRecommendation.estimatedQubitsNeeded}Q+ · &le;{jepaRecommendation.maxTwoQubitErrorPct.toFixed(2)}% 2Q err
                 </span>
                 <span className="text-white/20" aria-hidden="true">·</span>
-                <span className="text-[#FF8C5A]">{matchedPreset.name}</span>
+                <span className="text-emphasis">{matchedPreset.name}</span>
               </div>
               <h2 className="font-display text-base font-semibold text-white">
                 {jepaRecommendation.headline}
@@ -987,7 +987,7 @@ export const QuantumHardwareView: React.FC<QuantumHardwareViewProps> = ({
                 type="button"
                 disabled={deployingTarget !== null || selectedSystems.length === 0}
                 onClick={() => void handleDeployToCluster('compiler')}
-                className="inline-flex min-h-[34px] shrink-0 items-center gap-1.5 rounded-lg bg-[#FF5516] px-3.5 text-xs font-semibold text-white whitespace-nowrap transition-colors hover:bg-[#FF6A33] disabled:opacity-60"
+                className="inline-flex min-h-[34px] shrink-0 items-center gap-1.5 rounded-lg bg-control px-3.5 text-xs font-semibold text-white whitespace-nowrap transition-colors hover:bg-accent disabled:opacity-60"
               >
                 <span>{deployingTarget === 'compiler' ? 'Opening...' : 'Launch in Compiler'}</span>
                 <ArrowRight className="h-3.5 w-3.5 shrink-0" />
@@ -1022,7 +1022,7 @@ export const QuantumHardwareView: React.FC<QuantumHardwareViewProps> = ({
                   aria-pressed={isSelected}
                   className={`flex items-center justify-between gap-2.5 rounded-lg border px-3 py-2 text-left transition-colors ${
                     isSelected
-                      ? 'border-[#FF5516]/60 bg-[#1B1F2C]'
+                      ? 'border-line-strong bg-[#1B1F2C]'
                       : 'border-white/[0.08] bg-[#161821]/90 hover:border-white/25'
                   }`}
                 >
@@ -1031,7 +1031,7 @@ export const QuantumHardwareView: React.FC<QuantumHardwareViewProps> = ({
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5">
                         <span className="truncate text-xs font-semibold text-white">{sys.name}</span>
-                        {isSelected && <Check className="h-3 w-3 shrink-0 text-[#FF8C5A]" />}
+                        {isSelected && <Check className="h-3 w-3 shrink-0 text-emphasis" />}
                       </div>
                       <div className="truncate font-mono text-[10.5px] text-[#8B91A2] tabular-nums">
                         <span className={brand.textColorClass}>{brand.companyName}</span> · {sys.twoQubitErrorPct}% · {roleInfo.shotSharePct}%
@@ -1106,7 +1106,7 @@ export const QuantumHardwareView: React.FC<QuantumHardwareViewProps> = ({
                       onClick={() => setAvailabilityFilter(item.key)}
                       className={`min-h-[32px] rounded-md px-2.5 text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
                         active
-                          ? 'bg-[#FF5516] text-white'
+                          ? 'bg-control text-white'
                           : 'text-[#9BA1B0] hover:text-white'
                       }`}
                     >
@@ -1124,7 +1124,7 @@ export const QuantumHardwareView: React.FC<QuantumHardwareViewProps> = ({
                     value={catalogSearch}
                     onChange={(e) => setCatalogSearch(e.target.value)}
                     placeholder="Filter QPU or vendor..."
-                    className="min-h-[34px] w-full rounded-lg border border-white/[0.1] bg-[#111319] pl-8 pr-7 text-xs text-white placeholder:text-[#6E7485] focus:border-[#FF5516] focus:outline-none"
+                    className="min-h-[34px] w-full rounded-lg border border-white/[0.1] bg-[#111319] pl-8 pr-7 text-xs text-white placeholder:text-[#6E7485] focus:border-accent focus:outline-none"
                   />
                   {catalogSearch.length > 0 && (
                     <button
@@ -1142,7 +1142,7 @@ export const QuantumHardwareView: React.FC<QuantumHardwareViewProps> = ({
                   aria-label="Sort quantum computers"
                   value={sortMode}
                   onChange={(e) => setSortMode(e.target.value as SortMode)}
-                  className="min-h-[34px] shrink-0 rounded-lg border border-white/[0.1] bg-[#111319] px-2.5 text-xs text-[#D6DAE6] focus:border-[#FF5516] focus:outline-none"
+                  className="min-h-[34px] shrink-0 rounded-lg border border-white/[0.1] bg-[#111319] px-2.5 text-xs text-[#D6DAE6] focus:border-accent focus:outline-none"
                 >
                   <option value="fidelity">Sort: Lowest 2Q Err</option>
                   <option value="fidelity_desc">Sort: Highest 2Q Err</option>
@@ -1183,12 +1183,12 @@ export const QuantumHardwareView: React.FC<QuantumHardwareViewProps> = ({
                       }
                       className={`inline-flex min-h-[30px] shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium whitespace-nowrap tabular-nums transition-colors ${
                         active
-                          ? 'border-[#FF5516]/70 bg-[#FF5516]/15 text-white'
+                          ? 'border-line-strong bg-tint text-white'
                           : 'border-white/[0.08] bg-[#111319] text-[#9BA1B0] hover:border-white/25 hover:text-white'
                       }`}
                     >
                       <span>{item.label}</span>
-                      <span className={active ? 'text-[#FF8C5A]' : 'text-[#6E7485]'}>
+                      <span className={active ? 'text-emphasis' : 'text-[#6E7485]'}>
                         {item.count}
                       </span>
                     </button>
@@ -1249,9 +1249,9 @@ export const QuantumHardwareView: React.FC<QuantumHardwareViewProps> = ({
               <button
                 type="button"
                 onClick={resetCatalogFilters}
-                className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-white/[0.14] bg-[#111319] px-3 text-xs font-medium text-white hover:border-[#FF5516]/60"
+                className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-white/[0.14] bg-[#111319] px-3 text-xs font-medium text-white hover:border-accent/60"
               >
-                <RotateCcw className="h-3.5 w-3.5 text-[#FF8C5A]" />
+                <RotateCcw className="h-3.5 w-3.5 text-emphasis" />
                 <span>Reset Quick Filters</span>
               </button>
             </div>
@@ -1348,7 +1348,7 @@ export const QuantumHardwareView: React.FC<QuantumHardwareViewProps> = ({
                                 {inJepaMesh && (
                                   <>
                                     <span className="text-white/20" aria-hidden="true">·</span>
-                                    <span className="font-semibold text-[#FF8C5A]">JEPA Match</span>
+                                    <span className="font-semibold text-emphasis">JEPA Match</span>
                                   </>
                                 )}
                               </div>
@@ -1368,7 +1368,7 @@ export const QuantumHardwareView: React.FC<QuantumHardwareViewProps> = ({
                             aria-pressed={isSelected}
                             className={`inline-flex min-h-[34px] shrink-0 items-center gap-1.5 rounded-lg border px-3 text-xs font-medium whitespace-nowrap transition-colors ${
                               isSelected
-                                ? 'border-[#FF5516] bg-[#FF5516] text-white'
+                                ? 'border-line-strong bg-control text-white'
                                 : lockedByPlan
                                   ? 'border-amber-400/35 bg-amber-500/10 text-amber-200 hover:border-amber-300/60'
                                   : 'border-white/[0.12] bg-[#111319] text-[#E4E6EC] hover:border-white/30'
@@ -1417,7 +1417,7 @@ export const QuantumHardwareView: React.FC<QuantumHardwareViewProps> = ({
                           </div>
                           <div>
                             <dt className="text-[10px] uppercase text-[#787E8F]">API Pricing</dt>
-                            <dd className="mt-0.5 font-semibold text-[#FF8C5A]">
+                            <dd className="mt-0.5 font-semibold text-emphasis">
                               ${sys.pricing.per1kShotsUsd.toFixed(2)}/1k · {formatTokenCount(sys.pricing.tokensPer1kShots)} tok
                             </dd>
                           </div>
@@ -1449,7 +1449,7 @@ export const QuantumHardwareView: React.FC<QuantumHardwareViewProps> = ({
                               </div>
                               <div className="flex justify-between gap-2">
                                 <span className="text-[#787E8F]">Rate Detail</span>
-                                <span className="text-right text-[#FF8C5A] tabular-nums">
+                                <span className="text-right text-emphasis tabular-nums">
                                   ${sys.pricing.perTaskUsd.toFixed(2)} task + ${sys.pricing.perShotUsd.toFixed(4)}/shot
                                 </span>
                               </div>
@@ -1512,7 +1512,7 @@ export const QuantumHardwareView: React.FC<QuantumHardwareViewProps> = ({
             {/* Compact Active Subscription Pool Strip */}
             <div className="flex items-center justify-between gap-2 border-b border-white/[0.07] pb-2.5">
               <div className="min-w-0">
-                <div className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-[#FF8C5A]">
+                <div className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-emphasis">
                   <span className="truncate">{allowance.tierName} Pool</span>
                   <span className="text-white/20" aria-hidden="true">·</span>
                   <span className="text-[#8B91A2] tabular-nums">
@@ -1533,7 +1533,7 @@ export const QuantumHardwareView: React.FC<QuantumHardwareViewProps> = ({
               <button
                 type="button"
                 onClick={onOpenPricing}
-                className="inline-flex min-h-[28px] shrink-0 items-center rounded-md border border-[#FF5516]/40 bg-[#FF5516]/12 px-2.5 text-[11px] font-medium text-[#FFB194] whitespace-nowrap transition-colors hover:bg-[#FF5516]/22 hover:text-white"
+                className="inline-flex min-h-[28px] shrink-0 items-center rounded-md border border-line-strong bg-tint px-2.5 text-[11px] font-medium text-[#E8BCA4] whitespace-nowrap transition-colors hover:bg-accent/22 hover:text-white"
               >
                 {!memberActive ? 'Start Trial' : 'Plans'}
               </button>
@@ -1604,7 +1604,7 @@ export const QuantumHardwareView: React.FC<QuantumHardwareViewProps> = ({
                       </span>
                     </div>
                     <div className="text-right">
-                      <span className="font-semibold text-[#FF8C5A]">
+                      <span className="font-semibold text-emphasis">
                         {formatTokenCount(selectedSummary.per1kRunTokens)}/1k
                       </span>
                     </div>
@@ -1617,7 +1617,7 @@ export const QuantumHardwareView: React.FC<QuantumHardwareViewProps> = ({
             <div className="space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <span className="flex items-center gap-1.5 text-[11.5px] font-semibold text-white">
-                  <Coins className="h-3.5 w-3.5 shrink-0 text-[#FF8C5A]" />
+                  <Coins className="h-3.5 w-3.5 shrink-0 text-emphasis" />
                   <span>Token Settlement</span>
                 </span>
                 <div className="inline-flex shrink-0 rounded-md border border-white/[0.08] bg-[#111319] p-0.5 text-[10.5px]">
@@ -1653,14 +1653,14 @@ export const QuantumHardwareView: React.FC<QuantumHardwareViewProps> = ({
                         onClick={() => onChangeSelectedPackId(pack.id)}
                         className={`rounded-lg border px-2 py-1.5 text-center transition-colors ${
                           active
-                            ? 'border-[#FF5516] bg-[#FF5516]/14 text-white'
+                            ? 'border-line-strong bg-tint text-white'
                             : 'border-white/[0.08] bg-[#111319] text-[#9BA1B0] hover:border-white/20 hover:text-white'
                         }`}
                       >
                         <div className="font-mono text-[11.5px] font-semibold tabular-nums">
                           {formatTokenCount(pack.tokens)}
                         </div>
-                        <div className="font-mono text-[10.5px] font-semibold tabular-nums text-[#FF8C5A]">
+                        <div className="font-mono text-[10.5px] font-semibold tabular-nums text-emphasis">
                           ${pack.priceUsd}
                         </div>
                       </button>
@@ -1682,7 +1682,7 @@ export const QuantumHardwareView: React.FC<QuantumHardwareViewProps> = ({
                     value={shotThousands}
                     onChange={(e) => onChangeShotThousands(Number(e.target.value))}
                     aria-label="Shot thousands per selected QPU"
-                    className="w-full accent-[#FF5516]"
+                    className="w-full accent-accent-muted"
                   />
                   <div className="flex items-center justify-between font-mono text-[10.5px] tabular-nums text-[#9BA1B0]">
                     <span>APIs: ${customBundlePreview.wholesaleQpuApiUsd.toFixed(2)}</span>
@@ -1696,7 +1696,7 @@ export const QuantumHardwareView: React.FC<QuantumHardwareViewProps> = ({
               {/* Compact 25% WorkBenchQ / 75% QPU API Split Visualization */}
               <div className="space-y-1.5 border-t border-white/[0.07] pt-2">
                 <div className="flex items-center justify-between gap-2 font-mono text-[10.5px] tabular-nums">
-                  <span className="truncate text-[#FF8C5A]">
+                  <span className="truncate text-emphasis">
                     WBQ {WORKBENCHQ_PLATFORM_FEE_PCT}% (${activeSplitPreview.platformFeeUsd.toFixed(2)})
                   </span>
                   <span className="shrink-0 text-emerald-300">
@@ -1706,7 +1706,7 @@ export const QuantumHardwareView: React.FC<QuantumHardwareViewProps> = ({
 
                 <div className="flex h-1.5 w-full overflow-hidden rounded-full bg-white/[0.08]">
                   <div
-                    className="h-full bg-[#FF5516]"
+                    className="h-full bg-accent-muted"
                     style={{ width: `${WORKBENCHQ_PLATFORM_FEE_PCT}%` }}
                   />
                   <div
@@ -1745,7 +1745,7 @@ export const QuantumHardwareView: React.FC<QuantumHardwareViewProps> = ({
                 type="button"
                 disabled={purchasing || selectedIds.length === 0}
                 onClick={() => void handleCheckoutTokens()}
-                className="inline-flex min-h-[36px] w-full items-center justify-center gap-1.5 rounded-lg bg-[#FF5516] px-3 text-xs font-semibold text-white whitespace-nowrap transition-colors hover:bg-[#FF6A33] disabled:opacity-55"
+                className="inline-flex min-h-[36px] w-full items-center justify-center gap-1.5 rounded-lg bg-control px-3 text-xs font-semibold text-white whitespace-nowrap transition-colors hover:bg-accent disabled:opacity-55"
               >
                 <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
                 <span className="truncate">
@@ -1787,7 +1787,7 @@ export const QuantumHardwareView: React.FC<QuantumHardwareViewProps> = ({
                   onClick={() => void handleDeployToCluster('compiler')}
                   className="inline-flex min-h-[32px] items-center justify-center gap-1.5 rounded-lg border border-white/[0.12] bg-[#111319] px-2.5 text-[11.5px] font-medium text-[#E4E6EC] whitespace-nowrap hover:border-white/30 disabled:opacity-50"
                 >
-                  <Cpu className="h-3.5 w-3.5 shrink-0 text-[#FF8C5A]" />
+                  <Cpu className="h-3.5 w-3.5 shrink-0 text-emphasis" />
                   <span>Open Compiler</span>
                 </button>
                 <button
@@ -1827,7 +1827,7 @@ export const QuantumHardwareView: React.FC<QuantumHardwareViewProps> = ({
                     </div>
                     <div>
                       <div className="text-[#787E8F]">WBQ (25%)</div>
-                      <div className="text-[#FF8C5A]">${ledgerTotals.totalPlatformFeeUsd.toFixed(2)}</div>
+                      <div className="text-emphasis">${ledgerTotals.totalPlatformFeeUsd.toFixed(2)}</div>
                     </div>
                     <div>
                       <div className="text-[#787E8F]">APIs (75%)</div>
@@ -1851,7 +1851,7 @@ export const QuantumHardwareView: React.FC<QuantumHardwareViewProps> = ({
                                   ? `Spot Sell · -${formatTokenCount(rec.tokensAmount)} tok`
                                   : `API Dispatch · +${formatTokenCount(rec.tokensAmount)} tok`}
                             </span>
-                            <span className="text-[#FF8C5A]">${rec.grossUsd.toFixed(2)}</span>
+                            <span className="text-emphasis">${rec.grossUsd.toFixed(2)}</span>
                           </div>
                           <div className="truncate text-[#787E8F]">
                             {rec.providerSplits

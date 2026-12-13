@@ -560,7 +560,7 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
               onClick={() => setWorkspace(tab.id)}
               className={`shrink-0 rounded-md px-3 py-2 sm:py-1.5 text-xs font-medium whitespace-nowrap transition-colors ${
                 workspace === tab.id
-                  ? 'bg-[#FF5516] text-white'
+                  ? 'bg-control text-white'
                   : 'text-[#8E8E98] hover:text-white'
               }`}
             >
@@ -601,7 +601,7 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
                 <button
                   type="button"
                   onClick={onRunSolver}
-                  className="flex flex-1 sm:flex-initial items-center justify-center gap-1.5 rounded-lg bg-[#FF5516] px-3.5 py-2 sm:py-1.5 text-xs font-medium text-white whitespace-nowrap transition-colors hover:bg-[#FF6A33]"
+                  className="flex flex-1 sm:flex-initial items-center justify-center gap-1.5 rounded-lg bg-control px-3.5 py-2 sm:py-1.5 text-xs font-medium text-white whitespace-nowrap transition-colors hover:bg-accent"
                 >
                   <Play className="h-3.5 w-3.5" />
                   <span>Execute &amp; Pin</span>
@@ -623,7 +623,7 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
                   type="button"
                   onClick={() => void handleSubmitQpuJob()}
                   disabled={submittingJob}
-                  className="flex flex-1 sm:flex-initial items-center justify-center gap-1.5 rounded-lg bg-[#FF5516] px-3.5 py-2 sm:py-1.5 text-xs font-medium text-white whitespace-nowrap transition-colors hover:bg-[#FF6A33] disabled:opacity-50"
+                  className="flex flex-1 sm:flex-initial items-center justify-center gap-1.5 rounded-lg bg-control px-3.5 py-2 sm:py-1.5 text-xs font-medium text-white whitespace-nowrap transition-colors hover:bg-accent disabled:opacity-50"
                 >
                   <Send className="h-3.5 w-3.5" />
                   <span>{submittingJob ? 'Submitting...' : `Submit ${dialect.toUpperCase()}`}</span>
@@ -635,7 +635,7 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
               <button
                 type="button"
                 onClick={onNavigateNeural}
-                className="flex w-full sm:w-auto items-center justify-center gap-1.5 rounded-lg border border-white/[0.12] bg-[#12141A] px-3 py-2 sm:py-1.5 text-xs font-medium text-[#D4D4DC] whitespace-nowrap transition-colors hover:border-[#FF5516]/60 hover:text-white"
+                className="flex w-full sm:w-auto items-center justify-center gap-1.5 rounded-lg border border-white/[0.12] bg-[#12141A] px-3 py-2 sm:py-1.5 text-xs font-medium text-[#D4D4DC] whitespace-nowrap transition-colors hover:border-accent/60 hover:text-white"
               >
                 <span>Open Neural Engine</span>
               </button>
@@ -685,7 +685,7 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
                   id="compiler-preset-select"
                   value={selectedPresetId}
                   onChange={(e) => onSelectPreset(e.target.value)}
-                  className="min-w-[190px] flex-1 sm:flex-initial rounded-lg border border-white/[0.12] bg-[#111319] px-3 py-1.5 text-xs text-white focus:border-[#FF5516] focus:outline-none"
+                  className="min-w-[190px] flex-1 sm:flex-initial rounded-lg border border-white/[0.12] bg-[#111319] px-3 py-1.5 text-xs text-white focus:border-accent focus:outline-none"
                 >
                   {QUANTUM_CIRCUIT_PRESETS.map((p) => (
                     <option key={p.id} value={p.id}>
@@ -742,7 +742,7 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
                   type="button"
                   onClick={() => setQasmExportModalOpen(true)}
                   title="Export selected gate sequence to OpenQASM 3.0 string or .qasm file"
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#FF5516]/45 bg-[#1B120E] px-3 py-1.5 text-xs font-medium text-[#FF8C61] whitespace-nowrap transition-colors hover:border-[#FF5516] hover:bg-[#FF5516] hover:text-white"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-line-strong bg-[#1B120E] px-3 py-1.5 text-xs font-medium text-emphasis whitespace-nowrap transition-colors hover:border-accent hover:bg-accent hover:text-white"
                 >
                   <Code2 className="h-3.5 w-3.5" />
                   <span>Export QASM 3.0</span>
@@ -760,7 +760,7 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
                     onClick={() => setActiveGate(g)}
                     className={`shrink-0 rounded-md px-2.5 py-1.5 sm:py-1 transition-colors whitespace-nowrap ${
                       activeGate === g
-                        ? 'bg-[#FF5516] text-white'
+                        ? 'bg-control text-white'
                         : 'text-[#8E8E98] hover:text-white'
                     }`}
                   >
@@ -781,7 +781,7 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
                           type="button"
                           onClick={() => setActiveAngleRad(preset.rad)}
                           className={`rounded-md px-2 py-1 transition-colors ${
-                            active ? 'bg-[#FF5516] text-white' : 'text-[#8E8E98] hover:text-white'
+                            active ? 'bg-control text-white' : 'text-[#8E8E98] hover:text-white'
                           }`}
                         >
                           {preset.label}
@@ -839,7 +839,7 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
                                 ? isTarget
                                   ? 'border-emerald-500/60 bg-emerald-950/75 text-emerald-300'
                                   : isCtrl && op.targetQubit !== undefined
-                                  ? 'border-[#FF5516] bg-[#FF5516]/25 text-white'
+                                  ? 'border-line-strong bg-tint text-white'
                                   : 'border-white/25 bg-[#181A22] text-white hover:border-rose-400'
                                 : 'border-transparent bg-transparent text-transparent hover:border-white/20 hover:bg-white/[0.04] hover:text-[#8E8E98]'
                             }`}
@@ -868,7 +868,7 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
                       onClick={() => setDialect(d.id)}
                       className={`shrink-0 rounded-md px-2.5 py-1.5 sm:py-1 whitespace-nowrap transition-colors ${
                         dialect === d.id
-                          ? 'bg-[#FF5516] text-white'
+                          ? 'bg-control text-white'
                           : 'text-[#8E8E98] hover:text-white'
                       }`}
                     >
@@ -889,7 +889,7 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
                       triggerOpenQasm3Download(qasm3, selectedPresetId);
                     }}
                     title="Download OpenQASM 3.0 (.qasm)"
-                    className="inline-flex items-center gap-1 rounded-md border border-[#FF5516]/35 bg-[#111319] px-2.5 py-1.5 sm:py-1 text-[#FF8C61] hover:border-[#FF5516] hover:text-white"
+                    className="inline-flex items-center gap-1 rounded-md border border-line-strong bg-[#111319] px-2.5 py-1.5 sm:py-1 text-emphasis hover:border-accent hover:text-white"
                   >
                     <Download className="h-3 w-3" />
                     <span>.qasm</span>
@@ -941,7 +941,7 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
                   rows={8}
                   spellCheck={false}
                   aria-label="OpenQASM 3.0 circuit editor"
-                  className="mt-3 w-full rounded-lg border border-white/[0.08] bg-[#111319] p-3 font-mono text-xs leading-relaxed text-[#E4E4EA] focus:border-[#FF5516] focus:outline-none"
+                  className="mt-3 w-full rounded-lg border border-white/[0.08] bg-[#111319] p-3 font-mono text-xs leading-relaxed text-[#E4E4EA] focus:border-accent focus:outline-none"
                 />
               ) : (
                 <pre className="mt-3 max-h-[210px] overflow-auto rounded-lg border border-white/[0.08] bg-[#111319] p-3 font-mono text-[11.5px] leading-relaxed text-[#D4D4DC]">
@@ -1048,7 +1048,7 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
                               onClick={() => onChangeQirLoopUnrollMode?.(mode.id)}
                               className={`rounded-md px-2 py-1.5 sm:py-1 whitespace-nowrap transition-colors ${
                                 qirLoopUnrollMode === mode.id
-                                  ? 'bg-[#FF5516] text-white'
+                                  ? 'bg-control text-white'
                                   : 'text-[#8E8E98] hover:text-white'
                               }`}
                             >
@@ -1081,7 +1081,7 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
                               onClick={() => onChangeQirInlineMode?.(mode.id)}
                               className={`rounded-md px-2 py-1.5 sm:py-1 whitespace-nowrap transition-colors ${
                                 qirInlineMode === mode.id
-                                  ? 'bg-[#FF5516] text-white'
+                                  ? 'bg-control text-white'
                                   : 'text-[#8E8E98] hover:text-white'
                               }`}
                             >
@@ -1192,7 +1192,7 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
                       onClick={() => setTelemetryTab(t.id)}
                       className={`rounded-md px-2.5 py-1.5 sm:py-1 whitespace-nowrap transition-colors ${
                         telemetryTab === t.id
-                          ? 'bg-[#FF5516] text-white'
+                          ? 'bg-control text-white'
                           : 'text-[#8E8E98] hover:text-white'
                       }`}
                     >
@@ -1234,7 +1234,7 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
                               ? 'bg-[#3F3F46]'
                               : qirNoiseGateEnabled
                               ? 'bg-emerald-400'
-                              : 'bg-[#FF5516]'
+                              : 'bg-accent-muted'
                           }`}
                           style={{
                             width: `${row.filteredJitter ? 2 : Math.max(2, row.probability * 100)}%`,
@@ -1263,7 +1263,7 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
                     </div>
                     <div>
                       <div className="text-[#8E8E98]">Concurrence</div>
-                      <div className="mt-0.5 text-sm text-[#FF5516]">
+                      <div className="mt-0.5 text-sm text-emphasis">
                         {densitySummary.concurrence}
                       </div>
                     </div>
@@ -1300,7 +1300,7 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
                     <line x1="0" y1="55" x2="360" y2="55" stroke="rgba(255,255,255,0.08)" />
                     <polyline
                       fill="none"
-                      stroke="#FF5516"
+                      stroke="#B68D76"
                       strokeWidth="1.8"
                       points={pulseSamples
                         .map(
@@ -1311,7 +1311,7 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
                     />
                     <polyline
                       fill="none"
-                      stroke="#10B981"
+                      stroke="#83A793"
                       strokeWidth="1.5"
                       strokeDasharray="3 3"
                       points={pulseSamples
@@ -1372,7 +1372,7 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
                       onClick={() => onChangeModality(m)}
                       className={`shrink-0 rounded-md px-2.5 py-1.5 sm:py-1 text-xs font-medium whitespace-nowrap transition-colors ${
                         modality === m
-                          ? 'bg-[#FF5516] text-white'
+                          ? 'bg-control text-white'
                           : 'text-[#8E8E98] hover:text-white'
                       }`}
                     >
@@ -1387,7 +1387,7 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
                   className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors ${
                     qpuConnection.connected
                       ? 'border-emerald-500/40 bg-emerald-950/30 text-emerald-300'
-                      : 'border-white/[0.12] bg-[#111319] text-white hover:border-[#FF5516]'
+                      : 'border-white/[0.12] bg-[#111319] text-white hover:border-accent'
                   }`}
                 >
                   <Plug className="h-3.5 w-3.5" />
@@ -1403,7 +1403,7 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
               <div>
                 <div className="flex justify-between text-xs">
                   <span className="text-[#D4D4DC]">Live T1 / T2 Calibration Drift</span>
-                  <span className="font-mono text-[#FF5516] tabular-nums">
+                  <span className="font-mono text-emphasis tabular-nums">
                     {Math.round(driftIntensity * 100)}%
                   </span>
                 </div>
@@ -1414,7 +1414,7 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
                   step={0.05}
                   value={driftIntensity}
                   onChange={(e) => onChangeDrift(Number(e.target.value))}
-                  className="mt-1.5 w-full accent-[#FF5516]"
+                  className="mt-1.5 w-full accent-accent-muted"
                 />
               </div>
 
@@ -1455,7 +1455,7 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
                           y1={26 + a.y * 168}
                           x2={26 + b.x * 368}
                           y2={26 + b.y * 168}
-                          stroke={e.active ? '#FF5516' : 'rgba(255,255,255,0.12)'}
+                          stroke={e.active ? '#B68D76' : 'rgba(255,255,255,0.12)'}
                           strokeWidth={e.active ? 1.8 : 1}
                         />
                       );
@@ -1463,11 +1463,11 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
                     {topology.nodes.map((node) => {
                       const fill =
                         node.role === 'anchor'
-                          ? '#FF5516'
+                          ? '#B68D76'
                           : node.role === 'recycled'
-                          ? '#10B981'
+                          ? '#83A793'
                           : node.role === 'noisy'
-                          ? '#EF4444'
+                          ? '#AA816B'
                           : '#3F3F46';
                       const isSelected = activeQubitNode?.qubitId === node.qubitId;
                       return (
@@ -1495,7 +1495,7 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
                 </div>
                 <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] text-[#8E8E98]">
                   <div className="flex flex-wrap items-center gap-4">
-                    <span className="text-[#FF5516]">Anchor Subgraph</span>
+                    <span className="text-emphasis">Anchor Subgraph</span>
                     <span className="text-emerald-400">Recycled</span>
                     <span className="text-rose-400">Parked Noisy</span>
                     <span className="text-[#6B6B76]">Idle</span>
@@ -1532,7 +1532,7 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
                     <button
                       type="button"
                       onClick={() => setBlochModalOpen(true)}
-                      className="mt-1 flex w-full items-center justify-center gap-1.5 rounded-lg border border-[#FF5516]/60 bg-[#FF5516]/15 px-3 py-2 font-sans text-xs font-medium text-white transition-colors hover:bg-[#FF5516]"
+                      className="mt-1 flex w-full items-center justify-center gap-1.5 rounded-lg border border-line-strong bg-tint px-3 py-2 font-sans text-xs font-medium text-white transition-colors hover:bg-accent"
                     >
                       <Globe className="h-3.5 w-3.5" />
                       <span>Open 3D Bloch Gimbal</span>
@@ -1541,7 +1541,7 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
                 )}
 
                 <div className="border-t border-white/[0.07] pt-3.5 font-mono text-[11px] tabular-nums">
-                  <div className="text-[#FF5516]">Lean-Verified Rewrite Template</div>
+                  <div className="text-emphasis">Lean-Verified Rewrite Template</div>
                   <div className="mt-1 font-sans text-xs font-medium text-white">
                     {topology.selectedTemplate.name}
                   </div>
@@ -1574,7 +1574,7 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div>
                 <div className="flex items-center gap-2">
-                  <Cpu className="h-4 w-4 text-[#FF5516]" />
+                  <Cpu className="h-4 w-4 text-emphasis" />
                   <h3 className="font-display text-sm font-semibold text-white">
                     QPU Job Queue &amp; Fleet Dispatch
                   </h3>
@@ -1603,7 +1603,7 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
                 type="button"
                 onClick={() => void handleFleetDispatch()}
                 disabled={dispatchingFleet}
-                className="w-full sm:w-auto rounded-lg border border-white/[0.12] bg-[#111319] px-3.5 py-2 sm:py-1.5 text-xs font-medium text-white whitespace-nowrap transition-colors hover:border-[#FF5516] disabled:opacity-50"
+                className="w-full sm:w-auto rounded-lg border border-white/[0.12] bg-[#111319] px-3.5 py-2 sm:py-1.5 text-xs font-medium text-white whitespace-nowrap transition-colors hover:border-accent disabled:opacity-50"
               >
                 {dispatchingFleet
                   ? 'Dispatching...'
@@ -1639,7 +1639,7 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
                             j.status === 'completed'
                               ? 'text-emerald-400'
                               : j.status === 'running'
-                              ? 'text-[#FF5516]'
+                              ? 'text-emphasis'
                               : 'text-amber-400'
                           }`}
                         >
@@ -1684,7 +1684,7 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
                       onClick={() => setCodeDistance(d)}
                       className={`rounded-md px-2.5 py-1.5 sm:py-1 transition-colors ${
                         codeDistance === d
-                          ? 'bg-[#FF5516] text-white'
+                          ? 'bg-control text-white'
                           : 'text-[#8E8E98] hover:text-white'
                       }`}
                     >
@@ -1715,7 +1715,7 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
                   step={0.0005}
                   value={physicalErrP}
                   onChange={(e) => setPhysicalErrP(Number(e.target.value))}
-                  className="mt-1.5 w-full accent-[#FF5516]"
+                  className="mt-1.5 w-full accent-accent-muted"
                 />
               </div>
 
@@ -1727,12 +1727,12 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
                     onClick={() => setCodeDistance(c.distance)}
                     className={`rounded-lg border p-3 text-left transition-colors ${
                       c.distance === codeDistance
-                        ? 'border-[#FF5516]/60 bg-[#FF5516]/[0.07]'
+                        ? 'border-line-strong bg-tint'
                         : 'border-white/[0.06] bg-[#111319] hover:border-white/20'
                     }`}
                   >
                     <div className="text-white">Distance d={c.distance}</div>
-                    <div className="mt-1 text-[#FF5516]">
+                    <div className="mt-1 text-emphasis">
                       p_L = {c.logicalErrPl.toExponential(2)}
                     </div>
                     <div className="text-[#8E8E98]">{c.physicalQubitsPerLogical} phys/logical</div>
@@ -1783,7 +1783,7 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
                     <tr className="border-b border-white/[0.08] text-[#8E8E98]">
                       <th className="py-2 font-medium">Metric</th>
                       <th className="py-2 text-right font-medium">Baseline</th>
-                      <th className="py-2 text-right font-medium text-[#FF5516]">WorkBenchQ</th>
+                      <th className="py-2 text-right font-medium text-emphasis">WorkBenchQ</th>
                       <th className="py-2 text-right font-medium">Delta</th>
                     </tr>
                   </thead>
@@ -1855,7 +1855,7 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
             </div>
             <div>
               <div className="text-[#8E8E98]">qsim Fusion</div>
-              <div className="mt-0.5 text-[#FF5516]">
+              <div className="mt-0.5 text-emphasis">
                 -{inlineNeural.qsimFusion.compressionPct}% · {inlineNeural.qsimFusion.avxWgslSpeedupX}×
               </div>
             </div>

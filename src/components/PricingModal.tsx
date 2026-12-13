@@ -152,7 +152,7 @@ export const PricingModal: React.FC<PricingModalProps> = ({
                 type="button"
                 onClick={() => setCycle('annual')}
                 className={`min-h-[36px] sm:min-h-0 rounded-md px-3 py-1.5 font-medium whitespace-nowrap transition-colors ${
-                  cycle === 'annual' ? 'bg-[#FF5516] text-white' : 'text-[#8E8E98] hover:text-white'
+                  cycle === 'annual' ? 'bg-control text-white' : 'text-[#8E8E98] hover:text-white'
                 }`}
               >
                 Annual (Save 18%)
@@ -185,7 +185,7 @@ export const PricingModal: React.FC<PricingModalProps> = ({
                 key={tierId}
                 className={`flex flex-col justify-between rounded-xl border p-5 ${
                   isHighlighted
-                    ? 'border-[#FF5516]/60 bg-[#120D0B]'
+                    ? 'border-line-strong bg-[#120D0B]'
                     : 'border-white/[0.08] bg-[#0E0E12]'
                 }`}
               >
@@ -217,7 +217,7 @@ export const PricingModal: React.FC<PricingModalProps> = ({
                   <ul className="mt-4 space-y-2 border-t border-white/[0.08] pt-4 text-xs text-[#D4D4DC]">
                     {def.features.map((feat) => (
                       <li key={feat} className="flex items-start gap-2">
-                        <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#FF5516]" />
+                        <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emphasis" />
                         <span>{feat}</span>
                       </li>
                     ))}
@@ -230,10 +230,10 @@ export const PricingModal: React.FC<PricingModalProps> = ({
                   onClick={() => void handleChoose(tierId)}
                   className={`mt-5 w-full rounded-lg py-2.5 text-xs font-medium whitespace-nowrap transition-colors disabled:opacity-50 ${
                     isHighlighted
-                      ? 'bg-[#FF5516] text-white hover:bg-[#FF6A33]'
+                      ? 'bg-control text-white hover:bg-accent'
                       : isActive
                         ? 'border border-white/[0.14] bg-[#141418] text-[#8E8E98]'
-                        : 'bg-white text-[#050505] hover:bg-[#E4E4EA]'
+                        : 'bg-control text-white hover:bg-accent'
                   }`}
                 >
                   {savingTier === tierId
@@ -284,7 +284,7 @@ export const PricingModal: React.FC<PricingModalProps> = ({
                   onClick={() => void handleBuyPack(pack)}
                   className={`flex flex-col justify-between rounded-lg border p-3 text-left transition-colors ${
                     memberActive
-                      ? 'border-white/[0.12] bg-[#14161D] hover:border-[#FF5516]'
+                      ? 'border-white/[0.12] bg-[#14161D] hover:border-accent'
                       : 'cursor-not-allowed border-white/[0.06] bg-[#111216] opacity-55'
                   }`}
                 >
@@ -297,7 +297,7 @@ export const PricingModal: React.FC<PricingModalProps> = ({
                     </div>
                   </div>
                   <div className="mt-2.5 flex items-center justify-between border-t border-white/[0.06] pt-2 font-mono text-xs">
-                    <span className="font-semibold text-[#FF875A]">${pack.priceUsd}</span>
+                    <span className="font-semibold text-emphasis">${pack.priceUsd}</span>
                     <span className="text-[10px] text-cyan-300">
                       {buyingPackId === pack.id
                         ? 'Adding...'
