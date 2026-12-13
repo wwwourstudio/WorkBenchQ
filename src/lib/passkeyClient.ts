@@ -59,12 +59,60 @@ export async function detectPasskeySupport(): Promise<PasskeySupport> {
   return { webauthn, platformAuthenticator, embedded: isCrossOriginFrame(), serverReady };
 }
 
+/** A refusal from our passkey server, with its machine-readable code when it sent one. */
+export class PasskeyServerError extends Error {
+  constructor(
+    message: string,
+    readonly code: string | null,
+    readonly data: Record<string, unknown>,
+  ) {
+    super(message);
+    this.name = 'PasskeyServerError';
+  }
+}
+
 async function postJson<T>(path: string, body: unknown, withAuth = false): Promise<T> {
   const headers = withAuth ? await buildApiHeaders() : { 'Content-Type': 'application/json' };
   const res = await fetch(path, { method: 'POST', headers, body: JSON.stringify(body ?? {}) });
-  const data = (await res.json().catch(() => ({}))) as T & { error?: string };
-  if (!res.ok) throw new Error(data.error || `Request failed (${res.status}).`);
+  const data = (await res.json().catch(() => ({}))) as T & { error?: string; code?: string };
+  if (!res.ok) {
+    throw new PasskeyServerError(
+      data.error || `Request failed (${res.status}).`,
+      typeof data.code === 'string' ? data.code : null,
+      data as Record<string, unknown>,
+    );
+  }
   return data;
+}
+
+/**
+ * WebAuthn Signal API (Chrome 132+, Safari 26+): tells the browser's password manager which
+ * WorkBenchQ passkeys the server no longer accepts, so it stops offering them. Best effort: older
+ * browsers simply don't have it.
+ */
+type SignalApi = {
+  signalUnknownCredential?: (o: { rpId: string; credentialId: string }) => Promise<void>;
+  signalAllAcceptedCredentials?: (o: { rpId: string; userId: string; allAcceptedCredentialIds: string[] }) => Promise<void>;
+};
+
+function signalApi(): SignalApi | null {
+  return typeof window !== 'undefined' && 'PublicKeyCredential' in window
+    ? (window.PublicKeyCredential as unknown as SignalApi)
+    : null;
+}
+
+/** True when this browser can remove a dead passkey on its own. */
+export function canForgetDeadPasskeys(): boolean {
+  return typeof signalApi()?.signalUnknownCredential === 'function';
+}
+
+async function forgetDeadPasskey(rpId: string, credentialId: string): Promise<void> {
+  forgetPasskeyOnDevice();
+  try {
+    await signalApi()?.signalUnknownCredential?.({ rpId, credentialId });
+  } catch {
+    /* best effort */
+  }
 }
 
 export interface PreparedSignIn {
@@ -102,6 +150,14 @@ function rememberPasskeyOnDevice(): void {
   }
 }
 
+function forgetPasskeyOnDevice(): void {
+  try {
+    window.localStorage.removeItem(DEVICE_KEY);
+  } catch {
+    /* private mode */
+  }
+}
+
 export async function prepareSignIn(): Promise<PreparedSignIn> {
   const { options } = await postJson<{ options: PublicKeyCredentialRequestOptionsJSON }>(
     '/api/passkey/login/options',
@@ -121,14 +177,37 @@ export async function prepareRegistration(displayName: string | null): Promise<P
   return { kind: 'register', options, displayName, attach };
 }
 
+interface SignInResult {
+  customToken: string;
+  rpID?: string;
+  userHandle?: string;
+  acceptedCredentialIds?: string[];
+}
+
 export async function completeSignIn(prepared: PreparedSignIn, presenceCommitment: string | null): Promise<void> {
   const response = await startAuthentication({ optionsJSON: prepared.options });
+  let result: SignInResult;
+  try {
+    result = await postJson<SignInResult>('/api/passkey/login/verify', { response, presenceCommitment });
+  } catch (error) {
+    if (error instanceof PasskeyServerError && error.code === 'unknown_credential') {
+      const rpId = typeof error.data.rpID === 'string' ? error.data.rpID : window.location.hostname;
+      await forgetDeadPasskey(rpId, response.id);
+    }
+    throw error;
+  }
   rememberPasskeyOnDevice();
-  const { customToken } = await postJson<{ customToken: string }>('/api/passkey/login/verify', {
-    response,
-    presenceCommitment,
-  });
-  await signInWithCustomToken(auth, customToken);
+  await signInWithCustomToken(auth, result.customToken);
+  // Clean up any other stale passkeys this account left in the password manager.
+  if (result.rpID && result.userHandle && result.acceptedCredentialIds) {
+    void signalApi()
+      ?.signalAllAcceptedCredentials?.({
+        rpId: result.rpID,
+        userId: result.userHandle,
+        allAcceptedCredentialIds: result.acceptedCredentialIds,
+      })
+      ?.catch(() => {});
+  }
 }
 
 export async function completeRegistration(
@@ -136,12 +215,26 @@ export async function completeRegistration(
   presenceCommitment: string | null,
 ): Promise<void> {
   const response = await startRegistration({ optionsJSON: prepared.options });
+  let result: { customToken?: string };
+  try {
+    result = await postJson<{ customToken?: string }>(
+      '/api/passkey/register/verify',
+      { response, presenceCommitment, displayName: prepared.displayName },
+      prepared.attach,
+    );
+  } catch (error) {
+    // The device kept a passkey the server didn't save: ask the browser to drop it, so it is never
+    // offered at sign-in. Keep it when the server did save it (already registered, or saved but
+    // the sign-in token couldn't be issued yet).
+    // A network error tells us nothing about what the server stored, so only act on its answer.
+    const refused =
+      error instanceof PasskeyServerError && error.code !== 'already_registered' && error.code !== 'token_unavailable';
+    if (refused) {
+      await forgetDeadPasskey(prepared.options.rp.id ?? window.location.hostname, response.id);
+    }
+    throw error;
+  }
   rememberPasskeyOnDevice();
-  const result = await postJson<{ customToken?: string }>(
-    '/api/passkey/register/verify',
-    { response, presenceCommitment, displayName: prepared.displayName },
-    prepared.attach,
-  );
   if (result.customToken) await signInWithCustomToken(auth, result.customToken);
 }
 
@@ -154,6 +247,14 @@ export interface PasskeyErrorInfo {
 /** Friendly wording for the errors people actually hit. */
 export function describePasskeyError(error: unknown, kind: 'signin' | 'register'): PasskeyErrorInfo {
   const info = (message: string, suggestCreate = false): PasskeyErrorInfo => ({ message, suggestCreate });
+  if (error instanceof PasskeyServerError && error.code === 'unknown_credential') {
+    return info(
+      canForgetDeadPasskeys()
+        ? 'This device had an old WorkBenchQ passkey that our server never saved, so it can’t sign you in. We’ve asked your browser to remove it. Create a new passkey below, or use Google or email.'
+        : 'This device has an old WorkBenchQ passkey that our server never saved, so it can’t sign you in. Create a new passkey below, or use Google or email. You can delete the old one in your device’s password settings.',
+      true,
+    );
+  }
   if (error instanceof WebAuthnError) {
     switch (error.code) {
       case 'ERROR_AUTHENTICATOR_PREVIOUSLY_REGISTERED':

@@ -378,7 +378,7 @@ export const PresenceCheck: React.FC<PresenceCheckProps> = ({ onDone, onSkip }) 
     phase === 'starting'
       ? 'Starting your camera…'
       : phase === 'done'
-        ? 'Face check complete'
+        ? 'Presence check passed'
         : !faceVisible
           ? 'Fit your face inside the circle'
           : calibrating
@@ -424,7 +424,7 @@ export const PresenceCheck: React.FC<PresenceCheckProps> = ({ onDone, onSkip }) 
         {instruction}
       </p>
 
-      <ol className="mt-3 flex items-center gap-1.5" aria-label="Face check steps">
+      <ol className="mt-3 flex items-center gap-1.5" aria-label="Presence check steps">
         {steps.map((s, i) => {
           const Icon = STEP_ICON[s];
           const done = phase === 'done' || i < stepIndex;
@@ -447,8 +447,9 @@ export const PresenceCheck: React.FC<PresenceCheckProps> = ({ onDone, onSkip }) 
         })}
       </ol>
 
-      <p className="mt-3 text-center text-[11.5px] text-zinc-500">
-        Runs on this device. No photos are saved or sent.
+      <p className="mt-3 text-center text-[11.5px] leading-relaxed text-zinc-500">
+        Checks that a person is here, not who you are: your passkey does that. Runs on this device; no
+        photos are saved or sent.
         {phase !== 'done' && (
           <>
             {' '}

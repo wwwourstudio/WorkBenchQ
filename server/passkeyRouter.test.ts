@@ -207,6 +207,10 @@ test('sign in with the passkey returns a token for the same account', async () =
   assert.equal(verify.status, 200, JSON.stringify(verify.body));
   assert.equal(verify.body.customToken, `custom-token-for:${accountUid}`);
   assert.equal(credentials.get(b64u(device.credId))!.counter, 1);
+  // The page gets this account's working passkeys, to prune stale ones from the password manager.
+  assert.equal(verify.body.rpID, RP_ID);
+  assert.equal(Buffer.from(verify.body.userHandle, 'base64url').toString('utf8'), accountUid);
+  assert.deepEqual(verify.body.acceptedCredentialIds, [b64u(device.credId)]);
 
   // Replaying the exact same signed response is refused.
   const replay = await post('/login/verify', { response });
@@ -250,11 +254,46 @@ test('a sign-in challenge cannot be used to register', async () => {
   assert.equal(verify.status, 400);
 });
 
-test('an unknown passkey gets a clear 404', async () => {
+test('an unknown passkey gets a clear 404 naming it, so the browser can be told to forget it', async () => {
   const opts = await post('/login/options');
   const stranger = new SoftAuthenticator();
   const verify = await post('/login/verify', { response: stranger.authenticate(opts.body.options) });
   assert.equal(verify.status, 404);
+  assert.equal(verify.body.code, 'unknown_credential');
+  assert.equal(verify.body.credentialId, b64u(stranger.credId));
+  assert.equal(verify.body.rpID, RP_ID);
+});
+
+test('a passkey the server could not save is reported, not left to fail at sign-in', async () => {
+  const original = memoryBackend.store.saveCredential;
+  memoryBackend.store.saveCredential = async () => {
+    throw new Error('PERMISSION_DENIED');
+  };
+  const orphan = new SoftAuthenticator();
+  try {
+    const opts = await post('/register/options', { displayName: 'Orphan' });
+    const verify = await post('/register/verify', { response: orphan.register(opts.body.options) });
+    assert.equal(verify.status, 503);
+    assert.equal(verify.body.code, 'not_saved');
+    assert.equal(verify.body.customToken, undefined);
+  } finally {
+    memoryBackend.store.saveCredential = original;
+  }
+  assert.equal(credentials.has(b64u(orphan.credId)), false);
+});
+
+test('a store error mid-sign-in answers 503 instead of hanging', async () => {
+  const original = memoryBackend.store.getCredential;
+  memoryBackend.store.getCredential = async () => {
+    throw new Error('UNAVAILABLE');
+  };
+  try {
+    const opts = await post('/login/options');
+    const verify = await post('/login/verify', { response: device.authenticate(opts.body.options) });
+    assert.equal(verify.status, 503);
+  } finally {
+    memoryBackend.store.getCredential = original;
+  }
 });
 
 test('adding a device requires a valid sign-in', async () => {
@@ -317,6 +356,7 @@ test('a verified passkey whose token cannot be minted gets a clear 503, not a cr
     const opts = await post('/login/options');
     const verify = await post('/login/verify', { response: device.authenticate(opts.body.options) });
     assert.equal(verify.status, 503);
+    assert.equal(verify.body.code, 'token_unavailable');
     assert.match(String(verify.body.error), /can’t finish passkey sign-in/);
   } finally {
     memoryBackend.issuer.mintCustomToken = original;

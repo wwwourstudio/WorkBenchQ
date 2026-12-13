@@ -186,6 +186,7 @@ async function mintOrExplain(res: express.Response, mint: () => Promise<string>)
   } catch (error) {
     console.error('[passkey] could not issue a sign-in token:', error instanceof Error ? error.message : error);
     res.status(503).json({
+      code: 'token_unavailable',
       error: 'Your passkey was accepted, but this server can’t finish passkey sign-in yet. Use Google or email for now.',
     });
     return null;
@@ -202,6 +203,21 @@ export function createPasskeyRouter(
 ): express.Router {
   const router = express.Router();
   router.use(rateLimiter);
+
+  /**
+   * Express 4 doesn't catch rejected async handlers: a store error would leave the request hanging
+   * while the browser has already made a passkey. Answer with a clear error instead.
+   */
+  const safe =
+    (handler: (req: express.Request, res: express.Response) => Promise<void>): express.RequestHandler =>
+    (req, res) => {
+      handler(req, res).catch((error: unknown) => {
+        console.error('[passkey] request failed:', error instanceof Error ? error.message : error);
+        if (!res.headersSent) {
+          res.status(503).json({ error: "Passkey sign-in hit a server problem. Try again, or use Google or email." });
+        }
+      });
+    };
 
   const withBackend = async (res: express.Response): Promise<PasskeyBackend | null> => {
     try {
@@ -227,7 +243,7 @@ export function createPasskeyRouter(
     res.json({ ready, siteAllowed: Boolean(site) });
   });
 
-  router.post('/register/options', async (req, res) => {
+  router.post('/register/options', safe(async (req, res) => {
     noStore(res);
     const site = resolveOrigin(req);
     if (!site) {
@@ -262,9 +278,9 @@ export function createPasskeyRouter(
       supportedAlgorithmIDs: [-7, -257],
     });
     res.json({ options });
-  });
+  }));
 
-  router.post('/register/verify', async (req, res) => {
+  router.post('/register/verify', safe(async (req, res) => {
     noStore(res);
     const site = resolveOrigin(req);
     if (!site) {
@@ -319,23 +335,38 @@ export function createPasskeyRouter(
 
     const { credential, credentialDeviceType, credentialBackedUp } = verification.registrationInfo;
     if (await backend.store.getCredential(credential.id)) {
-      res.status(409).json({ error: 'This passkey is already registered.' });
+      res.status(409).json({ code: 'already_registered', error: 'This passkey is already registered.' });
       return;
     }
 
     const now = Date.now();
-    await backend.store.saveCredential({
-      id: credential.id,
-      uid: c.uid,
-      publicKey: Buffer.from(credential.publicKey).toString('base64url'),
-      counter: credential.counter,
-      transports: credential.transports ?? [],
-      deviceType: credentialDeviceType,
-      backedUp: credentialBackedUp,
-      createdAt: now,
-      lastUsedAt: now,
-      presenceCommitment: readPresenceCommitment(req.body),
-    });
+    const saved = await backend.store
+      .saveCredential({
+        id: credential.id,
+        uid: c.uid,
+        publicKey: Buffer.from(credential.publicKey).toString('base64url'),
+        counter: credential.counter,
+        transports: credential.transports ?? [],
+        deviceType: credentialDeviceType,
+        backedUp: credentialBackedUp,
+        createdAt: now,
+        lastUsedAt: now,
+        presenceCommitment: readPresenceCommitment(req.body),
+      })
+      .then(
+        () => true,
+        (error: unknown) => {
+          console.error('[passkey] could not save a new passkey:', error instanceof Error ? error.message : error);
+          return false;
+        },
+      );
+    if (!saved) {
+      res.status(503).json({
+        code: 'not_saved',
+        error: "Your device made a passkey, but our server couldn't save it, so it won't work. Try again, or use Google or email.",
+      });
+      return;
+    }
 
     if (c.mode === 'attach') {
       res.json({ ok: true, added: true });
@@ -346,9 +377,9 @@ export function createPasskeyRouter(
       return backend.issuer.mintCustomToken(c.uid);
     });
     if (token) res.json({ ok: true, customToken: token });
-  });
+  }));
 
-  router.post('/login/options', async (req, res) => {
+  router.post('/login/options', safe(async (req, res) => {
     noStore(res);
     const site = resolveOrigin(req);
     if (!site) {
@@ -364,9 +395,9 @@ export function createPasskeyRouter(
       allowCredentials: [],
     });
     res.json({ options });
-  });
+  }));
 
-  router.post('/login/verify', async (req, res) => {
+  router.post('/login/verify', safe(async (req, res) => {
     noStore(res);
     const site = resolveOrigin(req);
     if (!site) {
@@ -383,7 +414,15 @@ export function createPasskeyRouter(
     }
     const stored = await backend.store.getCredential(response.id);
     if (!stored) {
-      res.status(404).json({ error: "We don't recognise this passkey. Create an account or use another sign-in method." });
+      // Usually a passkey the browser made while an earlier sign-up failed before the server saved
+      // it. Name the credential and site so the page can ask the browser to forget it.
+      res.status(404).json({
+        code: 'unknown_credential',
+        credentialId: response.id,
+        rpID: site.rpID,
+        error:
+          "This device has a WorkBenchQ passkey that our server never saved, so it can't sign you in. Create a new passkey, or use Google or email.",
+      });
       return;
     }
     if (response.response?.userHandle) {
@@ -433,8 +472,21 @@ export function createPasskeyRouter(
       readPresenceCommitment(req.body),
     );
     const token = await mintOrExplain(res, () => backend.issuer.mintCustomToken(stored.uid));
-    if (token) res.json({ ok: true, customToken: token });
-  });
+    if (!token) return;
+    const accepted = await backend.store.listCredentialIdsForUser(stored.uid).catch(() => null);
+    res.json({
+      ok: true,
+      customToken: token,
+      // Lets the page tell the browser which of this account's passkeys still work (Signal API).
+      ...(accepted
+        ? {
+            rpID: site.rpID,
+            userHandle: Buffer.from(stored.uid, 'utf8').toString('base64url'),
+            acceptedCredentialIds: accepted.map((a) => a.id),
+          }
+        : {}),
+    });
+  }));
 
   return router;
 }
