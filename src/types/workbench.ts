@@ -811,7 +811,13 @@ export interface ChatToolTraceItem {
   detail: string;
 }
 
-export type KnowledgeStudioStage = 'mastery' | 'research' | 'article' | 'compiler' | 'army';
+export type KnowledgeStudioStage =
+  | 'mastery'
+  | 'research'
+  | 'article'
+  | 'compiler'
+  | 'army'
+  | 'rna';
 
 export interface ChatKnowledgeAttachment {
   kind: 'wiki' | 'report';
