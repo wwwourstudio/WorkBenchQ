@@ -330,7 +330,7 @@ export const AgentArmyMissionControl: React.FC<AgentArmyMissionControlProps> = (
                   <Stat
                     label="Campaigns verified"
                     value={successRate !== null ? `${successRate}%` : '—'}
-                    hint={`${publishedCount} of ${history.length} this session`}
+                    hint={`${publishedCount} of ${history.length} published`}
                   />
                 </StatRow>
 
@@ -366,7 +366,7 @@ export const AgentArmyMissionControl: React.FC<AgentArmyMissionControlProps> = (
           </section>
         </div>
 
-        <Disclosure className="mt-4" title="Campaign history" summary={`${history.length} run(s) this session`}>
+        <Disclosure className="mt-4" title="Campaign history" summary={`${history.length} run(s) saved on this device`}>
           {history.length === 0 ? (
             <p className="text-[12px] text-[#8E94A4]">Nothing yet.</p>
           ) : (

@@ -341,9 +341,8 @@ export type ChatModelId =
   | 'workbench-jepa-q15-fast'
   | 'workbench-jepa-q15-balanced'
   | 'workbench-jepa-q15-deep'
-  | 'gemini-4-hydrogen'
-  | 'gemini-4-neon'
-  | 'gemini-4-carbon';
+  /** A small language model running on the user's device (WebGPU), with the JEPA engine as verifier. */
+  | 'workbench-local-llm';
 
 export interface ChatThreadDoc {
   id: string;
@@ -362,6 +361,9 @@ export interface ChatMessageDoc {
   content: string;
   modelId: string;
   createdAtMs: number;
+  /** Answer written by the small on-device model, grounded in `content` (the engine answer). */
+  localModelAnswer?: string;
+  localModelId?: string;
 }
 
 export type ChatAxiomTodoStatus = 'pending' | 'creating' | 'verified' | 'flagged' | 'repaired';

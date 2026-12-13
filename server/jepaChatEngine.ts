@@ -739,7 +739,7 @@ function buildSuperAgentNarrative(params: {
       `To solve **${title}** rigorously without external AI heuristics:`,
       `1. **JEPA World Model (Gen-${jepaGen}):** Maps causal state transitions into fixed-point Q15 space (**${oodBefore} → ${oodAfter} Q15** closed-loop OOD MSE, ${rollout.shotSuppressionPct}% shot suppression).`,
       `2. **Quantum Mesh Acceleration:** Dispatches hard combinatorial or correlated sub-problems across ${meshSummary} via QIR compilation + DD+ZNE.`,
-      `3. **Formal Lean 4 Guarantees:** All critical bounds are machine-checked under \`${axiomReport.theoremName}\` (${rollout.freivaldsRounds}-round Freivalds ${rollout.freivaldsPassed ? 'PASS' : 'FAIL'}).`,
+      `3. **Formal Lean 4 Guarantees:** All critical bounds are ${axiomReport.compilerMode === 'lean4_kernel' ? 'checked by the Lean 4 kernel' : 'AST-checked (not run through the Lean kernel)'} under \`${axiomReport.theoremName}\` (${rollout.freivaldsRounds}-round Freivalds ${rollout.freivaldsPassed ? 'PASS' : 'FAIL'}).`,
     );
   }
 

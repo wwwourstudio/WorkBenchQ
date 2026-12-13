@@ -90,11 +90,11 @@ interface OpenAiMathJepaPanelProps {
   }>;
 }
 
-const KIND_TABS: Array<{ id: CatalogKind; label: string }> = [
-  { id: 'formalized', label: 'Formalized Papers (533)' },
-  { id: 'comparator', label: 'Comparator Challenges (715)' },
-  { id: 'oai_modules', label: 'OAI.lean Modules (928)' },
-  { id: 'all', label: 'All 211,637 Files' },
+const KIND_TABS: Array<{ id: CatalogKind; label: string; count: (s: CatalogResponse['summary'] | undefined) => number | undefined }> = [
+  { id: 'formalized', label: 'Formalized results', count: (s) => s?.formalizedDeclarationsCount },
+  { id: 'comparator', label: 'Comparator challenges', count: (s) => s?.comparatorChallengeCount },
+  { id: 'oai_modules', label: 'OAI modules', count: (s) => s?.oaiTopModulesCount },
+  { id: 'all', label: 'All Lean files', count: (s) => s?.totalLeanFiles },
 ];
 
 function isSafeHttpsUrl(raw: string | undefined): raw is string {
@@ -349,6 +349,7 @@ export const OpenAiMathJepaPanel: React.FC<OpenAiMathJepaPanelProps> = ({
                 }`}
               >
                 {tab.label}
+                {tab.count(summary) !== undefined ? ` (${tab.count(summary)!.toLocaleString()})` : ''}
               </button>
             );
           })}

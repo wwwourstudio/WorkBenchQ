@@ -923,6 +923,7 @@ export const ConnectedNeuralTab: React.FC<{
       jepaConfig: s.jepaConfig,
       jepaState: s.jepaState,
       agentJepaFabric: s.agentJepaFabric,
+      openAiMathCorpus: s.openAiMathCorpus,
     }),
     shallowEqualObject,
   );
@@ -947,6 +948,8 @@ export const ConnectedNeuralTab: React.FC<{
         jepaConfig={slice.jepaConfig}
         jepaState={slice.jepaState}
         agentJepaFabric={slice.agentJepaFabric}
+        openAiMathCorpus={slice.openAiMathCorpus}
+        onIngestOpenAiMath={simulationStore.ingestOpenAiMathBatch}
         onUpdateJepaConfig={simulationStore.updateJepaConfig}
         onStepJepaRollout={simulationStore.stepJepaRollout}
         onInjectJepaPerturbation={simulationStore.injectJepaLatentPerturbation}
