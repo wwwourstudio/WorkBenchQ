@@ -130,7 +130,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [support, setSupport] = useState<PasskeySupport | null>(null);
   const [showOtherMethods, setShowOtherMethods] = useState(false);
   const [useCamera, setUseCamera] = useState(true);
+  const useCameraRef = useRef(true);
+  useCameraRef.current = useCamera;
   const [pkStage, setPkStage] = useState<PasskeyStage>("idle");
+  const [presenceDone, setPresenceDone] = useState(false);
   const [presenceCommitment, setPresenceCommitment] = useState<string | null>(
     null,
   );
@@ -152,7 +155,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
   useEffect(() => {
     if (!open) return;
-    setPkStage("idle");
+    // Camera first: the presence check starts as soon as the window opens.
+    setPkStage(useCameraRef.current ? "presence" : "idle");
+    setPresenceDone(false);
     setPresenceCommitment(null);
     preparedRef.current = null;
   }, [open, activeTab]);
@@ -189,42 +194,28 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       } catch (error) {
         preparedRef.current = null;
         setErr(describePasskeyError(error));
-        setPkStage(commitment || !useCamera ? "ready" : "idle");
+        setPkStage(commitment || !useCamera ? "ready" : "presence");
       }
     },
     [getPrepared, onPasskeyComplete, useCamera],
   );
 
-  const startPasskey = () => {
-    setErr(null);
-    setResetSent(null);
-    if (useCamera) {
-      setPresenceCommitment(null);
-      void getPrepared().catch((error) => {
-        setErr(describePasskeyError(error));
-        setPkStage("idle");
-      });
-      setPkStage("presence");
-      return;
-    }
-    void runCeremony(null);
-  };
-
   const handlePresenceDone = async (transcript: PresenceTranscriptEntry[]) => {
+    setPresenceDone(true);
     try {
       const prepared = await getPrepared();
       setPresenceCommitment(
         await commitPresence(prepared.options.challenge, transcript),
       );
-      setPkStage("ready");
     } catch (error) {
       setErr(describePasskeyError(error));
-      setPkStage("idle");
     }
+    setPkStage("ready");
   };
 
   const handlePresenceSkip = () => {
     setUseCamera(false);
+    setPresenceDone(false);
     setPresenceCommitment(null);
     setPkStage("ready");
   };
@@ -416,8 +407,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         )}
 
         {support?.webauthn !== false && (
-          <section className="mt-4" aria-label="Passkey sign-in">
-            {activeTab === "signup" && pkStage === "idle" && (
+          <section className="mt-4" aria-label="Camera and passkey sign-in">
+            {activeTab === "signup" && pkStage !== "working" && (
               <div className="mb-3">
                 <label
                   htmlFor="wb-auth-pk-name"
@@ -445,75 +436,58 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               </div>
             )}
 
-            {pkStage === "presence" && (
+            {/* WebRTC camera: on screen the moment the window opens. */}
+            {useCamera && pkStage !== "idle" && (
               <Suspense fallback={<div className="h-72" />}>
                 <PresenceCheck
+                  key={activeTab}
                   onDone={(t) => void handlePresenceDone(t)}
                   onSkip={handlePresenceSkip}
                 />
               </Suspense>
             )}
 
-            {pkStage === "idle" && (
-              <>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={startPasskey}
-                  onMouseEnter={() => void getPrepared().catch(() => {})}
-                  onFocus={() => void getPrepared().catch(() => {})}
-                  className="flex w-full items-center justify-center gap-2.5 rounded-lg bg-[#FF5516] px-4 py-3 text-sm font-semibold text-white transition-colors hover:bg-[#FF6A33] disabled:opacity-50"
-                >
-                  <Fingerprint className="h-5 w-5" aria-hidden />
-                  {activeTab === "signup"
-                    ? "Create account with a passkey"
-                    : "Sign in with a passkey"}
-                </button>
-                <p className="mt-2 text-center text-[11.5px] leading-relaxed text-[#8E8E98]">
-                  {deviceHint}
-                </p>
-                <label className="mt-3 flex cursor-pointer items-center justify-center gap-2 text-[11.5px] text-[#A1A1AA]">
-                  <input
-                    type="checkbox"
-                    checked={useCamera}
-                    onChange={(e) => setUseCamera(e.target.checked)}
-                    className="h-3.5 w-3.5 accent-[#FF5516]"
-                  />
-                  <ScanFace className="h-3.5 w-3.5" aria-hidden />
-                  Quick camera check first (stays on this device)
-                </label>
-              </>
-            )}
-
-            {(pkStage === "ready" ||
-              (pkStage === "working" && presenceCommitment !== null)) && (
-              <div className="mt-3">
-                {presenceCommitment && (
-                  <p className="mb-2 text-center text-xs text-emerald-300">
-                    Camera check passed.
-                  </p>
-                )}
-                <button
-                  type="button"
-                  disabled={pkStage === "working"}
-                  onClick={() => void runCeremony(presenceCommitment)}
-                  className="flex w-full items-center justify-center gap-2.5 rounded-lg bg-[#FF5516] px-4 py-3 text-sm font-semibold text-white transition-colors hover:bg-[#FF6A33] disabled:opacity-50"
-                >
-                  <Fingerprint className="h-5 w-5" aria-hidden />
-                  {pkStage === "working"
-                    ? "Waiting for your device…"
+            {/* Biometric button, shown together with the camera. */}
+            <div className="mt-4">
+              <button
+                type="button"
+                disabled={busy || (useCamera && !presenceDone)}
+                onClick={() => void runCeremony(useCamera ? presenceCommitment : null)}
+                onMouseEnter={() => void getPrepared().catch(() => {})}
+                className="flex w-full items-center justify-center gap-2.5 rounded-lg bg-[#FF5516] px-4 py-3 text-sm font-semibold text-white transition-colors hover:bg-[#FF6A33] disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <Fingerprint className="h-5 w-5" aria-hidden />
+                {pkStage === "working"
+                  ? "Waiting for your device…"
+                  : useCamera && !presenceDone
+                    ? "Finish the camera check first"
                     : support?.platformAuthenticator
-                      ? "Confirm with Face ID / fingerprint / PIN"
-                      : "Confirm with your phone or security key"}
-                </button>
-              </div>
-            )}
-
-            {pkStage === "working" && presenceCommitment === null && (
-              <p className="mt-3 text-center text-xs text-[#A1A1AA]">
-                Waiting for your device…
+                      ? activeTab === "signup"
+                        ? "Create account with Face ID / fingerprint / PIN"
+                        : "Sign in with Face ID / fingerprint / PIN"
+                      : activeTab === "signup"
+                        ? "Create account with your phone or security key"
+                        : "Sign in with your phone or security key"}
+              </button>
+              <p className="mt-2 text-center text-[11.5px] leading-relaxed text-[#8E8E98]">
+                {deviceHint}
               </p>
-            )}
+              {!useCamera && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setUseCamera(true);
+                    setPresenceDone(false);
+                    setPresenceCommitment(null);
+                    setPkStage("presence");
+                  }}
+                  className="mx-auto mt-2 flex items-center gap-1.5 text-[11.5px] text-[#A1A1AA] hover:text-white"
+                >
+                  <ScanFace className="h-3.5 w-3.5" aria-hidden />
+                  Turn the camera check back on
+                </button>
+              )}
+            </div>
           </section>
         )}
 

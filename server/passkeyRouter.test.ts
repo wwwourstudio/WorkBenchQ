@@ -224,6 +224,15 @@ test('requests from an origin that is not allowed are refused', async () => {
   assert.equal((await post('/register/options', {}, 'https://evil.example')).status, 400);
 });
 
+test('the app\'s own https address works without being listed', async () => {
+  const res = await post('/login/options', {}, 'https://ais-pre-example.run.app', { 'X-Forwarded-Host': 'ais-pre-example.run.app' });
+  assert.equal(res.status, 200);
+  assert.equal(res.body.options.rpId, 'ais-pre-example.run.app');
+  // ...but a different https site calling in is still refused.
+  const other = await post('/login/options', {}, 'https://evil.example', { 'X-Forwarded-Host': 'ais-pre-example.run.app' });
+  assert.equal(other.status, 400);
+});
+
 test('a forged challenge is refused', async () => {
   const forged = Buffer.from(
     `wbpk1.auth.${Date.now() + 60_000}.nonce123.-.-.${RP_ID}.${'A'.repeat(43)}`,
