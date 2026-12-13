@@ -68,6 +68,7 @@ export interface KernelsRouterOptions {
 /** A hunter counts toward "in progress" for this long after they start. */
 const HUNT_TTL_MS = 24 * 60 * 60 * 1000;
 const MAX_BOUNTY_CENTS = 10_000_000; // $100,000 per pledge
+const MAX_BOUNTY_SHOTS_K = 500;
 const MIN_BOUNTY_CENTS = 100; // $1
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -504,9 +505,19 @@ export function createKernelsRouter(opts: KernelsRouterOptions): express.Router 
       res.status(409).json({ error: 'This kernel’s bounty deadline has passed.' });
       return;
     }
-    const cents = req.body?.amountCents;
-    if (!Number.isInteger(cents) || cents < MIN_BOUNTY_CENTS || cents > MAX_BOUNTY_CENTS) {
-      res.status(400).json({ error: 'Pledge between $1 and $100,000.' });
+    // Compute bounty: QPU shots (thousands) escrowed from a marketplace lot on the sponsor's device.
+    const rawShotsK = req.body?.shotsK;
+    if (rawShotsK !== undefined && (!Number.isInteger(rawShotsK) || rawShotsK < 1 || rawShotsK > MAX_BOUNTY_SHOTS_K)) {
+      res.status(400).json({ error: `Pledge between 1k and ${MAX_BOUNTY_SHOTS_K}k shots.` });
+      return;
+    }
+    const shotsK: number | undefined = rawShotsK;
+    const lotId =
+      typeof req.body?.lotId === 'string' && /^[a-z]+_[a-z0-9]{4,40}$/.test(req.body.lotId) ? req.body.lotId : undefined;
+    const cents = req.body?.amountCents ?? (shotsK ? 0 : undefined);
+    const usdOk = Number.isInteger(cents) && cents >= MIN_BOUNTY_CENTS && cents <= MAX_BOUNTY_CENTS;
+    if (!usdOk && !(shotsK && cents === 0)) {
+      res.status(400).json({ error: 'Pledge between $1 and $100,000, or pledge QPU shots.' });
       return;
     }
     const sponsor = req.body?.credit === 'username' ? cleanDisplayName(req.body?.displayName) ?? 'Anonymous' : 'Anonymous';
@@ -519,6 +530,7 @@ export function createKernelsRouter(opts: KernelsRouterOptions): express.Router 
       createdAtMs: now(),
       state: 'pledged',
       payment: { ...NO_PAYMENT },
+      ...(shotsK ? { shotsK, ...(lotId ? { lotId } : {}) } : {}),
     };
     k.bounties.push(bounty);
     await store.put(k);

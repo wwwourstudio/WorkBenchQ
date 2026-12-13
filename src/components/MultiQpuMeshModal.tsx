@@ -21,6 +21,9 @@ import {
   UserProfileDoc,
 } from '../types/workbench';
 import { useNodeTelemetryFlashes } from '../hooks/useNodeTelemetryFlashes';
+import { QPU_SYSTEM_BY_ID } from '../engine/qpuCatalogAndPricing';
+import { summarizeHoldings, systemIdForBackend } from '../engine/qpuMarket';
+import { useQpuMarket } from '../store/qpuMarketStore';
 
 interface MultiQpuMeshModalProps {
   open: boolean;
@@ -40,6 +43,8 @@ interface MultiQpuMeshModalProps {
   onDispatchDistributedRun: () => Promise<void>;
   onToggleNodeDrift: (nodeId: string) => Promise<void>;
   onRemoveNode: (nodeId: string) => Promise<void>;
+  /** Add catalog QPUs you hold shots on straight into the fleet (no wizard needed). */
+  onAddHeldSystemsToFleet?: (systemIds: string[]) => void;
 }
 
 export const MultiQpuMeshModal: React.FC<MultiQpuMeshModalProps> = ({
@@ -60,8 +65,38 @@ export const MultiQpuMeshModal: React.FC<MultiQpuMeshModalProps> = ({
   onDispatchDistributedRun,
   onToggleNodeDrift,
   onRemoveNode,
+  onAddHeldSystemsToFleet,
 }) => {
-  const [newMeshName, setNewMeshName] = useState('Distributed QPU Cluster');
+  const [newMeshName, setNewMeshName] = useState('');
+  const { market } = useQpuMarket();
+  const holdings = useMemo(() => summarizeHoldings(market), [market]);
+  const heldBySystem = useMemo(() => new Map(holdings.map((h) => [h.systemId, h.available])), [holdings]);
+  const fleetSystemIds = useMemo(
+    () => new Set(fleetNodes.map((n) => systemIdForBackend(n.backendId, n.providerId)).filter(Boolean) as string[]),
+    [fleetNodes],
+  );
+  const heldNotInFleet = holdings.filter((h) => h.available > 0 && !fleetSystemIds.has(h.systemId));
+  const unfundedNodes = fleetNodes.filter((n) => {
+    const sid = systemIdForBackend(n.backendId, n.providerId);
+    return n.status === 'synced' && (!sid || (heldBySystem.get(sid) ?? 0) <= 0);
+  }).length;
+  const totalHeldInFleet = [...fleetSystemIds].reduce((a, id) => a + (heldBySystem.get(id) ?? 0), 0);
+  // Same-named meshes were indistinguishable; dedupe by id and suggest a unique default name.
+  const uniqueMeshes = useMemo(() => {
+    const seen = new Set<string>();
+    return ownedMeshes.filter((m) => (seen.has(m.id) ? false : (seen.add(m.id), true)));
+  }, [ownedMeshes]);
+  const suggestedMeshName = useMemo(() => {
+    const names = new Set(uniqueMeshes.map((m) => m.name.trim().toLowerCase()));
+    let i = uniqueMeshes.length + 1;
+    while (names.has(`qpu cluster ${i}`)) i++;
+    return `QPU Cluster ${i}`;
+  }, [uniqueMeshes]);
+  const nameCounts = useMemo(() => {
+    const c = new Map<string, number>();
+    uniqueMeshes.forEach((m) => c.set(m.name, (c.get(m.name) ?? 0) + 1));
+    return c;
+  }, [uniqueMeshes]);
   const [joinMeshId, setJoinMeshId] = useState('');
   const [joinCode, setJoinCode] = useState('');
   const [meshBusy, setMeshBusy] = useState(false);
@@ -129,10 +164,16 @@ export const MultiQpuMeshModal: React.FC<MultiQpuMeshModalProps> = ({
       onOpenAuth('Sign in or create an account to create a live online Multi-QPU Mesh.');
       return;
     }
+    const name = newMeshName.trim() || suggestedMeshName;
+    if (uniqueMeshes.some((m) => m.name.trim().toLowerCase() === name.toLowerCase())) {
+      setMeshError(`You already have a mesh named "${name}". Select it below or pick another name.`);
+      return;
+    }
     setMeshBusy(true);
     setMeshError(null);
     try {
-      await onCreateOnlineMesh(newMeshName.trim() || 'Quantum Mesh');
+      await onCreateOnlineMesh(name);
+      setNewMeshName('');
     } catch (err) {
       setMeshError(err instanceof Error ? err.message : 'Unable to create online mesh.');
     } finally {
@@ -455,7 +496,7 @@ export const MultiQpuMeshModal: React.FC<MultiQpuMeshModalProps> = ({
                   type="text"
                   value={newMeshName}
                   onChange={(e) => setNewMeshName(e.target.value)}
-                  placeholder="New cluster name..."
+                  placeholder={suggestedMeshName}
                   className="min-w-0 flex-1 rounded border border-white/[0.1] bg-[#111116] px-3 py-1.5 text-xs text-white focus:border-accent focus:outline-none"
                 />
                 <button
@@ -494,10 +535,10 @@ export const MultiQpuMeshModal: React.FC<MultiQpuMeshModalProps> = ({
               </div>
             </div>
 
-            {ownedMeshes.length > 0 && (
+            {uniqueMeshes.length > 0 && (
               <div className="mt-3 flex flex-wrap items-center gap-1.5">
                 <span className="font-mono text-[10.5px] text-[#6B6B76]">Your Meshes:</span>
-                {ownedMeshes.map((m) => (
+                {uniqueMeshes.map((m) => (
                   <button
                     key={m.id}
                     type="button"
@@ -507,8 +548,12 @@ export const MultiQpuMeshModal: React.FC<MultiQpuMeshModalProps> = ({
                         ? 'bg-control text-white'
                         : 'border border-white/[0.08] bg-[#111116] text-[#A1A1AA] hover:text-white'
                     }`}
+                    title={`Mesh ${m.id} · code ${m.joinCode}`}
                   >
                     {m.name}
+                    {(nameCounts.get(m.name) ?? 0) > 1 && (
+                      <span className="ml-1 text-[#6B6B76]">·{m.id.slice(-4)}</span>
+                    )}
                   </button>
                 ))}
               </div>
@@ -526,6 +571,42 @@ export const MultiQpuMeshModal: React.FC<MultiQpuMeshModalProps> = ({
               <span className="font-mono text-[11px] text-[#8E8E98]">
                 Circuit cuts &amp; shots balance automatically across healthy nodes
               </span>
+            </div>
+
+            {/* Holdings link: dispatch spends shots you bought on the QPU market first */}
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/[0.08] bg-[#0E0E12] px-3 py-2 font-mono text-[11px] text-[#A1A1AA]">
+              <span>
+                {totalHeldInFleet > 0 ? (
+                  <>
+                    <span className="text-white">{totalHeldInFleet.toLocaleString()}</span> held shots fund this fleet
+                    {unfundedNodes > 0 && (
+                      <span className="text-amber-300">
+                        {' · '}
+                        {unfundedNodes} node{unfundedNodes === 1 ? '' : 's'} without shots bill tokens
+                      </span>
+                    )}
+                  </>
+                ) : holdings.length > 0 ? (
+                  'Your held shots are on QPUs that are not in this fleet yet.'
+                ) : (
+                  'No held shots. Dispatch bills platform tokens; buy shots on Hardware to run cheaper and resell leftovers.'
+                )}
+              </span>
+              {heldNotInFleet.length > 0 && onAddHeldSystemsToFleet && (
+                <span className="flex flex-wrap items-center gap-1.5">
+                  {heldNotInFleet.slice(0, 4).map((h) => (
+                    <button
+                      key={h.systemId}
+                      type="button"
+                      onClick={() => onAddHeldSystemsToFleet([h.systemId])}
+                      className="rounded border border-white/[0.12] bg-[#141418] px-2 py-0.5 text-white hover:border-accent"
+                    >
+                      <Plus className="mr-1 inline h-3 w-3" />
+                      {QPU_SYSTEM_BY_ID[h.systemId]?.name ?? h.systemId} · {(h.available / 1000).toFixed(h.available % 1000 ? 1 : 0)}k
+                    </button>
+                  ))}
+                </span>
+              )}
             </div>
 
             {(pingingNodeId || nodePingResult) && (
@@ -590,11 +671,39 @@ export const MultiQpuMeshModal: React.FC<MultiQpuMeshModalProps> = ({
                     <th className="px-3 py-2.5 text-right font-medium">T1 / 2Q Err</th>
                     <th className="px-3 py-2.5 text-right font-medium">wgpu µs</th>
                     <th className="px-3 py-2.5 text-right font-medium">Shots (Sent / Saved)</th>
+                    <th className="px-3 py-2.5 text-right font-medium">Held</th>
                     <th className="px-3 py-2.5 font-medium">Status</th>
                     <th className="px-4 py-2.5 text-right font-medium">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/[0.06]">
+                  {fleetNodes.length === 0 && (
+                    <tr>
+                      <td colSpan={9} className="px-4 py-6 text-center text-[11.5px] text-[#8E8E98]">
+                        No quantum computers in this fleet yet.{' '}
+                        {heldNotInFleet.length > 0 && onAddHeldSystemsToFleet ? (
+                          <button
+                            type="button"
+                            onClick={() => onAddHeldSystemsToFleet(heldNotInFleet.map((h) => h.systemId))}
+                            className="text-white underline decoration-white/30 underline-offset-2 hover:text-accent"
+                          >
+                            Add the {heldNotInFleet.length} QPU{heldNotInFleet.length === 1 ? '' : 's'} you hold shots on
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onClose();
+                              onOpenQpuWizard();
+                            }}
+                            className="text-white underline decoration-white/30 underline-offset-2 hover:text-accent"
+                          >
+                            Connect one with the WebGPU wizard
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  )}
                   {fleetNodes.map((node) => {
                     const flash = nodeFlashes[node.id];
                     return (
@@ -690,6 +799,17 @@ export const MultiQpuMeshModal: React.FC<MultiQpuMeshModalProps> = ({
                         <span className="text-[#6B6B76]"> / </span>
                         <span className="text-emerald-400">{node.shotsSavedByWgpu}</span>
                       </td>
+                      <td className="px-3 py-3 text-right">
+                        {(() => {
+                          const sid = systemIdForBackend(node.backendId, node.providerId);
+                          const held = sid ? heldBySystem.get(sid) ?? 0 : 0;
+                          return held > 0 ? (
+                            <span className="text-white">{held.toLocaleString()}</span>
+                          ) : (
+                            <span className="text-[#6B6B76]" title="Dispatch to this node bills platform tokens">tokens</span>
+                          );
+                        })()}
+                      </td>
                       <td className="px-3 py-3">
                         <span
                           className={
@@ -777,6 +897,11 @@ export const MultiQpuMeshModal: React.FC<MultiQpuMeshModalProps> = ({
                       </div>
                       <div className="flex items-center gap-3">
                         <span>{entry.shotsSent} shots sent</span>
+                        {typeof entry.fundedShots === 'number' && (
+                          <span className={entry.fundedShots > 0 ? 'text-white' : 'text-[#6B6B76]'}>
+                            {entry.fundedShots > 0 ? `${entry.fundedShots} from holdings` : 'tokens'}
+                          </span>
+                        )}
                         <span className="text-emerald-400">{entry.shotsSaved} cached on wgpu</span>
                         <span className="text-[#6B6B76]">{entry.windowHash.slice(0, 10)}</span>
                       </div>

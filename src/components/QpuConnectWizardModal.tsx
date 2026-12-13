@@ -1,4 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { systemIdForBackend, totalAvailable } from '../engine/qpuMarket';
+import { useQpuMarket } from '../store/qpuMarketStore';
 import {
   Activity,
   AlertCircle,
@@ -342,6 +344,7 @@ export const QpuConnectWizardModal: React.FC<QpuConnectWizardModalProps> = ({
   const [providerCategory, setProviderCategory] = useState<ProviderCategory>('all');
   const [providerId, setProviderId] = useState<QpuProviderId>(connection.providerId);
   const [backendId, setBackendId] = useState(connection.backendId);
+  const { market: qpuMarket } = useQpuMarket();
   const [transportMode, setTransportMode] = useState<WgpuTransportMode>(connection.transportMode);
   const [endpointUrl, setEndpointUrl] = useState(connection.endpointUrl);
   const [apiToken, setApiToken] = useState('');
@@ -987,8 +990,25 @@ def dispatch_divergent_anchors(qasm3_source: str, divergent_tile_ids: list[int],
                       </div>
                       <div className="mt-1 font-mono text-sm font-semibold text-white tabular-nums">
                         {diagnostics.probeDispatchUs.toFixed(2)} µs dispatch ·{' '}
-                        <span className={diagnostics.parityVerified ? 'text-emerald-400' : 'text-rose-400'}>
-                          {diagnostics.parityVerified ? 'Bit-Exact Match' : 'Mismatch'}
+                        <span
+                          className={
+                            !diagnostics.parityVerified
+                              ? 'text-rose-400'
+                              : /^0+$/.test(diagnostics.gpuDigestHex)
+                                ? 'text-amber-300'
+                                : 'text-emerald-400'
+                          }
+                          title={
+                            /^0+$/.test(diagnostics.gpuDigestHex)
+                              ? 'Empty window: no divergent lanes were digested, so the match proves nothing. Re-run the probe.'
+                              : 'GPU and CPU digests of the same challenge window are identical'
+                          }
+                        >
+                          {!diagnostics.parityVerified
+                            ? 'Mismatch'
+                            : /^0+$/.test(diagnostics.gpuDigestHex)
+                              ? 'Empty window'
+                              : 'Bit-Exact Match'}
                         </span>
                       </div>
                       <div className="mt-2 space-y-1 font-mono text-[11px] text-[#A1A1AA] tabular-nums">
@@ -1005,7 +1025,13 @@ def dispatch_divergent_anchors(qasm3_source: str, divergent_tile_ids: list[int],
                             : 64}
                         </div>
                         <div className="truncate">
-                          Digest: {diagnostics.gpuDigestHex.slice(0, 20)}...
+                          Digest: {diagnostics.gpuDigestHex.slice(0, 16)}…
+                          {typeof diagnostics.probeLanes === 'number' && (
+                            <span className="text-[#6B6B76]">
+                              {' '}
+                              ({diagnostics.probeDivergentLanes ?? 0}/{diagnostics.probeLanes} lanes)
+                            </span>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -1686,6 +1712,16 @@ def dispatch_divergent_anchors(qasm3_source: str, divergent_tile_ids: list[int],
             <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-emphasis" />
             <span className="truncate">
               {activeProvider.name} · {backendId || activeProvider.defaultBackendId} · {activeQubitCapacity}Q
+              {(() => {
+                const sid = systemIdForBackend(backendId || activeProvider.defaultBackendId, activeProvider.id);
+                const held = sid ? totalAvailable(qpuMarket, sid) : 0;
+                return (
+                  <span className={held > 0 ? 'text-white' : 'text-[#6B6B76]'}>
+                    {' · '}
+                    {held > 0 ? `${held.toLocaleString()} held shots fund dispatch` : 'no held shots (dispatch bills tokens)'}
+                  </span>
+                );
+              })()}
             </span>
           </div>
 

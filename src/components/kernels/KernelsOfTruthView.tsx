@@ -53,6 +53,9 @@ import {
   postKernel,
   setKernelCredit,
 } from '../../services/kernelsService.ts';
+import { QPU_SYSTEM_BY_ID } from '../../engine/qpuCatalogAndPricing.ts';
+import { summarizeHoldings } from '../../engine/qpuMarket.ts';
+import { qpuMarketStore, useQpuMarket } from '../../store/qpuMarketStore.ts';
 import { Button, EmptyState, InlineNotice, Panel, PanelHeader, Segmented } from '../neural/NeuralUi.tsx';
 import { DomainChip, KernelMark, KernelStatusPill, ProofChecks, shortHash, timeAgo } from './KernelBits.tsx';
 
@@ -258,17 +261,43 @@ const PledgeForm: React.FC<{
   const [credit, setCredit] = useState<KernelCreditMode>('anonymous');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const cents = Math.round(Number(amount) * 100);
-  const valid = Number.isFinite(cents) && cents >= 100 && cents <= 10_000_000;
+  // Compute bounty: add QPU shots you hold on the marketplace (escrowed on this device).
+  const { market } = useQpuMarket();
+  const holdings = useMemo(() => summarizeHoldings(market).filter((h) => h.available >= 1000), [market]);
+  const [shotSystem, setShotSystem] = useState<string>('');
+  const [shotsK, setShotsK] = useState(0);
+  const maxK = Math.floor(
+    Math.max(0, ...market.lots.filter((l) => l.systemId === shotSystem).map((l) => l.shots - l.listedShots - l.escrowedShots)) / 1000,
+  );
+  const cents = amount.trim() === '' ? 0 : Math.round(Number(amount) * 100);
+  const usdValid = Number.isFinite(cents) && cents >= 100 && cents <= 10_000_000;
+  const withShots = Boolean(shotSystem) && shotsK >= 1 && shotsK <= maxK;
+  const valid = usdValid || (withShots && cents === 0);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!valid) return;
     setBusy(true);
     setError(null);
+    let escrowId: string | null = null;
     try {
-      onDone(await pledgeBounty(kernel.id, { amountCents: cents, note: note.trim() || undefined, credit, displayName: displayName ?? undefined }));
+      let lotId: string | undefined;
+      if (withShots) {
+        const escrow = qpuMarketStore.pledgeToBounty(shotSystem, kernel.id, shotsK * 1000);
+        escrowId = escrow.id;
+        lotId = escrow.lotId;
+      }
+      onDone(
+        await pledgeBounty(kernel.id, {
+          amountCents: usdValid ? cents : 0,
+          note: note.trim() || undefined,
+          credit,
+          displayName: displayName ?? undefined,
+          ...(withShots ? { shotsK, lotId } : {}),
+        }),
+      );
     } catch (err) {
+      if (escrowId) qpuMarketStore.settleEscrow(escrowId, 'refund');
       setError(err instanceof Error ? err.message : 'Could not post the pledge.');
     } finally {
       setBusy(false);
@@ -299,11 +328,42 @@ const PledgeForm: React.FC<{
           aria-invalid={!valid}
         />
       </div>
+      {holdings.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1 font-mono text-[11px] text-[#A3A8B6]">
+          <span>+ shots</span>
+          <select
+            aria-label="QPU shots to pledge"
+            className={`${INPUT} h-6 w-auto py-0 text-[11px]`}
+            value={shotSystem}
+            onChange={(e) => {
+              setShotSystem(e.target.value);
+              setShotsK(e.target.value ? 1 : 0);
+            }}
+          >
+            <option value="">none</option>
+            {holdings.map((h) => (
+              <option key={h.systemId} value={h.systemId}>
+                {QPU_SYSTEM_BY_ID[h.systemId]?.name ?? h.systemId} ({Math.floor(h.available / 1000)}k free)
+              </option>
+            ))}
+          </select>
+          {shotSystem && (
+            <input
+              aria-label="Thousands of shots"
+              className={`${INPUT} h-6 w-14 py-0 text-[11px]`}
+              inputMode="numeric"
+              value={shotsK || ''}
+              onChange={(e) => setShotsK(Math.min(maxK, Number(e.target.value.replace(/\D/g, '')) || 0))}
+            />
+          )}
+          {shotSystem && <span>k of {maxK}k</span>}
+        </div>
+      )}
       <input className={`${INPUT} py-1.5 text-[12px]`} maxLength={200} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Why this matters (optional)" />
       <div className="flex flex-wrap items-center justify-between gap-2">
         <CreditPicker value={credit} onChange={setCredit} displayName={displayName} />
         <Button type="submit" size="sm" variant="primary" busy={busy} disabled={!valid}>
-          Pledge {valid ? formatUsd(cents) : ''}
+          Pledge {valid ? [usdValid ? formatUsd(cents) : '', withShots ? `${shotsK}k shots` : ''].filter(Boolean).join(' + ') : ''}
         </Button>
       </div>
       <p className="text-[10.5px] leading-snug text-[#7E8494]">Pledge, not payment: nothing is charged until payments go live and you confirm.</p>
@@ -1145,8 +1205,17 @@ export const KernelsOfTruthView: React.FC<Props> = ({ isSignedIn, displayName, o
 
   const refresh = useCallback(async () => {
     try {
-      setKernels(await listKernels());
+      const list = await listKernels();
+      setKernels(list);
       setLoadError(null);
+      // Settle compute-bounty escrows on this device: solved kernels award the shots, lapsed ones refund them.
+      const byId = new Map(list.map((k) => [k.id, k]));
+      for (const esc of qpuMarketStore.getSnapshot().market.escrows) {
+        const k = byId.get(esc.bountyId);
+        if (!k) continue;
+        if (k.status === 'solved') qpuMarketStore.settleEscrow(esc.id, 'award');
+        else if (typeof k.deadlineMs === 'number' && Date.now() > k.deadlineMs) qpuMarketStore.settleEscrow(esc.id, 'refund');
+      }
     } catch (e) {
       setLoadError(e instanceof Error ? e.message : 'Could not load kernels.');
     }

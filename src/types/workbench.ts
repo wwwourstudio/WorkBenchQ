@@ -446,6 +446,9 @@ export interface WgpuAdapterDiagnostics {
   parityVerified: boolean;
   gpuDigestHex: string;
   cpuDigestHex: string;
+  /** Lanes in the probe's challenge window, and how many of them were divergent (digested). */
+  probeLanes?: number;
+  probeDivergentLanes?: number;
   note: string;
 }
 
@@ -540,6 +543,8 @@ export interface QpuDispatchLogEntry {
   gpuFilterUs: number;
   windowHash: string;
   status: 'dispatched' | 'cached_on_wgpu' | 'rerouted';
+  /** Shots paid from your QPU market holdings (the rest were billed as platform tokens). */
+  fundedShots?: number;
 }
 
 export type ResearchAgentModel =

@@ -1530,7 +1530,7 @@ export default function App() {
           );
         }
         setActiveMesh(created);
-        setOwnedMeshes((prev) => [created, ...prev]);
+        setOwnedMeshes((prev) => [created, ...prev.filter((m) => m.id !== created.id)]);
         showToast(`Live Online Mesh created · Share ID ${created.id} (${created.joinCode})`);
       } catch {
         showToast('Unable to create online Multi-QPU Mesh.');
@@ -1610,6 +1610,29 @@ export default function App() {
       }
     },
     [activeMesh, firebaseUser, fleetNodes, showToast],
+  );
+
+  /** Append fleet nodes for QPUs you hold market shots on (skips ones already in the fleet). */
+  const handleAddHeldSystemsToFleet = useCallback(
+    (systemIds: string[]) => {
+      const current = activeMesh ? meshNodesRef.current : simulationStore.getState().localFleetNodes;
+      const have = new Set(current.map((n) => n.backendId));
+      const ownerId = firebaseUser?.uid ?? 'local_session';
+      const winHash = simulationStore.getState().latestReport?.traceHash ?? '51545345314d565a';
+      const fresh = buildFleetNodesFromCatalogSelection(
+        systemIds,
+        ownerId,
+        userProfile?.displayName ?? 'WorkBenchQ Operator',
+        winHash,
+      ).filter((n) => !have.has(n.backendId));
+      if (fresh.length === 0) return;
+      simulationStore.updateLocalFleetNodes((prev) => [...prev, ...fresh]);
+      if (activeMesh && firebaseUser) {
+        void Promise.all(fresh.map((n) => upsertMeshQpuNode(activeMesh.id, n))).catch(() => undefined);
+      }
+      showToast(`Added ${fresh.map((n) => n.backendId).join(', ')} to the fleet · held shots fund its dispatch`);
+    },
+    [activeMesh, firebaseUser, showToast, userProfile?.displayName],
   );
 
   const handleRemoveNode = useCallback(
@@ -3047,6 +3070,7 @@ export default function App() {
           onDispatchDistributedRun={handleDispatchDistributedRun}
           onToggleNodeDrift={handleToggleNodeDrift}
           onRemoveNode={handleRemoveNode}
+          onAddHeldSystemsToFleet={handleAddHeldSystemsToFleet}
         />
       )}
 
