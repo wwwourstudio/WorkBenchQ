@@ -14,7 +14,12 @@ import { createJepaEvolutionSubsystem } from './server/jepaEvolutionRouter.ts';
 import { createJepaShardRouter } from './server/jepaShardRouter.ts';
 import { createQpuRouter } from './server/qpuProxy.ts';
 import { createResearchRouter } from './server/researchRouter.ts';
-import { applySecurityHeaders, createRateLimiter } from './server/security.ts';
+import { getFirebaseUser, isAdminUser, requireFirebaseUser } from './server/firebaseAuth.ts';
+import {
+  applySecurityHeaders,
+  createRateLimiter,
+  hasConfiguredSigningSecret,
+} from './server/security.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -30,6 +35,10 @@ const isProduction =
   (process.env.NODE_ENV === 'production' ||
     process.env.npm_lifecycle_event === 'start' ||
     (Boolean(process.env.K_SERVICE) && hasDistBuild));
+if (isProduction) {
+  // Security headers, billing signing checks and Express all key off NODE_ENV.
+  process.env.NODE_ENV = 'production';
+}
 
 interface IncomingMessage {
   role: 'user' | 'assistant';
@@ -91,6 +100,12 @@ async function startServer() {
       localEngineReady: true,
       geminiConfigured: false,
     });
+  });
+
+  app.get('/api/me', githubRateLimiter, requireFirebaseUser(), (_req, res) => {
+    const user = getFirebaseUser(res);
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ uid: user?.uid ?? null, isAdmin: isAdminUser(user) });
   });
 
   app.use(createGitHubOAuthRouter(githubRateLimiter));
@@ -448,6 +463,12 @@ export default {};
         }
       });
     });
+  }
+
+  if (isProduction && !hasConfiguredSigningSecret()) {
+    console.warn(
+      'WORKBENCH_SIGNING_SECRET is not set (32+ chars). Sandbox billing signing is disabled.',
+    );
   }
 
   app.listen(PORT, '0.0.0.0', () => {

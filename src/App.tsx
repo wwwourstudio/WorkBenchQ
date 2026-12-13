@@ -1,4 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { buildApiHeaders } from './lib/authHeaders';
 import {
   createUserWithEmailAndPassword,
   onAuthStateChanged,
@@ -839,20 +840,34 @@ export default function App() {
     return () => simulationStore.setTokenBillingHandler(null);
   }, [handleBillTokenAction]);
 
-  const isAdminAccount = Boolean(
-    firebaseUser?.emailVerified &&
-      (firebaseUser.email === 'wwwourstudio@gmail.com' ||
-        firebaseUser.email === 'nathan@ourstudio.co'),
-  );
+  // Admin status is decided server-side (ADMIN_EMAILS env var) so admin identities are never
+  // shipped in the public JavaScript bundle.
+  const [isAdminAccount, setIsAdminAccount] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    if (!firebaseUser?.emailVerified) {
+      setIsAdminAccount(false);
+      return;
+    }
+    void (async () => {
+      try {
+        const resp = await fetch('/api/me', { headers: await buildApiHeaders() });
+        const data = (await resp.json().catch(() => ({}))) as { isAdmin?: boolean };
+        if (!cancelled) setIsAdminAccount(resp.ok && data.isAdmin === true);
+      } catch {
+        if (!cancelled) setIsAdminAccount(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [firebaseUser]);
 
   const callSandboxBilling = useCallback(
     async (payload: Record<string, unknown>) => {
       const resp = await fetch('/api/billing/sandbox-entitlement', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-wb-session-id': getWorkbenchSessionId(),
-        },
+        headers: await buildApiHeaders(),
         body: JSON.stringify(payload),
       });
       const data = (await resp.json().catch(() => ({}))) as {
@@ -1010,10 +1025,7 @@ export default function App() {
       try {
         const resp = await fetch('/api/qpu/purchase-tokens', {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'x-wb-session-id': getWorkbenchSessionId(),
-          },
+          headers: await buildApiHeaders(),
           body: JSON.stringify({
             packId: params.packId,
             tier: userProfile.tier ?? 'free',
@@ -1080,10 +1092,7 @@ export default function App() {
       try {
         const resp = await fetch('/api/qpu/sell-tokens', {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'x-wb-session-id': getWorkbenchSessionId(),
-          },
+          headers: await buildApiHeaders(),
           body: JSON.stringify({
             systemId: params.systemId,
             tier: userProfile.tier ?? 'free',
