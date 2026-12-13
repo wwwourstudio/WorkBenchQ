@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { verificationLabel } from '../lib/verificationLabel';
 import {
   ArrowRight,
   BookOpen,
@@ -1324,7 +1325,7 @@ export const LeanWikiView: React.FC<LeanWikiViewProps> = ({
                         )}
                         <span className="text-[13.5px] font-semibold text-white">
                           {studioResult.verified
-                            ? `Tier-1 Verified (${studioResult.theoremName})`
+                            ? `${verificationLabel(studioResult.compilerMode).short} (${studioResult.theoremName})`
                             : 'Quarantined — Failed Lean 4 Gate'}
                         </span>
                       </div>
@@ -1509,7 +1510,9 @@ export const LeanWikiView: React.FC<LeanWikiViewProps> = ({
                       <div className="flex items-baseline justify-between gap-2 py-2">
                         <dt className="text-[#858B9D]">Verifier</dt>
                         <dd className="font-mono text-[11px] text-[#D4D8E4]">
-                          {activePaper.compilerMode === 'lean4_kernel' ? 'Lean 4 Kernel' : 'Core AST'}
+                          <span title={verificationLabel(activePaper.compilerMode).detail}>
+                            {verificationLabel(activePaper.compilerMode).short}
+                          </span>
                         </dd>
                       </div>
                       <div className="flex items-baseline justify-between gap-2 py-2">

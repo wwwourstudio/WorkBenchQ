@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { verificationLabel } from '../lib/verificationLabel';
 import {
   Activity,
   ArrowRight,
@@ -305,7 +306,7 @@ export const FtqcBackwardsPanel: React.FC<FtqcBackwardsPanelProps> = ({
         const taught = onTeachJepa(fabricDomain, res.repairedLeanSource);
         setTeachResult(taught);
         onShowToast(
-          `Lean 4 certified "${res.theoremName}" (${res.compilerMode}) · JEPA OOD ${taught.oodBeforeQ15}→${taught.oodAfterQ15}`,
+          `${verificationLabel(res.compilerMode).short}: "${res.theoremName}" · JEPA OOD ${taught.oodBeforeQ15}→${taught.oodAfterQ15}`,
         );
       } else {
         setTeachResult(null);

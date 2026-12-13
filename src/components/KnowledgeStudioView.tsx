@@ -120,6 +120,7 @@ import { MasteryCatalogStage, type MasteryLaunchTarget } from './MasteryCatalogS
 import { WikiAgentArmyPanel } from './WikiAgentArmyPanel';
 import type { QuantumMasteryCapability } from '../engine/quantumMasteryCatalog';
 
+import { verificationLabel } from '../lib/verificationLabel';
 const MISSION_HISTORY_KEY = 'workbench_agent_army_missions_v1';
 
 export interface KnowledgeStudioViewProps {
@@ -699,7 +700,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
         setStep(
           'verify',
           'done',
-          `Tier-1 verified after ${paper.repairIterations} repair pass${paper.repairIterations === 1 ? '' : 'es'} · ${paper.compilerMode}.`,
+          `${verificationLabel(paper.compilerMode).short} after ${paper.repairIterations} repair pass${paper.repairIterations === 1 ? '' : 'es'}.`,
         );
         setStep(
           'distill',
@@ -966,7 +967,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
           ownerId: userProfile?.uid ?? 'local_lean_wiki',
           title: (studioTitle.trim() || `Verified Theorem ${res.theoremName}`).slice(0, 218),
           domain: studioDomain,
-          abstract: `Manually authored and Tier-1 Lean 4 certified theorem \`${res.theoremName}\` (${res.compilerMode}, ${res.repairIterations} repair pass${res.repairIterations === 1 ? '' : 'es'}) distilled into local JEPA weights.`,
+          abstract: `Manually authored theorem \`${res.theoremName}\`, ${verificationLabel(res.compilerMode).short.toLowerCase()} (${res.compilerMode}, ${res.repairIterations} repair pass${res.repairIterations === 1 ? '' : 'es'}) distilled into local JEPA weights.`,
           methodology: `Compiled via Pure Lean 4 Core AST & Q15 bound verifier with NonVacuityAudit witness and SHA-256 commitment ${res.statementSha256.slice(0, 16)}…`,
           empiricalTelemetry: `JEPA Gen #${teach.generation} · OOD ${teach.oodBeforeQ15}→${teach.oodAfterQ15} Q15 · Freivalds 64-rd ${teach.freivaldsPassed ? 'PASS' : 'HOLD'}.`,
           summaryPoints: [
@@ -1407,7 +1408,9 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
                         {p.title}
                       </div>
                       <div className="mt-1 flex flex-wrap items-center gap-1.5 font-mono text-[10.5px] text-[#8C919F] tabular-nums">
-                        <span className="text-emerald-400">Verified</span>
+                        <span className="text-emerald-400" title={verificationLabel(p.compilerMode).detail}>
+                          {verificationLabel(p.compilerMode).short}
+                        </span>
                         <span aria-hidden="true">·</span>
                         <span>{WIKI_DOMAIN_META[p.domain].shortLabel}</span>
                         <span aria-hidden="true">·</span>
@@ -1929,7 +1932,9 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
                   <div className="grid grid-cols-2 gap-2 font-mono text-[11px] tabular-nums">
                     <div className="rounded-lg border border-white/[0.07] bg-[#161922] p-2">
                       <div className="text-[10px] text-[#7D8291]">Status</div>
-                      <div className="mt-0.5 font-semibold text-emerald-400">Tier-1 Verified</div>
+                      <div className="mt-0.5 font-semibold text-emerald-400" title={verificationLabel(activePaper.compilerMode).detail}>
+                        {verificationLabel(activePaper.compilerMode).short}
+                      </div>
                     </div>
                     <div className="rounded-lg border border-white/[0.07] bg-[#161922] p-2">
                       <div className="text-[10px] text-[#7D8291]">Freivalds 64-rd</div>
@@ -2609,7 +2614,9 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
                   {/* Article Header */}
                   <div className="rounded-xl border border-white/[0.08] bg-[#151821]/92 p-5 sm:p-6">
                     <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-[#8C919F] tabular-nums">
-                      <span className="text-emerald-400">Tier-1 Verified</span>
+                      <span className="text-emerald-400" title={verificationLabel(activePaper.compilerMode).detail}>
+                        {verificationLabel(activePaper.compilerMode).short}
+                      </span>
                       <span aria-hidden="true">·</span>
                       <span>{WIKI_DOMAIN_META[activePaper.domain].label}</span>
                       <span aria-hidden="true">·</span>
@@ -2990,7 +2997,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
                         }
                       >
                         {studioResult.verified
-                          ? `Verified · ${studioResult.theoremName}`
+                          ? `${verificationLabel(studioResult.compilerMode).short} · ${studioResult.theoremName}`
                           : `Quarantined · ${studioResult.theoremName}`}
                       </span>
                       <span className="text-[#8C919F]">
