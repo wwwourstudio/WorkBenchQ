@@ -101,6 +101,7 @@ webgpuPipelineCache.registerKernel(LEAP_GATER_KERNEL_REQUEST);
 // Canonical Q15 kernel lives in ./q15 (checked against Lean, Python, Rust); re-exported for existing callers.
 export { clampQ15, clampStepQ15, mixU32, mulQ15, Q15_HALF, Q15_MAX, Q15_MIN, quantizeQ15 } from './q15';
 import { applyResidual3, clampQ15, encodeResidual3, mixU32, Q15_MAX } from './q15';
+import type { UniverseLaws } from './universeGym';
 
 export function sigmoidQ15(xQ15: number): number {
   const cx = clampQ15(xQ15);
@@ -871,12 +872,21 @@ export function advanceTilesForTick(
   tick: number,
   regime: CouplingRegime,
   anchorMap: Map<number, number>,
+  laws?: UniverseLaws | null,
 ): TileFrame4D[] {
-  const burstMod = regime === 'local' ? 19 : regime === 'balanced' ? 10 : 3;
-  const calmJitter = regime === 'local' ? 24 : regime === 'balanced' ? 84 : 390;
+  const burstMod = laws ? laws.burstMod : regime === 'local' ? 19 : regime === 'balanced' ? 10 : 3;
+  const calmJitter = laws ? laws.jitter : regime === 'local' ? 24 : regime === 'balanced' ? 84 : 390;
+  const n = prevTiles.length;
 
   return prevTiles.map((t, i) => {
-    const wave = Math.round(Math.sin((i * 0.27 + tick * 0.42)) * 180);
+    let wave = laws
+      ? Math.round(Math.sin(i * laws.waveFreq + tick * laws.phaseRate) * laws.waveAmp + t.coord[2] * laws.zGradient)
+      : Math.round(Math.sin((i * 0.27 + tick * 0.42)) * 180);
+    if (laws && laws.coupling > 0 && n > 1) {
+      // Neighbour coupling: part of the next tile's miss leaks into this one (a hidden, learnable law).
+      const nb = prevTiles[(i + 1) % n];
+      wave += Math.round((nb.actualQ15 - nb.predQ15) * laws.coupling);
+    }
     const isSpike = (i + tick * 5) % burstMod === 0;
     const drift = isSpike
       ? (tick % 2 === 0 ? 1 : -1) * (240 + ((i * 31 + tick * 17) % 520))

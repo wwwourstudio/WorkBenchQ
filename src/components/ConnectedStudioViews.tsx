@@ -397,6 +397,13 @@ export const ConnectedViewportTab: React.FC<{
       webgpuPrecompileStatus: s.webgpuPrecompileStatus,
       webgpuPrecompileReport: s.webgpuPrecompileReport,
       connectingWebGpuNode: s.connectingWebGpuNode,
+      universe: s.universe,
+      universeGymRuns: s.universeGymRuns,
+      universeLinks: s.universeLinks,
+      universeGymRunning: s.universeGymRunning,
+      universeGymProgress: s.universeGymProgress,
+      surpriseFrames: s.surpriseFrames,
+      surpriseHistory: s.surpriseHistory,
       localFleetNodes: s.localFleetNodes,
     }),
     shallowEqualObject,
@@ -458,6 +465,17 @@ export const ConnectedViewportTab: React.FC<{
           simulationStore.runPersistentWebGpuPrecompile({ forceRecompile })
         }
         connectingWebGpuNode={slice.connectingWebGpuNode}
+        universeModel={{
+          universe: slice.universe,
+          gymRuns: slice.universeGymRuns,
+          universeLinks: slice.universeLinks,
+          gymRunning: slice.universeGymRunning,
+          gymProgress: slice.universeGymProgress,
+          surpriseFrames: slice.surpriseFrames,
+          surpriseHistory: slice.surpriseHistory,
+          onLoadUniverse: (seed) => simulationStore.loadUniverse(seed),
+          onRunGym: (opts) => void simulationStore.runUniverseGym(opts),
+        }}
         onConnectWebGpuNodeToMesh={async () => {
           await simulationStore.connectWebGpuMeshNodeAndVerify(fleetNodes, {
             activeMesh,
