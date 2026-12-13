@@ -370,7 +370,7 @@ class SimulationStore {
     }
 
     this.state = {
-      activeTab: 'compiler',
+      activeTab: 'chat',
       backend: 'cpu',
       forceCpu: false,
       isPlaying: initialAutoPlay,

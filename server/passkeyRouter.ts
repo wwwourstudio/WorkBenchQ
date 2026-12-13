@@ -68,14 +68,28 @@ export function getAllowedPasskeyOrigins(): string[] {
   return configured && configured.length > 0 ? configured : DEFAULT_ORIGINS;
 }
 
+/**
+ * The page's own origin: either listed in PASSKEY_ORIGINS, or an https origin whose host is the
+ * host this request was served on (same-origin call from the app itself, whatever its address).
+ * Accepting the serving host is safe: browsers only let a page use passkeys for its own domain,
+ * and every signed response is checked against this exact origin.
+ */
 function resolveOrigin(req: express.Request): { origin: string; rpID: string } | null {
   const origin = req.get('origin')?.trim().replace(/\/+$/, '');
-  if (!origin || !getAllowedPasskeyOrigins().includes(origin)) return null;
+  if (!origin) return null;
+  let url: URL;
   try {
-    return { origin, rpID: new URL(origin).hostname };
+    url = new URL(origin);
   } catch {
     return null;
   }
+  const listed = getAllowedPasskeyOrigins().includes(origin);
+  const servingHosts = [req.get('host'), ...(req.get('x-forwarded-host')?.split(',') ?? [])]
+    .map((h) => h?.trim().toLowerCase())
+    .filter(Boolean);
+  const sameHost = url.protocol === 'https:' && servingHosts.includes(url.host.toLowerCase());
+  if (!listed && !sameHost) return null;
+  return { origin, rpID: url.hostname };
 }
 
 type ChallengePurpose = 'reg' | 'auth';
