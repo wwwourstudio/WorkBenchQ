@@ -26,6 +26,16 @@ jobs:
       - run: npx tsc --noEmit
       - run: npx tsx --test server/*.test.ts
       - run: npx vite build
+      - name: Production server boots with plain node (as the deploy runs it)
+        # tsx resolves extensionless imports, but `npm start` runs `node server.ts`,
+        # whose type stripping needs every relative import to name its .ts file.
+        run: |
+          NODE_ENV=production PORT=3123 node server.ts > server.log 2>&1 &
+          for i in $(seq 1 30); do
+            if curl -sf -o /dev/null http://localhost:3123/; then kill %1; exit 0; fi
+            sleep 1
+          done
+          cat server.log; exit 1
       - run: npx eslint .
       - run: bun audit
 
