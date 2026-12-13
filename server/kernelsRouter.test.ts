@@ -118,6 +118,15 @@ describe('Kernels of Truth registry', () => {
     assert.deepEqual(ok.data.bounty.payment, { provider: null, charged: false });
     assert.equal(ok.data.bounty.sponsor, 'Ada');
     assert.equal(ok.data.bounty.state, 'pledged');
+    // Compute bounty: shots alone are allowed, and range-checked.
+    const shots = await post('/kot-test-silent90-eps96/bounties', { shotsK: 5, lotId: 'lot_abc123' });
+    assert.equal(shots.status, 201);
+    assert.equal(shots.data.bounty.shotsK, 5);
+    assert.equal(shots.data.bounty.lotId, 'lot_abc123');
+    assert.equal(shots.data.bounty.amountCents, 0);
+    assert.equal((await post('/kot-test-silent90-eps96/bounties', { shotsK: 0 })).status, 400);
+    assert.equal((await post('/kot-test-silent90-eps96/bounties', { shotsK: 501 })).status, 400);
+    assert.equal((await post('/kot-test-silent90-eps96/bounties', { amountCents: 0 })).status, 400);
     signedIn = null;
   });
 

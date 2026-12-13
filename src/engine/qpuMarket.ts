@@ -15,19 +15,11 @@
 import { QPU_API_PAYOUT_PCT, QPU_SYSTEM_BY_ID } from './qpuCatalogAndPricing.ts';
 import type { QpuCatalogSystem } from '../types/workbench.ts';
 
-// Mirrors src/engine/paymentsCore.ts (Kernels thread). Swap to that import once
-// it is on main; the names and numbers are identical.
-export type Cents = number;
-export const QPU_FEE_BPS = { qpu_spot: 2500, qpu_trade: 500 } as const;
-export function feeSplit(cents: Cents, bps: number): { gross: Cents; fee: Cents; net: Cents } {
-  const gross = Math.max(0, Math.round(cents));
-  const fee = Math.round((gross * bps) / 10_000);
-  return { gross, fee, net: gross - fee };
-}
-export function formatUsd(cents: Cents): string {
-  const sign = cents < 0 ? '-' : '';
-  return `${sign}$${(Math.abs(cents) / 100).toFixed(2)}`;
-}
+import { feeSplit, formatUsd, PLATFORM_FEE_BPS, type Cents } from './paymentsCore.ts';
+
+export { feeSplit, formatUsd, type Cents };
+/** QPU fee slots from the shared payments core (spot 25% platform share, 5% resale fee). */
+export const QPU_FEE_BPS = { qpu_spot: PLATFORM_FEE_BPS.qpu_spot, qpu_trade: PLATFORM_FEE_BPS.qpu_trade } as const;
 
 export type LotSource = 'spot' | 'resale' | 'legacy' | 'bounty_award';
 export interface AllocationLot {

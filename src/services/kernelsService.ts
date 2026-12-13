@@ -55,7 +55,7 @@ export const setKernelCredit = (id: string, claimSecret: string, mode: KernelCre
 /** Posts a pledge. Nothing is charged: payments are not integrated yet. */
 export const pledgeBounty = (
   id: string,
-  args: { amountCents: number; note?: string; credit: KernelCreditMode; displayName?: string },
+  args: { amountCents: number; note?: string; credit: KernelCreditMode; displayName?: string; shotsK?: number; lotId?: string },
 ) =>
   call<{ kernel: PublicKernel }>('POST', `/api/kernels/${encodeURIComponent(id)}/bounties`, args).then((d) => d.kernel);
 
