@@ -2558,7 +2558,7 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
       {settingsPopoverOpen && (
         <div
           ref={settingsPopoverRef}
-          className="absolute bottom-full right-0 z-30 mb-2 w-[290px] max-w-[calc(100vw-2rem)] rounded-xl border border-white/[0.12] bg-[#141720] p-3.5 shadow-2xl"
+          className="absolute bottom-full right-0 z-30 mb-2 max-h-[min(70vh,520px)] w-[290px] max-w-[calc(100vw-2rem)] overflow-y-auto rounded-xl border border-white/[0.12] bg-[#141720] p-3.5 shadow-2xl"
         >
           <div className="text-[11px] font-medium text-[#8C919F]">Reasoning depth</div>
           <div className="mt-2 grid grid-cols-3 gap-1 rounded-lg border border-white/[0.08] bg-[#0D0F15] p-0.5">

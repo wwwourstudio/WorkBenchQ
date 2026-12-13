@@ -124,7 +124,7 @@ export const loadLocalLlm = async (modelId = getLocalLlmSettings().modelId): Pro
     setStatus({
       phase: 'error',
       progress: 0,
-      detail: err instanceof Error ? err.message : 'Local model failed to load.',
+      detail: `Could not load the model${err instanceof Error && err.message ? ` (${err.message})` : ''}. The first load downloads it once; check the connection and try again.`,
       loadedModelId: null,
     });
     return false;
