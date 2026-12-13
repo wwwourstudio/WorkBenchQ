@@ -141,7 +141,7 @@ const Stepper: React.FC<{ faceState: "active" | "done" | "skipped"; confirmActiv
   );
   return (
     <ol className="flex list-none items-center gap-3 p-0" aria-label="Sign-in steps">
-      {item(1, "Face check", faceState)}
+      {item(1, "Presence check", faceState)}
       <li className="h-px w-6 bg-white/10" aria-hidden role="presentation" />
       {item(2, "Confirm on this device", confirmActive ? "active" : "waiting")}
     </ol>
@@ -414,7 +414,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const confirmLabel = working
     ? "Waiting for your device…"
     : !faceGateOpen
-      ? "Finish the face check first"
+      ? "Finish the presence check first"
       : prepareFailed
         ? "Try again"
         : !prepared || (faceDone && !commitment)
@@ -494,7 +494,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   onClick={() => switchTab("signup", true)}
                   className="mt-1.5 font-semibold text-white underline underline-offset-2"
                 >
-                  Create a passkey on this device
+                  Create a new passkey on this device
                 </button>
               )}
             </div>
@@ -521,7 +521,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               setErr(null);
             }}
             passkeyAvailable={passkeyReady}
-            deviceLabel={support?.platformAuthenticator ? "Face ID" : "Passkey"}
+            deviceLabel="Passkey"
           />
         )}
 
@@ -551,6 +551,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     className={inputClass}
                   />
                 </Field>
+                <p className="mt-2 text-[11.5px] leading-relaxed text-zinc-500">
+                  This makes a new WorkBenchQ account. Already signed up with Google or email? Sign in that way,
+                  then add a passkey in Account settings so both work.
+                </p>
               </div>
             )}
 
@@ -568,7 +572,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 </Suspense>
               ) : (
                 <div className="flex items-center justify-between rounded-xl border border-white/[0.07] bg-white/[0.02] px-3.5 py-2.5 text-[12.5px] text-zinc-400">
-                  <span>Face check skipped</span>
+                  <span>Presence check skipped</span>
                   <button
                     type="button"
                     onClick={() => {
@@ -609,7 +613,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           <div className="relative mt-5 rounded-xl border border-white/[0.07] bg-white/[0.02] px-4 py-3.5 text-[12.5px] leading-relaxed text-zinc-400">
             <p className="flex items-center gap-2 font-medium text-zinc-200">
               <Fingerprint className="h-4 w-4 text-zinc-500" aria-hidden />
-              Face ID sign-in isn’t available here
+              Passkey sign-in isn’t available here
             </p>
             <p className="mt-1">
               {unavailableReason === "embedded"

@@ -40,6 +40,12 @@ async function createBackend(): Promise<PasskeyBackend> {
 
   // Fail fast (→ 503) if credentials are missing, instead of failing mid-ceremony.
   await app.options.credential!.getAccessToken();
+  // …and if the service account can't read and write the passkey collections. Otherwise the
+  // browser would make a passkey that the server then fails to save: a passkey that can never sign in.
+  await creds.limit(1).get();
+  await nonces.doc(`probe_${Date.now()}_${Math.random().toString(36).slice(2)}`).create({
+    expiresAt: new Date(Date.now() + 60_000),
+  });
 
   return {
     store: {
