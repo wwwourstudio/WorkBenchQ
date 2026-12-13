@@ -19,6 +19,8 @@ import {
   Trash2,
   UserCheck,
 } from 'lucide-react';
+import { AddPasskeyButton } from './AddPasskeyButton';
+import { isPasskeyAccount, isVerifiedAccount } from '../lib/accountTrust';
 import {
   ComputeBackendKind,
   ConnectedQpuNode,
@@ -190,6 +192,9 @@ const AccountProfileHeader: React.FC = () => {
   const { userProfile, firebaseUser, tierName, onOpenPricing, onSignOut } =
     useAccountSettingsContext();
   const availableTokens = getTotalAvailableTokens(userProfile);
+  const passkeyOnly = isPasskeyAccount(firebaseUser);
+  const verified = isVerifiedAccount(firebaseUser);
+  const [passkeyMessage, setPasskeyMessage] = useState<string | null>(null);
 
   return (
     <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/[0.08] pb-6">
@@ -211,22 +216,32 @@ const AccountProfileHeader: React.FC = () => {
             {userProfile.displayName}
           </h1>
           <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-[#8E8E98]">
-            <span>{userProfile.email}</span>
-            <span aria-hidden="true">·</span>
+            {!passkeyOnly && (
+              <>
+                <span>{userProfile.email}</span>
+                <span aria-hidden="true">·</span>
+              </>
+            )}
             <span>{tierName} Plan</span>
             <span aria-hidden="true">·</span>
             <span className="font-mono text-cyan-300 tabular-nums">
               {formatTokenCount(availableTokens)} tok
             </span>
             <span aria-hidden="true">·</span>
-            <span className={firebaseUser.emailVerified ? 'text-emerald-400' : 'text-amber-400'}>
-              {firebaseUser.emailVerified ? 'Verified Account' : 'Email Verification Pending'}
+            <span className={verified ? 'text-emerald-400' : 'text-amber-400'}>
+              {passkeyOnly ? 'Passkey Account' : verified ? 'Verified Account' : 'Email Verification Pending'}
             </span>
           </div>
         </div>
       </div>
 
       <div className="flex flex-wrap items-center gap-2.5">
+        <AddPasskeyButton onMessage={setPasskeyMessage} />
+        {passkeyMessage && (
+          <span role="status" className="basis-full text-[11.5px] text-[#A1A1AA]">
+            {passkeyMessage}
+          </span>
+        )}
         <button
           type="button"
           onClick={onOpenPricing}
@@ -403,7 +418,7 @@ export const AccountSettingsView: React.FC<AccountSettingsViewProps> = ({
         <AccountProfileHeader />
 
       {/* Email verification prompt when signed up with unverified email/password */}
-      {!firebaseUser.emailVerified && (
+      {!isVerifiedAccount(firebaseUser) && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/35 bg-[#161108] px-5 py-3.5 text-xs text-amber-100">
           <div>
             <span className="font-semibold text-amber-300">Verify your email address</span> to

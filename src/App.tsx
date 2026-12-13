@@ -1,5 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { buildApiHeaders } from './lib/authHeaders';
+import { isVerifiedAccount } from './lib/accountTrust';
 import {
   createUserWithEmailAndPassword,
   onAuthStateChanged,
@@ -255,6 +256,7 @@ export default function App() {
   // Firebase Auth, Tiers & Cloud Persistence state
   const [authReady, setAuthReady] = useState(false);
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
+  const accountVerified = isVerifiedAccount(firebaseUser);
   const [userProfile, setUserProfile] = useState<UserProfileDoc | null>(null);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authModalMode, setAuthModalMode] = useState<'signin' | 'signup'>('signin');
@@ -397,7 +399,7 @@ export default function App() {
       setAuthReady(true);
       setSyncErrorMsg(null);
       void jepaModuleEvolution.attachVerifiedUser(
-        user?.uid && user.emailVerified ? user.uid : null,
+        user?.uid && isVerifiedAccount(user) ? user.uid : null,
       );
       if (!user) {
         loadedCollectionsRef.current = {
@@ -433,7 +435,7 @@ export default function App() {
         };
       }
 
-      if (!user.emailVerified) {
+      if (!isVerifiedAccount(user)) {
         setUserProfile(makeFallbackProfile(user));
         return;
       }
@@ -452,7 +454,7 @@ export default function App() {
 
   // Lazy-load secondary collections when their consuming views/modals become active
   useEffect(() => {
-    if (!authReady || !firebaseUser?.uid || !firebaseUser.emailVerified) return;
+    if (!authReady || !firebaseUser?.uid || !accountVerified) return;
     const uid = firebaseUser.uid;
     const flags = loadedCollectionsRef.current;
     if (flags.uid !== uid) {
@@ -537,11 +539,11 @@ export default function App() {
           setSyncErrorMsg('Failed to load owned QPU meshes from Firestore.');
         });
     }
-  }, [authReady, firebaseUser?.uid, firebaseUser?.emailVerified, activeTab, meshModalOpen, syncRetrySeq]);
+  }, [authReady, firebaseUser?.uid, accountVerified, activeTab, meshModalOpen, syncRetrySeq]);
 
   // Live Firestore threads subscription when authenticated & verified
   useEffect(() => {
-    if (!authReady || !firebaseUser?.uid || !firebaseUser.emailVerified) return;
+    if (!authReady || !firebaseUser?.uid || !accountVerified) return;
     const unsub = subscribeUserThreads(
       firebaseUser.uid,
       (items) => {
@@ -552,11 +554,11 @@ export default function App() {
       },
     );
     return unsub;
-  }, [authReady, firebaseUser?.uid, firebaseUser?.emailVerified, syncRetrySeq]);
+  }, [authReady, firebaseUser?.uid, accountVerified, syncRetrySeq]);
 
   // Live Multi-QPU Mesh sync subscriptions
   useEffect(() => {
-    if (!authReady || !firebaseUser?.uid || !firebaseUser.emailVerified || !activeMesh?.id) return;
+    if (!authReady || !firebaseUser?.uid || !accountVerified || !activeMesh?.id) return;
     let initialOpsSeeded = false;
     const unsubMesh = subscribeMeshState(
       activeMesh.id,
@@ -596,7 +598,7 @@ export default function App() {
       unsubQpus();
       unsubOps();
     };
-  }, [authReady, firebaseUser?.uid, firebaseUser?.emailVerified, activeMesh?.id, syncRetrySeq]);
+  }, [authReady, firebaseUser?.uid, accountVerified, activeMesh?.id, syncRetrySeq]);
 
   const fleetNodes = activeMesh ? meshNodes : localFleetNodes;
 
@@ -675,7 +677,7 @@ export default function App() {
 
   const handleGoogleAuth = useCallback(async () => {
     const cred = await signInWithPopup(auth, googleProvider);
-    const profile = cred.user.emailVerified
+    const profile = isVerifiedAccount(cred.user)
       ? await ensureUserProfile(cred.user).catch(() => makeFallbackProfile(cred.user))
       : makeFallbackProfile(cred.user);
     setUserProfile(profile);
@@ -685,7 +687,7 @@ export default function App() {
   const handleEmailSignIn = useCallback(
     async (email: string, password: string) => {
       const cred = await signInWithEmailAndPassword(auth, email, password);
-      const profile = cred.user.emailVerified
+      const profile = isVerifiedAccount(cred.user)
         ? await ensureUserProfile(cred.user).catch(() => makeFallbackProfile(cred.user))
         : makeFallbackProfile(cred.user);
       setUserProfile(profile);
@@ -709,6 +711,13 @@ export default function App() {
     [showToast],
   );
 
+  const handlePasskeyComplete = useCallback(
+    (kind: 'signin' | 'signup') => {
+      showToast(kind === 'signup' ? 'Account created with your passkey' : 'Signed in with your passkey');
+    },
+    [showToast],
+  );
+
   const handleResetPassword = useCallback(
     async (email: string) => {
       await sendPasswordResetEmail(auth, email);
@@ -722,7 +731,7 @@ export default function App() {
       if (!firebaseUser) return;
       try {
         await updateProfile(firebaseUser, { displayName });
-        if (firebaseUser.emailVerified) {
+        if (accountVerified) {
           await updateUserDisplayName(firebaseUser.uid, displayName);
         }
         setUserProfile((prev) => (prev ? { ...prev, displayName } : prev));
@@ -749,7 +758,7 @@ export default function App() {
     try {
       await firebaseUser.reload();
       const refreshed = auth.currentUser;
-      if (refreshed?.emailVerified) {
+      if (refreshed && isVerifiedAccount(refreshed)) {
         const profile = await ensureUserProfile(refreshed);
         setFirebaseUser(refreshed);
         setUserProfile(profile);
@@ -806,7 +815,7 @@ export default function App() {
         return false;
       }
 
-      if (firebaseUser.emailVerified && !sandboxBillingMode) {
+      if (accountVerified && !sandboxBillingMode) {
         try {
           const updated = await consumeUserTokens(firebaseUser.uid, userProfile, fee);
           setUserProfile((prev) => (prev ? { ...prev, ...updated } : prev));
@@ -845,7 +854,7 @@ export default function App() {
   const [isAdminAccount, setIsAdminAccount] = useState(false);
   useEffect(() => {
     let cancelled = false;
-    if (!firebaseUser?.emailVerified) {
+    if (!accountVerified) {
       setIsAdminAccount(false);
       return;
     }
@@ -899,7 +908,7 @@ export default function App() {
       }
       try {
         if (tier === userProfile.tier && hasActiveMembership(userProfile)) {
-          if (firebaseUser.emailVerified && !sandboxBillingMode) {
+          if (accountVerified && !sandboxBillingMode) {
             await updateUserBillingCycle(firebaseUser.uid, cycle);
           } else {
             await callSandboxBilling({
@@ -940,7 +949,7 @@ export default function App() {
           return;
         }
 
-        if (firebaseUser.emailVerified) {
+        if (accountVerified) {
           void updateUserBillingCycle(firebaseUser.uid, cycle).catch(() => {});
         }
         const ent = await callSandboxBilling({
@@ -1210,7 +1219,7 @@ export default function App() {
       simulationStore.updateLocalFleetNodes(() => nodes);
       simulationStore.syncDeployedPrimaryQpuConnection(selectedSystems[0], winHash);
 
-      if (activeMesh && firebaseUser?.emailVerified && firebaseUser.uid) {
+      if (activeMesh && firebaseUser && accountVerified && firebaseUser.uid) {
         try {
           await Promise.all(
             nodes.map((node) =>
@@ -1234,7 +1243,7 @@ export default function App() {
       );
       simulationStore.setActiveTab(targetTab);
     },
-    [activeMesh, firebaseUser?.emailVerified, firebaseUser?.uid, showToast, userProfile],
+    [activeMesh, accountVerified, firebaseUser?.uid, showToast, userProfile],
   );
 
   const handleSaveWorkspace = useCallback(
@@ -1566,7 +1575,7 @@ export default function App() {
         saveLocalResearchReports(next);
         return next;
       });
-      if (firebaseUser && firebaseUser.emailVerified) {
+      if (firebaseUser && accountVerified) {
         try {
           const saved = await saveResearchReport(firebaseUser.uid, report);
           setSavedReports((prev) => {
@@ -1601,7 +1610,7 @@ export default function App() {
         saveLocalResearchReports(next);
         return next;
       });
-      if (firebaseUser && firebaseUser.emailVerified) {
+      if (firebaseUser && accountVerified) {
         try {
           await deleteResearchReport(reportId);
         } catch {
@@ -1617,7 +1626,7 @@ export default function App() {
   const handleDeleteVerifiedRun = useCallback(
     async (runId: string) => {
       setVerifiedRuns((prev) => prev.filter((r) => r.id !== runId));
-      if (firebaseUser && firebaseUser.emailVerified) {
+      if (firebaseUser && accountVerified) {
         try {
           await deleteVerifiedQuantumRun(runId);
         } catch {
@@ -1757,7 +1766,7 @@ export default function App() {
       setChatStreaming(true);
 
       let threadId = activeThreadId;
-      if (firebaseUser && firebaseUser.emailVerified && userProfile) {
+      if (firebaseUser && accountVerified && userProfile) {
         try {
           if (!threadId) {
             threadId = makeId('thr');
@@ -1903,7 +1912,7 @@ export default function App() {
                   m.id === assistantMsgId ? { ...m, verifiedRuns: turnVerifiedRuns } : m,
                 ),
               );
-              if (firebaseUser && firebaseUser.emailVerified) {
+              if (firebaseUser && accountVerified) {
                 void recordVerifiedQuantumRun(firebaseUser.uid, parsed.verifiedRun).catch(() => {});
               }
             }
@@ -1933,7 +1942,7 @@ export default function App() {
           ),
         );
 
-        if (firebaseUser && firebaseUser.emailVerified && threadId && accumulated.trim()) {
+        if (firebaseUser && accountVerified && threadId && accumulated.trim()) {
           await appendChatTurnAtomic(
             firebaseUser.uid,
             threadId,
@@ -1955,7 +1964,7 @@ export default function App() {
                 )
               : prev.filter((m) => m.id !== assistantMsgId),
           );
-          if (hasPartial && firebaseUser && firebaseUser.emailVerified && threadId) {
+          if (hasPartial && firebaseUser && accountVerified && threadId) {
             void appendChatTurnAtomic(
               firebaseUser.uid,
               threadId,
@@ -1994,7 +2003,7 @@ export default function App() {
   const handlePublishWikiPaper = useCallback(
     async (paper: WikiPaperDoc) => {
       let persisted = paper;
-      if (firebaseUser?.uid && firebaseUser.emailVerified) {
+      if (firebaseUser?.uid && accountVerified) {
         try {
           persisted = await saveWikiPaper(firebaseUser.uid, paper);
         } catch {
@@ -2007,7 +2016,7 @@ export default function App() {
         return next;
       });
     },
-    [firebaseUser?.uid, firebaseUser?.emailVerified],
+    [firebaseUser?.uid, accountVerified],
   );
 
   const handleUpdateWikiPaper = useCallback((paper: WikiPaperDoc) => {
@@ -2025,11 +2034,11 @@ export default function App() {
         saveLocalWikiPapers(next);
         return next;
       });
-      if (firebaseUser?.uid && firebaseUser.emailVerified) {
+      if (firebaseUser?.uid && accountVerified) {
         await deleteWikiPaper(paperId).catch(() => {});
       }
     },
-    [firebaseUser?.uid, firebaseUser?.emailVerified],
+    [firebaseUser?.uid, accountVerified],
   );
 
   const handleOpenKnowledgeStudio = useCallback(
@@ -2159,7 +2168,7 @@ export default function App() {
       setChatMessages([...baseMessages, userMsg, assistantPlaceholder]);
 
       let threadId = activeThreadId;
-      if (firebaseUser && firebaseUser.emailVerified && userProfile) {
+      if (firebaseUser && accountVerified && userProfile) {
         try {
           if (!threadId) {
             threadId = makeId('thr');
@@ -2214,7 +2223,7 @@ export default function App() {
           ),
         );
 
-        if (firebaseUser && firebaseUser.emailVerified && threadId) {
+        if (firebaseUser && accountVerified && threadId) {
           void appendChatTurnAtomic(
             firebaseUser.uid,
             threadId,
@@ -2646,7 +2655,7 @@ export default function App() {
                           spec,
                           userProfile,
                           activeMesh,
-                          Boolean(firebaseUser?.uid && firebaseUser.emailVerified),
+                          Boolean(firebaseUser?.uid && accountVerified),
                         );
                       }}
                       onPublishWikiPaper={handlePublishWikiPaper}
@@ -2704,7 +2713,7 @@ export default function App() {
                   onDeleteWikiPaper={handleDeleteWikiPaper}
                   onSaveReport={handleSaveResearchReport}
                   onDeleteReport={handleDeleteResearchReport}
-                  cloudSynced={Boolean(firebaseUser?.uid && firebaseUser.emailVerified)}
+                  cloudSynced={Boolean(firebaseUser?.uid && accountVerified)}
                   onShowToast={showToast}
                   onBillTokenAction={handleBillTokenAction}
                   chatMessages={chatMessages}
@@ -2812,6 +2821,7 @@ export default function App() {
             onEmailSignIn={handleEmailSignIn}
             onEmailSignUp={handleEmailSignUp}
             onResetPassword={handleResetPassword}
+            onPasskeyComplete={handlePasskeyComplete}
             reasonText={authReason}
           />
         </Suspense>

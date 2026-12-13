@@ -14,7 +14,18 @@ service cloud.firestore {
     }
 
     function isVerified() {
-      return isSignedIn() && request.auth.token.email_verified == true;
+      return isSignedIn() && (
+        request.auth.token.email_verified == true
+        || isPasskeyAccount()
+      );
+    }
+
+    // Passkey-only accounts: uid minted by server/passkeyRouter.ts, signed in with a custom token
+    // that only the server (firebase-admin) can issue.
+    function isPasskeyAccount() {
+      return isSignedIn()
+        && request.auth.token.firebase.sign_in_provider == 'custom'
+        && request.auth.uid.matches('^pk_[A-Za-z0-9_-]{20}$');
     }
 
     function isAdmin() {

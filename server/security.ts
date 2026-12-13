@@ -153,6 +153,11 @@ export function createRateLimiter(maxRequests: number, windowMs: number): expres
   };
 }
 
+/** HMAC-SHA256 (base64url) of an arbitrary string under the server signing key. */
+export function hmacSign(data: string): string {
+  return crypto.createHmac('sha256', getSigningKey()).update(data, 'utf8').digest('base64url');
+}
+
 export function signSandboxPayload(payload: Record<string, unknown>): string {
   const serialized = JSON.stringify(payload);
   return crypto
