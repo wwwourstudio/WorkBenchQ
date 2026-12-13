@@ -112,6 +112,8 @@ import {
   type ZeptoWindowReceipt,
 } from '../engine/zeptoReceiptClient';
 import { submitVerifiedWindow } from '../services/kernelsService';
+import { qpuMarketStore } from './qpuMarketStore';
+import { systemIdForBackend } from '../engine/qpuMarket';
 import { jepaModuleEvolution } from '../engine/jepaModuleEvolution';
 import { isStudioModuleId } from '../engine/jepaModuleRegistry';
 import { createJournalEntry } from '../engine/formalMath';
@@ -2791,7 +2793,6 @@ class SimulationStore {
       this.onToast?.('No healthy synced QPUs available for dispatch');
       return;
     }
-    if (!(await this.billTokens('qpu_dispatch'))) return;
 
     try {
       await this.executeSingleTick();
@@ -2814,7 +2815,7 @@ class SimulationStore {
 
       const newLogs: QpuDispatchLogEntry[] = [];
       const updatedMap = new Map<string, { sent: number; saved: number }>();
-      const firestoreWrites: Promise<void>[] = [];
+      const firestoreWrites: Array<() => Promise<void>> = [];
 
       for (const node of synced) {
         const share = node.qubitCapacity / Math.max(0.001, node.gateErr2Q) / totalWeight;
@@ -2835,7 +2836,7 @@ class SimulationStore {
         });
 
         if (activeMesh && uid && node.ownerId === uid) {
-          firestoreWrites.push(
+          firestoreWrites.push(() =>
             updateMeshQpuNodeTelemetry(activeMesh.id, node.id, {
               status: node.status,
               wgpuVerified: node.wgpuVerified,
@@ -2851,7 +2852,7 @@ class SimulationStore {
       }
 
       if (activeMesh && uid) {
-        firestoreWrites.push(
+        firestoreWrites.push(() =>
           syncMeshEnvelope(
             activeMesh.id,
             s.selectedPresetId,
@@ -2863,8 +2864,36 @@ class SimulationStore {
         );
       }
 
+      // Spend held shots from the QPU market first; only the unfunded remainder bills platform tokens.
+      const demandBySystem = new Map<string, number>();
+      const nodeSystem = new Map<string, string>();
+      for (const node of synced) {
+        const systemId = systemIdForBackend(node.backendId, node.providerId);
+        if (!systemId) continue;
+        nodeSystem.set(node.id, systemId);
+        demandBySystem.set(systemId, (demandBySystem.get(systemId) ?? 0) + (updatedMap.get(node.id)?.sent ?? 0));
+      }
+      const coverable = [...demandBySystem.entries()].every(
+        ([systemId, shots]) => qpuMarketStore.availableShots(systemId) >= shots,
+      );
+      const fullyFunded = demandBySystem.size === synced.length && demandBySystem.size > 0 && coverable;
+      if (!fullyFunded && !(await this.billTokens('qpu_dispatch'))) return;
+      const funding = qpuMarketStore.fundDispatch(
+        [...demandBySystem.entries()].map(([systemId, shots]) => ({ systemId, shots })),
+      );
+      const fundedLeft = new Map(funding.map((f) => [f.systemId, f.fundedShots]));
+      for (const log of newLogs) {
+        const node = synced.find((n) => n.backendId === log.backendId);
+        const systemId = node ? nodeSystem.get(node.id) : undefined;
+        if (!systemId) continue;
+        const take = Math.min(log.shotsSent, fundedLeft.get(systemId) ?? 0);
+        fundedLeft.set(systemId, (fundedLeft.get(systemId) ?? 0) - take);
+        log.fundedShots = take;
+      }
+      const totalFunded = funding.reduce((a, f) => a + f.fundedShots, 0);
+
       if (firestoreWrites.length > 0) {
-        await Promise.all(firestoreWrites);
+        await Promise.all(firestoreWrites.map((write) => write()));
       }
 
       this.patch({
@@ -2882,7 +2911,10 @@ class SimulationStore {
         dispatchLogs: [...newLogs, ...s.dispatchLogs].slice(0, 30),
       });
       this.onToast?.(
-        `Dispatched ${totalNeeded} shots across ${synced.length} synced QPUs (${totalSaved} cached on wgpu)`,
+        `Dispatched ${totalNeeded} shots across ${synced.length} synced QPUs (${totalSaved} cached on wgpu)` +
+          (totalFunded > 0
+            ? ` · ${totalFunded} paid from your held shots${fullyFunded ? ', no tokens billed' : ''}`
+            : ''),
       );
     } catch {
       this.onToast?.('Distributed dispatch failed while syncing mesh telemetry.');

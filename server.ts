@@ -17,6 +17,7 @@ import { createPasskeyRouter } from './server/passkeyRouter.ts';
 import { createZeptoProver, createZeptoRouter } from './server/zeptoProver.ts';
 import { createKernelsRouter, createMemoryKernelStore, seedKernels } from './server/kernelsRouter.ts';
 import { createDurableKernelStore } from './server/kernelsFirestore.ts';
+import { createQpuMarketRouter } from './server/qpuMarketRouter.ts';
 import { createQpuRouter } from './server/qpuProxy.ts';
 import { createResearchRouter } from './server/researchRouter.ts';
 import { createOpenAiMathRouter } from './server/openAiMathRouter.ts';
@@ -152,6 +153,16 @@ async function startServer() {
   );
   app.use(createGitHubOAuthRouter(githubRateLimiter));
   app.use('/api/evolution', jepaEvolution.router);
+  app.use(
+    '/api/qpu/market',
+    createQpuMarketRouter({
+      identify: async (req) => {
+        const user = await authenticateRequest(req);
+        return user ? { uid: user.uid } : null;
+      },
+      limiter: qpuRateLimiter,
+    }),
+  );
   app.use('/api/qpu', createQpuRouter(PORT, qpuRateLimiter));
   app.use(createJepaShardRouter(__dirname, jepaShardRateLimiter));
   app.use('/api/openai-math', createOpenAiMathRouter(openAiMathRateLimiter));

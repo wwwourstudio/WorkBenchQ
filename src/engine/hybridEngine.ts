@@ -399,7 +399,19 @@ export class HybridGaterEngine {
       maxComputeInvocationsPerWorkgroup: 0,
     };
 
-    const sampleTiles = buildSyntheticTiles(sampleTileCount, 1, envelope.maxResyncTicks, 'local', 5000);
+    // Challenge window: every third lane is pushed just past eps (alternating sign) so the
+    // digest XORs real divergent lanes. A quiet window digests to all zeros on both CPU and
+    // GPU, which "matched" without proving anything (the 0000… digest users saw).
+    const sampleTiles = buildSyntheticTiles(sampleTileCount, 1, envelope.maxResyncTicks, 'local', 5000).map(
+      (t, i) =>
+        i % 3 === 0
+          ? {
+              ...t,
+              ticksSinceAnchor: 0,
+              actualQ15: clampQ15(t.predQ15 + (i % 2 === 0 ? 1 : -1) * (envelope.epsQ15 + 17 + (i % 97))),
+            }
+          : t,
+    );
     const { report } = await this.stepBatch(
       1,
       sampleTiles,
@@ -423,6 +435,8 @@ export class HybridGaterEngine {
       parityVerified: report.parityVerified,
       gpuDigestHex: report.gpuDigestHex,
       cpuDigestHex: report.cpuDigestHex,
+      probeLanes: report.totalTiles,
+      probeDivergentLanes: report.divergentTileIds.length,
       note: this.gpuInitNote,
     };
   }

@@ -1,4 +1,5 @@
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
+import { useQpuMarket } from '../store/qpuMarketStore';
 import {
   ChatKnowledgeAttachment,
   CliRunSpec,
@@ -554,44 +555,15 @@ export const ConnectedQuantumHardwareTab: React.FC<{
   const [checkoutMode, setCheckoutMode] = useState<'pack' | 'custom'>('pack');
   const [selectedPackId, setSelectedPackId] = useState<string>('pack_50k');
   const [shotThousands, setShotThousands] = useState<number>(4);
-  const [heldShotsBySystem, setHeldShotsBySystem] = useState<Record<string, number>>(() => {
-    try {
-      const raw = window.localStorage.getItem('wb_qpu_held_shots_v1');
-      if (raw) {
-        const parsed = JSON.parse(raw) as Record<string, unknown>;
-        if (parsed && typeof parsed === 'object') {
-          const clean: Record<string, number> = {};
-          for (const [k, v] of Object.entries(parsed)) {
-            if (typeof v === 'number' && Number.isFinite(v) && v > 0) {
-              clean[k] = Math.min(500, Math.round(v));
-            }
-          }
-          return clean;
-        }
-      }
-    } catch {
-      // ignore storage errors
-    }
-    return {};
-  });
-
-  const handleAdjustHeldShots = useCallback((systemId: string, deltaK: number) => {
-    setHeldShotsBySystem((prev) => {
-      const nextVal = Math.max(0, Math.min(500, (prev[systemId] ?? 0) + deltaK));
-      const next = { ...prev };
-      if (nextVal > 0) {
-        next[systemId] = nextVal;
-      } else {
-        delete next[systemId];
-      }
-      try {
-        window.localStorage.setItem('wb_qpu_held_shots_v1', JSON.stringify(next));
-      } catch {
-        // ignore storage errors
-      }
-      return next;
-    });
-  }, []);
+  // Holdings now live in the shared QPU market ledger (src/store/qpuMarketStore.ts).
+  const { market: qpuMarket } = useQpuMarket();
+  const heldShotsBySystem = useMemo(() => {
+    const out: Record<string, number> = {};
+    for (const lot of qpuMarket.lots) out[lot.systemId] = (out[lot.systemId] ?? 0) + lot.shots / 1000;
+    return out;
+  }, [qpuMarket.lots]);
+  // Spot buys and sells settle through the ledger itself; nothing to adjust here.
+  const handleAdjustHeldShots = useCallback((_systemId: string, _deltaK: number) => undefined, []);
 
   const handleApplyRecommendation = useCallback(
     (
@@ -1423,6 +1395,7 @@ export const ConnectedMeshModal: React.FC<{
   onDispatchDistributedRun: () => Promise<void>;
   onToggleNodeDrift: (nodeId: string) => Promise<void>;
   onRemoveNode: (nodeId: string) => Promise<void>;
+  onAddHeldSystemsToFleet?: (systemIds: string[]) => void;
 }> = ({
   open,
   onClose,
@@ -1430,6 +1403,7 @@ export const ConnectedMeshModal: React.FC<{
   activeMesh,
   ownedMeshes,
   meshNodes,
+  onAddHeldSystemsToFleet,
   onOpenQpuWizard,
   onOpenAuth,
   onCreateOnlineMesh,
@@ -1470,6 +1444,7 @@ export const ConnectedMeshModal: React.FC<{
         onDispatchDistributedRun={onDispatchDistributedRun}
         onToggleNodeDrift={onToggleNodeDrift}
         onRemoveNode={onRemoveNode}
+        onAddHeldSystemsToFleet={onAddHeldSystemsToFleet}
       />
     </Suspense>
   );
