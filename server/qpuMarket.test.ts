@@ -14,6 +14,7 @@ import {
   feeSplit,
   listForResale,
   migrateLegacyHeld,
+  payFillWithCredit,
   pledgeHoldingToBounty,
   sanitizeMarketState,
   sellToBid,
@@ -130,6 +131,17 @@ describe('QPU market ledger', () => {
     assert.equal(dirty.lots.length, 1);
     assert.equal(dirty.listings.length, 0, 'listing without reserved shots is dropped');
     assert.equal(dirty.creditCents, 0);
+  });
+
+  test('wallet credit pays a buy first and the fill records how much', () => {
+    let s = buySpot(emptyMarketState(), sys, 2000, T0).state;
+    s = sellToBid(s, syntheticLiquidity(sys, T0).bids.find((b) => b.bidder === 'provider_pool')!, 2000, T0).state;
+    const credit = s.creditCents;
+    const bought = buySpot(s, sys, 1000, T0 + 1);
+    const paid = payFillWithCredit(bought.state, bought.fill);
+    assert.equal(paid.fill.creditUsedCents, Math.min(credit, bought.fill.grossCents));
+    assert.equal(paid.state.creditCents, credit - (paid.fill.creditUsedCents ?? 0));
+    assert.equal(paid.state.fills[0].creditUsedCents, paid.fill.creditUsedCents);
   });
 
   test('fleet backends map to catalog systems', () => {

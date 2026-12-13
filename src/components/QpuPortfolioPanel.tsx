@@ -1,8 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDownRight, ArrowUpRight, Briefcase, Play, Tag, Zap } from 'lucide-react';
 import { QPU_SYSTEM_BY_ID } from '../engine/qpuCatalogAndPricing';
-import { formatUsd, summarizeHoldings, type MarketFill } from '../engine/qpuMarket';
+import { summarizeHoldings, type MarketFill } from '../engine/qpuMarket';
 import { qpuMarketStore, useQpuMarket } from '../store/qpuMarketStore';
+import { money, ReceiptDialog } from './payments/PaymentUi';
+import { receiptFromFill } from './payments/marketReceipts';
 import type { QpuCatalogSystem } from '../types/workbench';
 
 /**
@@ -31,6 +33,7 @@ const fillLabel: Record<MarketFill['venue'], string> = {
 export const QpuPortfolioPanel: React.FC<QpuPortfolioPanelProps> = ({ isSignedIn, onRunOnHeld, onAfterSync }) => {
   const { market, lastSyncMs } = useQpuMarket();
   const [showAll, setShowAll] = useState(false);
+  const [receipt, setReceipt] = useState<MarketFill | null>(null);
   const holdings = useMemo(() => summarizeHoldings(market), [market]);
   const totals = holdings.reduce(
     (a, h) => ({ shots: a.shots + h.shots, cost: a.cost + h.costCents, liq: a.liq + h.liquidationCents }),
@@ -71,7 +74,7 @@ export const QpuPortfolioPanel: React.FC<QpuPortfolioPanelProps> = ({ isSignedIn
           My QPU Shots
         </span>
         <span className="font-mono text-[10px] tabular-nums text-[#8B91A2]" title="Simulated wallet credit from sales">
-          Credit <span className="text-fg">{formatUsd(market.creditCents)}</span>
+          Credit <span className="text-fg">{money(market.creditCents)}</span>
         </span>
       </div>
 
@@ -89,11 +92,11 @@ export const QpuPortfolioPanel: React.FC<QpuPortfolioPanelProps> = ({ isSignedIn
             </div>
             <div title="What you paid">
               <span className="text-[#787E8F]">Cost </span>
-              <span className="text-fg">{formatUsd(totals.cost)}</span>
+              <span className="text-fg">{money(totals.cost)}</span>
             </div>
             <div className="text-right" title="What the best bids would pay right now">
               <span className="text-[#787E8F]">Bid </span>
-              <span className="text-fg">{formatUsd(totals.liq)}</span>
+              <span className="text-fg">{money(totals.liq)}</span>
             </div>
           </div>
           <div className="max-h-28 divide-y divide-white/[0.05] overflow-y-auto pr-0.5">
@@ -128,7 +131,13 @@ export const QpuPortfolioPanel: React.FC<QpuPortfolioPanelProps> = ({ isSignedIn
       {recent.length > 0 && (
         <div className="space-y-0.5">
           {recent.map((f) => (
-            <div key={f.id} className="flex items-center justify-between gap-2 font-mono text-[10px] tabular-nums text-[#8B91A2]">
+            <button
+              key={f.id}
+              type="button"
+              onClick={() => setReceipt(f)}
+              title="View receipt"
+              className="flex w-full items-center justify-between gap-2 rounded px-0.5 text-left font-mono text-[10px] tabular-nums text-[#8B91A2] transition-colors hover:bg-white/[0.03] hover:text-white"
+            >
               <span className="flex min-w-0 items-center gap-1 truncate">
                 {f.side === 'buy' ? (
                   <ArrowUpRight className="h-3 w-3 shrink-0" />
@@ -143,9 +152,9 @@ export const QpuPortfolioPanel: React.FC<QpuPortfolioPanelProps> = ({ isSignedIn
               </span>
               <span className={f.side === 'sell' ? 'text-emerald-300' : 'text-fg'}>
                 {f.side === 'sell' ? '+' : f.side === 'buy' ? '−' : ''}
-                {formatUsd(f.side === 'sell' ? f.netCents : f.grossCents)}
+                {money(f.side === 'sell' ? f.netCents : f.grossCents)}
               </span>
-            </div>
+            </button>
           ))}
           {market.fills.length > 3 && (
             <button
@@ -158,9 +167,10 @@ export const QpuPortfolioPanel: React.FC<QpuPortfolioPanelProps> = ({ isSignedIn
           )}
         </div>
       )}
+      <ReceiptDialog receipt={receipt ? receiptFromFill(receipt) : null} onClose={() => setReceipt(null)} />
       {lastSyncMs && (
         <p className="font-mono text-[9.5px] text-[#5F6575]">
-          Simulated money · listings synced {new Date(lastSyncMs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+          Test mode · tap any row for its receipt · listings synced {new Date(lastSyncMs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
         </p>
       )}
     </div>

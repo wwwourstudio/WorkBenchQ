@@ -69,6 +69,8 @@ export interface MarketFill {
   counterparty: string;
   atMs: number;
   note?: string;
+  /** Part of a buy paid from wallet credit (the rest went on the simulated card). */
+  creditUsedCents?: Cents;
 }
 
 export interface BountyEscrow {
@@ -318,6 +320,13 @@ export function buyListing(
     atMs: now,
   };
   return { state: { ...state, lots: [...state.lots, lot], fills: pushFill(state, fill) }, fill, lot };
+}
+
+/** Pay a recorded buy with wallet credit first and note how much credit it used. */
+export function payFillWithCredit(state: QpuMarketState, fill: MarketFill): { state: QpuMarketState; fill: MarketFill } {
+  const { state: next, chargeCents } = applyCredit(state, fill.grossCents);
+  const paid = { ...fill, creditUsedCents: fill.grossCents - chargeCents };
+  return { state: { ...next, fills: next.fills.map((f) => (f.id === fill.id ? paid : f)) }, fill: paid };
 }
 
 /** Pay for a buy with wallet credit first; returns how much is left to charge. */
