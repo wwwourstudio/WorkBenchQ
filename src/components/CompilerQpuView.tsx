@@ -22,6 +22,7 @@ import {
   CircuitGateKind,
   CircuitGateOp,
   ConnectedQpuNode,
+  CouplingRegime,
   DialectKind,
   GateEnvelope,
   ModalityKind,
@@ -102,10 +103,14 @@ interface CompilerQpuViewProps {
   qpuConnection: QpuConnectionProfile;
   fleetNodes: ConnectedQpuNode[];
   envelope: GateEnvelope;
+  regime?: CouplingRegime;
+  tileCount?: number;
+  webgpuPrecompileStatus?: 'idle' | 'compiling' | 'ready' | 'cpu_fallback';
   tiles: TileFrame4D[];
   weightsQ15?: number[];
   wgpuDiagnostics?: WgpuAdapterDiagnostics | null;
   parityVerified: boolean;
+  onAutoConfigureReggeVqe?: () => void;
   onOpenQpuConnect: () => void;
   onOpenMeshSync: () => void;
   onDispatchDistributedRun: () => Promise<void>;
@@ -180,9 +185,13 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
   fleetNodes,
   envelope,
   tiles,
+  regime = 'balanced',
+  tileCount = tiles.length,
+  webgpuPrecompileStatus = 'idle',
   weightsQ15,
   wgpuDiagnostics = null,
   parityVerified,
+  onAutoConfigureReggeVqe,
   onOpenQpuConnect,
   onOpenMeshSync,
   onDispatchDistributedRun,
@@ -564,6 +573,10 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
 
         <div className="flex flex-wrap items-center justify-between gap-2.5 sm:justify-end">
           <div className="hidden items-center gap-2 font-mono text-[11px] text-[#8E8E98] tabular-nums lg:flex">
+            <span>
+              4D Regge {tileCount}T · {regime} · eps {envelope.epsQ15}
+            </span>
+            <span aria-hidden="true">·</span>
             <span>{solverResult.numQubits}Q</span>
             <span aria-hidden="true">·</span>
             <span>{solverResult.gateCount} gates</span>
@@ -651,6 +664,22 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
+                {onAutoConfigureReggeVqe && (
+                  <button
+                    type="button"
+                    onClick={onAutoConfigureReggeVqe}
+                    title="Auto-configure 4D Regge lattice mesh (96 tiles, balanced, eps=96, Trapped-Ion 32Q) and load OpenQASM 3.0 VQE circuit"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-400/40 bg-[#0F171F] px-2.5 py-1.5 text-xs font-medium text-cyan-200 whitespace-nowrap transition-colors hover:border-cyan-300 hover:bg-cyan-500/15 hover:text-white"
+                  >
+                    <Cpu className="h-3.5 w-3.5 text-cyan-300" />
+                    <span>
+                      {webgpuPrecompileStatus === 'compiling'
+                        ? 'Warming 4D Regge…'
+                        : 'Auto-Configure 4D Regge + VQE'}
+                    </span>
+                  </button>
+                )}
+
                 <label className="sr-only" htmlFor="compiler-preset-select">
                   Circuit preset
                 </label>

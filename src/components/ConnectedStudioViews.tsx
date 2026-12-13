@@ -755,6 +755,9 @@ export const ConnectedCompilerTab: React.FC<{
       qpuConnection: s.qpuConnection,
       localFleetNodes: s.localFleetNodes,
       envelope: s.envelope,
+      regime: s.regime,
+      tileCount: s.tileCount,
+      webgpuPrecompileStatus: s.webgpuPrecompileStatus,
       tiles: s.tiles,
       weightsQ15: s.weightsQ15,
       wgpuDiagnostics: s.wgpuDiagnostics,
@@ -795,10 +798,14 @@ export const ConnectedCompilerTab: React.FC<{
         qpuConnection={slice.qpuConnection}
         fleetNodes={fleetNodes}
         envelope={slice.envelope}
+        regime={slice.regime}
+        tileCount={slice.tileCount}
+        webgpuPrecompileStatus={slice.webgpuPrecompileStatus}
         tiles={slice.tiles}
         weightsQ15={slice.weightsQ15}
         wgpuDiagnostics={slice.wgpuDiagnostics}
         parityVerified={slice.parityVerified}
+        onAutoConfigureReggeVqe={() => simulationStore.autoConfigureReggeVqeSolver(null)}
         onOpenQpuConnect={onOpenQpuConnect ?? (() => simulationStore.setActiveTab('qpus'))}
         onOpenMeshSync={onOpenMeshSync}
         onDispatchDistributedRun={onDispatchDistributedRun}

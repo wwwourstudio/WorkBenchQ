@@ -293,10 +293,18 @@ class SimulationStore {
   private seenOpIds = new Set<string>();
 
   constructor(initialAutoPlay = true) {
-    const envelope = createDefaultEnvelope();
-    const regime: CouplingRegime = 'local';
-    const tileCount = 128;
-    const preset = QUANTUM_CIRCUIT_PRESETS[0];
+    const baseEnvelope = createDefaultEnvelope();
+    const envelope: GateEnvelope = {
+      ...baseEnvelope,
+      epsQ15: 96,
+      maxDeltaQ15: 384,
+      maxResyncTicks: 18,
+    };
+    envelope.envelopeHash = computeEnvelopeHash(envelope);
+    const regime: CouplingRegime = 'balanced';
+    const tileCount = 96;
+    const preset =
+      QUANTUM_CIRCUIT_PRESETS.find((p) => p.id === 'vqe_h2_4q') ?? QUANTUM_CIRCUIT_PRESETS[0];
     const solverResult = runQuantumCircuitSolver(preset.id, preset.qasm, 1024, tileCount);
     const weightsQ15 = [...DEFAULT_WEIGHTS_Q15];
     let freeWillState = createInitialFreeWillState(weightsQ15.length);
@@ -362,7 +370,7 @@ class SimulationStore {
     }
 
     this.state = {
-      activeTab: 'chat',
+      activeTab: 'compiler',
       backend: 'cpu',
       forceCpu: false,
       isPlaying: initialAutoPlay,
@@ -371,8 +379,8 @@ class SimulationStore {
         createJournalEntry(
           null,
           'gate_envelope',
-          'Initialized Q15 GateEnvelope & Rust/Wasm parity kernel',
-          '51545345314d565a',
+          'Auto-configured 4D Regge lattice mesh (96 tiles · balanced · eps=96) & loaded OpenQASM 3.0 VQE circuit',
+          envelope.envelopeHash.slice(0, 16),
         ),
       ],
       regime,
@@ -386,7 +394,7 @@ class SimulationStore {
       qasmSource: preset.qasm,
       shots: 1024,
       solverResult,
-      modality: 'superconducting_50q',
+      modality: 'trapped_ion_32q',
       driftIntensity: 0.2,
       crosstalkActive: false,
       qirNoiseGateEnabled: true,
@@ -1267,6 +1275,31 @@ class SimulationStore {
       dispatchJournal: [...prevJournal.slice(-31), journalEntry],
     });
     void this.executeSingleTick(nextTiles, nextEnv);
+  };
+
+  autoConfigureReggeVqeSolver = (userProfile: UserProfileDoc | null = null): void => {
+    const vqePreset =
+      QUANTUM_CIRCUIT_PRESETS.find((p) => p.id === 'vqe_h2_4q') ?? QUANTUM_CIRCUIT_PRESETS[0];
+    this.autoConfigureByJepa(
+      {
+        modality: 'trapped_ion_32q',
+        tileCount: 96,
+        regime: 'balanced',
+        epsQ15: 96,
+        maxDeltaQ15: 384,
+        maxResyncTicks: 18,
+        presetId: vqePreset.id,
+        hardwareLabel: '4D Regge Lattice · Trapped-Ion 32Q VQE Mesh',
+      },
+      userProfile,
+    );
+    this.setActiveTab('compiler');
+    if (this.state.webgpuPrecompileStatus === 'idle') {
+      void this.runPersistentWebGpuPrecompile({ forceRecompile: false });
+    }
+    this.onToast?.(
+      `Auto-configured 4D Regge lattice (96 tiles · balanced · eps=96) & loaded ${vqePreset.name}`,
+    );
   };
 
   runSolver = (): void => {
