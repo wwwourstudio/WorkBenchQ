@@ -361,6 +361,9 @@ export interface ChatMessageDoc {
   content: string;
   modelId: string;
   createdAtMs: number;
+  /** Answer written by the small on-device model, grounded in `content` (the engine answer). */
+  localModelAnswer?: string;
+  localModelId?: string;
 }
 
 export type ChatAxiomTodoStatus = 'pending' | 'creating' | 'verified' | 'flagged' | 'repaired';

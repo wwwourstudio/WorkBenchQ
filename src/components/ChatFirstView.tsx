@@ -1,4 +1,5 @@
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { LocalModelAnswer, LocalModelToggle } from './chat/LocalModelChatBits';
 import {
   Activity,
   AlertTriangle,
@@ -132,6 +133,14 @@ export interface LocalChatMessage {
   researchRef?: ChatResearchCardRef | null;
   attachedFiles?: LocalChatMessageFileSummary[];
   error?: boolean;
+  /** Plain-language answer from the small model running on this device. `content` stays the engine answer. */
+  localModel?: {
+    modelId: string;
+    label: string;
+    text: string;
+    status: 'loading' | 'streaming' | 'done' | 'error';
+    detail?: string;
+  };
 }
 
 interface ChatFirstViewProps {
@@ -1107,7 +1116,27 @@ const ChatMessageRow: React.FC<ChatMessageRowProps> = memo(
               </div>
             )}
 
-            {cleanMarkdown ? (
+            {msg.localModel && !msg.error && (
+              <LocalModelAnswer
+                local={msg.localModel}
+                renderMarkdown={(md) => (
+                  <div className="wb-chat-prose-fade w-full">
+                    <MarkdownRenderer markdown={closeOpenFences(md)} onLoadQasmToComposer={onLoadQasmToComposer} />
+                  </div>
+                )}
+              />
+            )}
+
+            {cleanMarkdown && msg.localModel && !msg.error ? (
+              <details className="group" open={msg.localModel.status === 'error'}>
+                <summary className="cursor-pointer select-none font-mono text-[10.5px] text-[#8C919F] hover:text-white">
+                  Engine answer (verifier record)
+                </summary>
+                <div className="wb-chat-prose-fade mt-2 w-full">
+                  <MarkdownRenderer markdown={cleanMarkdown} onLoadQasmToComposer={onLoadQasmToComposer} />
+                </div>
+              </details>
+            ) : cleanMarkdown ? (
               <div className="wb-chat-prose-fade w-full">
                 <MarkdownRenderer
                   markdown={
@@ -2549,6 +2578,8 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
               </button>
             ))}
           </div>
+
+          <LocalModelToggle />
 
           <div className="mt-3.5 border-t border-white/[0.07] pt-3">
             <button

@@ -167,6 +167,7 @@ export async function appendChatTurnAtomic(
   modelId: string,
   nextMessageCount: number,
   updatedTitle?: string,
+  extra?: { localModelAnswer?: string; localModelId?: string },
 ): Promise<void> {
   const now = Date.now();
   const thread = (await getRow('threads', threadId)) ?? {
@@ -178,7 +179,10 @@ export async function appendChatTurnAtomic(
     updatedAtMs: now,
   };
   await putRows('messages', [
-    { id: messageId, threadId, ownerId: uid, role, content: content.slice(0, 64000), modelId: modelId.slice(0, 64), createdAtMs: now },
+    { id: messageId, threadId, ownerId: uid, role, content: content.slice(0, 64000), modelId: modelId.slice(0, 64), createdAtMs: now,
+      ...(extra?.localModelAnswer
+        ? { localModelAnswer: extra.localModelAnswer.slice(0, 16000), localModelId: (extra.localModelId ?? '').slice(0, 96) }
+        : {}) },
   ]);
   await putRows('threads', [
     {

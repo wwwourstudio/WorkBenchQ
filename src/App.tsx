@@ -163,6 +163,7 @@ import { JepaModuleShell, useJepaEvolutionSnapshot } from './components/JepaModu
 import { JepaInspectorDrawer } from './components/JepaInspectorDrawer';
 import { JepaReleasesView } from './components/JepaReleasesView';
 import { onCandidatesChanged, onKernelDiscovered, type KernelDiscovery } from './services/kernelsService.ts';
+import { getLocalLlmSettings, localLlmLabel, rewriteWithLocalLlm } from './services/localLlm.ts';
 
 const CommandPalette = lazy(() =>
   import('./components/CommandPalette').then((m) => ({ default: m.CommandPalette })),
@@ -1338,6 +1339,16 @@ export default function App() {
             content: m.content,
             action: parseActionDirective(m.content),
             researchRef: parseChatResearchRef(m.content),
+            ...(m.localModelAnswer
+              ? {
+                  localModel: {
+                    modelId: m.localModelId ?? '',
+                    label: localLlmLabel(m.localModelId ?? ''),
+                    text: m.localModelAnswer,
+                    status: 'done' as const,
+                  },
+                }
+              : {}),
           })),
         );
       } catch {
@@ -1994,6 +2005,50 @@ export default function App() {
           ),
         );
 
+        // Small on-device model: rewrites the engine answer as plain prose.
+        // The engine answer stays attached as the verifier's record.
+        let localModelAnswer = '';
+        const llm = getLocalLlmSettings();
+        if (llm.enabled && accumulated.trim() && !controller.signal.aborted) {
+          const label = localLlmLabel(llm.modelId);
+          const patchLocal = (patch: Partial<NonNullable<LocalChatMessage['localModel']>>) =>
+            setChatMessages((prev) =>
+              prev.map((m) =>
+                m.id === assistantMsgId
+                  ? {
+                      ...m,
+                      localModel: {
+                        modelId: llm.modelId,
+                        label,
+                        text: '',
+                        status: 'loading' as const,
+                        ...m.localModel,
+                        ...patch,
+                      },
+                    }
+                  : m,
+              ),
+            );
+          patchLocal({ status: 'loading' });
+          try {
+            localModelAnswer = await rewriteWithLocalLlm({
+              question: text,
+              engineAnswer: accumulated.replace(/\[\[WB_ACTION:[\s\S]*?\]\]/g, ''),
+              history: baseMessages
+                .filter((m) => !m.error && m.content)
+                .map((m) => ({ role: m.role, content: m.localModel?.text || m.content })),
+              signal: controller.signal,
+              onToken: (t) => patchLocal({ text: t, status: 'streaming' }),
+            });
+            patchLocal({ text: localModelAnswer, status: localModelAnswer ? 'done' : 'error', detail: localModelAnswer ? undefined : 'The local model returned no text.' });
+          } catch (llmErr) {
+            patchLocal({
+              status: 'error',
+              detail: llmErr instanceof Error ? llmErr.message : 'Local model unavailable.',
+            });
+          }
+        }
+
         if (threadId && accumulated.trim()) {
           await appendChatTurnAtomic(
             workOwnerId,
@@ -2003,6 +2058,8 @@ export default function App() {
             accumulated,
             localModelId,
             turnBaseCount + 2,
+            undefined,
+            localModelAnswer ? { localModelAnswer, localModelId: llm.modelId } : undefined,
           );
         }
       } catch (err) {
