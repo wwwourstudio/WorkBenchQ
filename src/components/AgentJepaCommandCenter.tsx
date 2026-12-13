@@ -122,64 +122,63 @@ export const AgentJepaCommandCenter: React.FC<AgentJepaCommandCenterProps> = ({
   const latestReceipt = fabric.receiptChain[fabric.receiptChain.length - 1] ?? null;
 
   return (
-    <div className="space-y-6">
-      {/* Header & Control Strip */}
-      <section className="rounded-xl border border-white/[0.08] bg-[#161820] p-5">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="min-w-0 max-w-2xl">
-            <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] uppercase tracking-wider">
-              <span className="text-cyan-400">epistemic_mode: numerical_scan</span>
-              <span className="text-[#565A68]">·</span>
-              <span className="text-[#9499A8]">Zero External AI · Local Q15 Integer Fabric</span>
+    <div className="space-y-5">
+      {/* Compact Command Strip: Domain Adapter + Flywheel Actions + 5-Metric Strip */}
+      <section className="wb-studio-panel rounded-xl border border-white/[0.085] bg-[#181A21]/92 p-4 sm:p-5">
+        <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+              <h2 className="font-display text-base font-semibold text-white">
+                Semigroup-JEPA Flywheel &amp; 4-Agent Fleet
+              </h2>
+              <span className="font-mono text-[11px] text-[#8E94A4]">
+                Local Q15 integer fabric · held-out OOD &amp; Hall-of-Fame gating
+              </span>
             </div>
-            <h2 className="mt-1.5 font-display text-lg font-semibold text-white">
-              Universal Semigroup-JEPA, 4-Agent Fleet &amp; Robustness Stress League
-            </h2>
-            <p className="mt-1 text-xs leading-relaxed text-[#9499A8]">
-              {activeSpec.description} Every weight update runs in saturating Q15 integer arithmetic, is stress-tested against Held-Out OOD shocks and a frozen Hall-of-Fame corpus, and promotes atomically or rolls back cleanly.
-            </p>
+            <p className="mt-0.5 text-xs text-[#9499A8]">{activeSpec.description}</p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={() => onRunFlywheelRound(1)}
-              className="flex items-center gap-1.5 rounded-lg bg-[#FF5516] px-3.5 py-2 text-xs font-medium text-white transition-colors hover:bg-[#FF6A33] whitespace-nowrap"
+              className="inline-flex h-[34px] items-center gap-1.5 rounded-lg bg-[#FF5516] px-3.5 text-xs font-medium text-white transition-colors hover:bg-[#FF6A33] whitespace-nowrap shrink-0"
             >
               <Play className="h-3.5 w-3.5" />
-              <span>Run Flywheel Round</span>
+              <span>Run Round</span>
             </button>
             <button
               type="button"
               onClick={() => onRunFlywheelRound(5)}
-              className="flex items-center gap-1.5 rounded-lg border border-white/[0.12] bg-[#111319] px-3 py-2 text-xs font-medium text-white transition-colors hover:border-[#FF5516]/60 whitespace-nowrap"
+              className="inline-flex h-[34px] items-center gap-1.5 rounded-lg border border-white/[0.11] bg-[#111319] px-3 text-xs font-medium text-white transition-colors hover:border-[#FF5516]/60 whitespace-nowrap shrink-0"
             >
               <Activity className="h-3.5 w-3.5 text-[#FF5516]" />
-              <span>Run 5 Rounds</span>
+              <span>Run 5×</span>
             </button>
             <button
               type="button"
               onClick={handleDispatch}
               disabled={shardBusy}
-              className="flex items-center gap-1.5 rounded-lg border border-cyan-500/35 bg-cyan-500/10 px-3 py-2 text-xs font-medium text-cyan-300 transition-colors hover:bg-cyan-500/20 disabled:opacity-50 whitespace-nowrap"
+              className="inline-flex h-[34px] items-center gap-1.5 rounded-lg border border-cyan-500/35 bg-cyan-500/10 px-3 text-xs font-medium text-cyan-300 transition-colors hover:bg-cyan-500/20 disabled:opacity-50 whitespace-nowrap shrink-0"
             >
               <Send className="h-3.5 w-3.5" />
-              <span>{shardBusy ? 'Dispatching...' : 'Dispatch /api/jepa-shard'}</span>
+              <span>{shardBusy ? 'Dispatching...' : 'Dispatch Shard'}</span>
             </button>
             <button
               type="button"
               onClick={onResetGenesis}
-              className="flex items-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#111319] px-3 py-2 text-xs font-medium text-[#9499A8] transition-colors hover:text-white whitespace-nowrap"
+              className="inline-flex h-[34px] items-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#111319] px-2.5 text-xs font-medium text-[#9499A8] transition-colors hover:text-white whitespace-nowrap shrink-0"
+              title="Reset flywheel to genesis weights"
             >
               <RotateCcw className="h-3.5 w-3.5" />
-              <span>Genesis Reset</span>
+              <span>Reset</span>
             </button>
           </div>
         </div>
 
         {/* Universal Pluggable Domain Selector */}
-        <div className="mt-4 flex flex-wrap items-center gap-1.5 border-t border-white/[0.08] pt-4">
-          <span className="mr-2 font-mono text-[11px] uppercase tracking-wider text-[#6E7382]">
+        <div className="mt-3.5 flex flex-wrap items-center gap-1.5 border-t border-white/[0.07] pt-3.5">
+          <span className="mr-1.5 text-[11px] font-medium text-[#7D8291]">
             Domain Adapter
           </span>
           {DOMAIN_ORDER.map((id) => {
@@ -190,7 +189,7 @@ export const AgentJepaCommandCenter: React.FC<AgentJepaCommandCenterProps> = ({
                 key={id}
                 type="button"
                 onClick={() => onSelectDomain(id)}
-                className={`rounded-md px-3 py-1.5 font-mono text-[11px] transition-colors whitespace-nowrap ${
+                className={`rounded-md px-2.5 py-1 font-mono text-[11px] transition-colors whitespace-nowrap shrink-0 ${
                   active
                     ? 'bg-white text-[#111319] font-semibold'
                     : 'bg-white/[0.04] text-[#9499A8] hover:bg-white/[0.08] hover:text-white'

@@ -119,8 +119,11 @@ export const QuantumComputeStudio: React.FC<QuantumComputeStudioProps> = ({
         </div>
       </div>
 
-      {/* Active Studio Stage Content */}
-      <div key={activeTab} className="wb-stage-enter">
+      {/* Active Studio Stage Content — Unified Canonical Page Frame */}
+      <div
+        key={activeTab}
+        className="wb-stage-enter mx-auto w-full max-w-[1440px] px-4 py-5 sm:px-6 sm:py-6"
+      >
         {children}
       </div>
     </div>

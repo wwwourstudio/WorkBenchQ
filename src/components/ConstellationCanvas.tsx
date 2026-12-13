@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { webgpuPipelineCache } from '../engine/webgpuPipelineCache';
 import { isSoftwareWebGL } from '../lib/webglCapability';
 import { TileFrame4D, TileStatus } from '../types/workbench';
 
@@ -1328,10 +1329,80 @@ export const ConstellationCanvas: React.FC<ConstellationCanvasProps> = ({
 
     syncInstances();
     cullToFrustum();
+
+    // Eagerly warm critical WebGPU compute shader modules from IndexedDB in parallel
+    // so heavy 3D Regge lattice ticks never stall waiting on WGSL module creation.
+    void webgpuPipelineCache.prewarmPriority('critical');
+
+    // Pre-compile ALL 3D Regge lattice WebGL shader programs upfront — including materials
+    // for currently hidden overlays (Ricci curvature struts, temporal slab frames, anchor rings,
+    // and selection halo) — eliminating first-toggle mid-simulation shader stutter.
     if (!isSoftwareGl) {
-      renderer.compile(scene, camera);
+      const prevNodeVis = nodeInstanced.visible;
+      const prevNodeCount = nodeInstanced.count;
+      const prevAnchorVis = anchorInstanced.visible;
+      const prevAnchorCount = anchorInstanced.count;
+      const prevRegVis = regStrutInstanced.visible;
+      const prevRegCount = regStrutInstanced.count;
+      const prevWormVis = wormStrutInstanced.visible;
+      const prevWormCount = wormStrutInstanced.count;
+      const prevSlabVis = slabFrames[0]?.visible ?? false;
+      const prevHaloVis = haloGroup.visible;
+
+      nodeInstanced.visible = true;
+      nodeInstanced.count = Math.max(1, prevNodeCount);
+      anchorInstanced.visible = true;
+      anchorInstanced.count = Math.max(1, prevAnchorCount);
+      regStrutInstanced.visible = true;
+      regStrutInstanced.count = Math.max(1, prevRegCount);
+      wormStrutInstanced.visible = true;
+      wormStrutInstanced.count = Math.max(1, prevWormCount);
+      if (slabFrames[0]) slabFrames[0].visible = true;
+      haloGroup.visible = true;
+
+      const restoreVisibility = () => {
+        if (disposed) return;
+        nodeInstanced.visible = prevNodeVis;
+        nodeInstanced.count = prevNodeCount;
+        anchorInstanced.visible = prevAnchorVis;
+        anchorInstanced.count = prevAnchorCount;
+        regStrutInstanced.visible = prevRegVis;
+        regStrutInstanced.count = prevRegCount;
+        wormStrutInstanced.visible = prevWormVis;
+        wormStrutInstanced.count = prevWormCount;
+        if (slabFrames[0]) slabFrames[0].visible = prevSlabVis;
+        haloGroup.visible = prevHaloVis;
+      };
+
+      const maybeCompileAsync = (
+        renderer as THREE.WebGLRenderer & {
+          compileAsync?: (s: THREE.Object3D, c: THREE.Camera) => Promise<THREE.Object3D>;
+        }
+      ).compileAsync;
+
+      if (typeof maybeCompileAsync === 'function') {
+        void maybeCompileAsync
+          .call(renderer, scene, camera)
+          .catch(() => {
+            if (!disposed && !contextLost) {
+              renderer.compile(scene, camera);
+            }
+          })
+          .finally(() => {
+            restoreVisibility();
+            if (!disposed && !contextLost) {
+              cullToFrustum();
+              requestRender();
+            }
+          });
+      } else {
+        renderer.compile(scene, camera);
+        restoreVisibility();
+        requestRender();
+      }
+    } else {
+      requestRender();
     }
-    requestRender();
 
     return () => {
       disposed = true;

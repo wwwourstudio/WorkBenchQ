@@ -698,7 +698,7 @@ export const ResearchAssistantView: React.FC<ResearchAssistantViewProps> = ({
   };
 
   return (
-    <div className="mx-auto max-w-[920px] space-y-5 px-4 py-5 sm:px-6 sm:py-7">
+    <div className="mx-auto w-full max-w-5xl space-y-5 px-4 py-5 sm:px-6 sm:py-7">
       {/* Calm Single-Row Header */}
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] pb-4">
         <div className="min-w-0">
@@ -1356,7 +1356,7 @@ export const ResearchAssistantView: React.FC<ResearchAssistantViewProps> = ({
             </div>
 
             {safeReportMarkdown ? (
-              <article className="mt-5 max-w-[68ch]">
+              <article className="mt-5 w-full">
                 <MarkdownRenderer
                   markdown={safeReportMarkdown}
                   onLoadQasmToComposer={onLoadQasmToComposer}

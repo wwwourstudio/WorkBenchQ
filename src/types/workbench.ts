@@ -790,7 +790,7 @@ export interface ChatToolTraceItem {
   detail: string;
 }
 
-export type KnowledgeStudioStage = 'research' | 'article' | 'compiler' | 'army';
+export type KnowledgeStudioStage = 'mastery' | 'research' | 'article' | 'compiler' | 'army';
 
 export interface ChatKnowledgeAttachment {
   kind: 'wiki' | 'report';
@@ -1152,10 +1152,30 @@ export interface QpuProviderSplitShare {
   apiConfigured: boolean;
 }
 
+export interface QpuTelemetryHistoryPoint {
+  day: string;
+  fullDate: string;
+  pricePer1kUsd: number;
+  twoQubitErrorPct: number;
+  fidelityPct: number;
+  t1Us: number;
+  queueLatencyMs: number;
+}
+
+export interface Qpu7DayHistorySummary {
+  points: QpuTelemetryHistoryPoint[];
+  spotPriceUsd: number;
+  minPriceUsd: number;
+  maxPriceUsd: number;
+  priceDeltaPct: number;
+  avgErrorPct: number;
+  fidelityDeltaPct: number;
+}
+
 export interface TokenPurchaseSettlementReceipt {
   settlementId: string;
   createdAtIso: string;
-  kind: 'token_purchase' | 'qpu_api_dispatch';
+  kind: 'token_purchase' | 'token_sell' | 'qpu_api_dispatch';
   packId?: string;
   tokensAmount: number;
   grossUsd: number;

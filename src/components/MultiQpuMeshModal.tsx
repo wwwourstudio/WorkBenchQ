@@ -20,6 +20,7 @@ import {
   QuantumSolverResult,
   UserProfileDoc,
 } from '../types/workbench';
+import { useNodeTelemetryFlashes } from '../hooks/useNodeTelemetryFlashes';
 
 interface MultiQpuMeshModalProps {
   open: boolean;
@@ -106,6 +107,8 @@ export const MultiQpuMeshModal: React.FC<MultiQpuMeshModalProps> = ({
       avgGpuUs,
     };
   }, [fleetNodes]);
+
+  const { nodeFlashes, fleetSummary } = useNodeTelemetryFlashes(fleetNodes);
 
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -289,19 +292,28 @@ export const MultiQpuMeshModal: React.FC<MultiQpuMeshModalProps> = ({
           {/* Cluster KPI Strip */}
           <div className="grid grid-cols-2 gap-3 font-mono text-xs tabular-nums sm:grid-cols-4">
             <div
-              className={`wb-telemetry-card rounded-lg border border-white/[0.08] bg-[#111116] p-3.5 ${
+              className={`wb-telemetry-card wb-telemetry-flash-card rounded-lg border border-white/[0.08] bg-[#111116] p-3.5 ${
                 dispatchBusy || pingingNodeId
                   ? 'wb-telemetry-card--pinging'
                   : dispatchSettled
                   ? 'wb-telemetry-card--settled'
+                  : fleetSummary.flash
+                  ? `wb-telemetry-flash-card--${fleetSummary.flash.tone}`
                   : ''
               }`}
             >
-              <div className="text-[11px] text-[#8E8E98]">Synced Online QPUs</div>
-              <div className="mt-1 text-lg font-semibold text-white">
+              {fleetSummary.flash && (
+                <span
+                  key={`modal-fleet-1-${fleetSummary.flash.seq}`}
+                  aria-hidden="true"
+                  className={`wb-telemetry-flash-overlay wb-telemetry-flash-overlay--${fleetSummary.flash.tone}`}
+                />
+              )}
+              <div className="relative z-10 text-[11px] text-[#8E8E98]">Synced Online QPUs</div>
+              <div className="relative z-10 mt-1 text-lg font-semibold text-white">
                 {stats.syncedCount} / {stats.totalCount}
               </div>
-              <div className="mt-0.5 text-[11px] text-emerald-400">
+              <div className="relative z-10 mt-0.5 text-[11px] text-emerald-400">
                 {activeMesh ? `Cloud Mesh: ${activeMesh.name}` : 'Local Multi-QPU Fleet'}
               </div>
             </div>
@@ -323,20 +335,66 @@ export const MultiQpuMeshModal: React.FC<MultiQpuMeshModalProps> = ({
             </div>
 
             <div
-              className={`wb-telemetry-card rounded-lg border border-white/[0.08] bg-[#111116] p-3.5 ${
+              className={`wb-telemetry-card wb-telemetry-flash-card rounded-lg border border-white/[0.08] bg-[#111116] p-3.5 ${
                 dispatchBusy || pingingNodeId
                   ? 'wb-telemetry-card--pinging'
                   : dispatchSettled
                   ? 'wb-telemetry-card--settled'
+                  : fleetSummary.flash
+                  ? `wb-telemetry-flash-card--${fleetSummary.flash.tone}`
                   : ''
               }`}
             >
-              <div className="text-[11px] text-[#8E8E98]">Shots Saved by wgpu</div>
-              <div className="mt-1 text-lg font-semibold text-emerald-400">
-                {stats.totalShotsSaved.toLocaleString()}
+              {fleetSummary.flash && (
+                <span
+                  key={`modal-fleet-coherence-${fleetSummary.flash.seq}`}
+                  aria-hidden="true"
+                  className={`wb-telemetry-flash-overlay wb-telemetry-flash-overlay--${fleetSummary.flash.tone}`}
+                />
+              )}
+              <div className="relative z-10 flex items-center justify-between gap-1 text-[11px] text-[#8E8E98]">
+                <span>Mean T1 / 2Q Error</span>
+                {fleetSummary.flash && fleetSummary.flash.t1DeltaUs !== 0 && (
+                  <span
+                    key={`mft1d-${fleetSummary.flash.seq}`}
+                    className={`wb-delta-pop text-[10px] font-medium ${
+                      fleetSummary.flash.t1Tone === 'improve' ? 'text-emerald-400' : 'text-amber-300'
+                    }`}
+                  >
+                    {fleetSummary.flash.t1DeltaUs > 0 ? '+' : ''}
+                    {fleetSummary.flash.t1DeltaUs.toFixed(0)}µs
+                  </span>
+                )}
               </div>
-              <div className="mt-0.5 text-[11px] text-[#8E8E98]">
-                {stats.totalShotsSent.toLocaleString()} sent to hardware
+              <div className="relative z-10 mt-1 flex items-baseline gap-2 text-lg font-semibold text-white">
+                <span
+                  key={fleetSummary.flash?.t1Tone ? `mft1-${fleetSummary.flash.seq}` : 'mft1-idle'}
+                  className={
+                    fleetSummary.flash?.t1Tone === 'improve'
+                      ? 'wb-metric-flash-improve text-emerald-300'
+                      : fleetSummary.flash?.t1Tone === 'degrade'
+                        ? 'wb-metric-flash-degrade text-rose-300'
+                        : ''
+                  }
+                >
+                  {fleetNodes.length > 0 ? `${Math.round(fleetSummary.meanT1Us)}µs` : '—'}
+                </span>
+                <span className="text-xs font-normal text-[#6B6B76]">/</span>
+                <span
+                  key={fleetSummary.flash?.errTone ? `mferr-${fleetSummary.flash.seq}` : 'mferr-idle'}
+                  className={`text-sm ${
+                    fleetSummary.flash?.errTone === 'improve'
+                      ? 'wb-metric-flash-improve text-emerald-300'
+                      : fleetSummary.flash?.errTone === 'degrade'
+                        ? 'wb-metric-flash-degrade text-rose-300'
+                        : 'text-emerald-400'
+                  }`}
+                >
+                  {fleetNodes.length > 0 ? `${(fleetSummary.meanGateErr2Q * 100).toFixed(2)}%` : '—'}
+                </span>
+              </div>
+              <div className="relative z-10 mt-0.5 text-[11px] text-[#8E8E98]">
+                {stats.totalShotsSaved.toLocaleString()} shots saved · {stats.totalShotsSent.toLocaleString()} sent
               </div>
             </div>
 
@@ -537,8 +595,19 @@ export const MultiQpuMeshModal: React.FC<MultiQpuMeshModalProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/[0.06]">
-                  {fleetNodes.map((node) => (
-                    <tr key={node.id} className="hover:bg-white/[0.02]">
+                  {fleetNodes.map((node) => {
+                    const flash = nodeFlashes[node.id];
+                    return (
+                    <tr
+                      key={node.id}
+                      className={`transition-colors hover:bg-white/[0.02] ${
+                        flash?.tone === 'improve'
+                          ? 'bg-emerald-500/[0.045]'
+                          : flash?.tone === 'degrade'
+                            ? 'bg-rose-500/[0.055]'
+                            : ''
+                      }`}
+                    >
                       <td className="px-4 py-3">
                         <div className="font-semibold text-white">{node.backendId}</div>
                         <div className="text-[10.5px] text-[#8E8E98]">
@@ -547,8 +616,71 @@ export const MultiQpuMeshModal: React.FC<MultiQpuMeshModalProps> = ({
                       </td>
                       <td className="px-3 py-3 text-[#D4D4DC]">{node.operatorName}</td>
                       <td className="px-3 py-3 text-right text-white">{node.qubitCapacity}Q</td>
-                      <td className="px-3 py-3 text-right text-[#A1A1AA]">
-                        {node.t1Us.toFixed(0)}µs / {(node.gateErr2Q * 100).toFixed(2)}%
+                      <td className="wb-telemetry-flash-card px-3 py-3 text-right text-[#A1A1AA]">
+                        {flash && (
+                          <span
+                            key={`row-flash-${node.id}-${flash.seq}`}
+                            aria-hidden="true"
+                            className={`wb-telemetry-flash-overlay wb-telemetry-flash-overlay--${flash.tone}`}
+                          />
+                        )}
+                        <div className="relative z-10 inline-flex items-baseline justify-end gap-1">
+                          <span
+                            key={flash?.t1Tone ? `rt1-${node.id}-${flash.seq}` : `rt1-${node.id}`}
+                            className={
+                              flash?.t1Tone === 'improve'
+                                ? 'wb-metric-flash-improve font-medium text-emerald-300'
+                                : flash?.t1Tone === 'degrade'
+                                  ? 'wb-metric-flash-degrade font-medium text-rose-300'
+                                  : ''
+                            }
+                          >
+                            {node.t1Us.toFixed(0)}µs
+                          </span>
+                          <span className="text-[#6B6B76]">/</span>
+                          <span
+                            key={flash?.errTone ? `rerr-${node.id}-${flash.seq}` : `rerr-${node.id}`}
+                            className={
+                              flash?.errTone === 'improve'
+                                ? 'wb-metric-flash-improve font-medium text-emerald-300'
+                                : flash?.errTone === 'degrade'
+                                  ? 'wb-metric-flash-degrade font-medium text-rose-300'
+                                  : ''
+                            }
+                          >
+                            {(node.gateErr2Q * 100).toFixed(2)}%
+                          </span>
+                        </div>
+                        {flash && (flash.t1DeltaUs !== 0 || flash.errDeltaPct !== 0) && (
+                          <div
+                            key={`rdelta-${node.id}-${flash.seq}`}
+                            className="wb-delta-pop relative z-10 mt-0.5 block text-[10px]"
+                          >
+                            {flash.t1DeltaUs !== 0 && (
+                              <span
+                                className={
+                                  flash.t1Tone === 'improve' ? 'text-emerald-400' : 'text-amber-300'
+                                }
+                              >
+                                {flash.t1DeltaUs > 0 ? '+' : ''}
+                                {flash.t1DeltaUs.toFixed(0)}µs
+                              </span>
+                            )}
+                            {flash.t1DeltaUs !== 0 && flash.errDeltaPct !== 0 && (
+                              <span className="mx-1 text-[#6B6B76]">·</span>
+                            )}
+                            {flash.errDeltaPct !== 0 && (
+                              <span
+                                className={
+                                  flash.errTone === 'improve' ? 'text-emerald-400' : 'text-rose-300'
+                                }
+                              >
+                                {flash.errDeltaPct > 0 ? '+' : ''}
+                                {flash.errDeltaPct.toFixed(2)}%
+                              </span>
+                            )}
+                          </div>
+                        )}
                       </td>
                       <td className="px-3 py-3 text-right text-[#FF5516]">
                         {node.measuredGpuUs.toFixed(2)}
@@ -611,7 +743,8 @@ export const MultiQpuMeshModal: React.FC<MultiQpuMeshModalProps> = ({
                         </div>
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

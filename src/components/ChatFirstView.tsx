@@ -81,6 +81,7 @@ import {
   readLocalFilesForChat,
 } from '../types/chatAttachments';
 import { ChatWorkspacePickerModal } from './ChatWorkspacePickerModal';
+import { RotatingSearchSuggestions } from './RotatingSearchSuggestions';
 
 export interface ParsedWorkBenchAction {
   type:
@@ -195,47 +196,6 @@ interface ChatFirstViewProps {
     reportId?: string;
   }) => Promise<void>;
 }
-
-const PRE_CONNECT_SUGGESTIONS = [
-  {
-    icon: ShieldCheck,
-    title: 'Solve Cancer',
-    label: 'JEPA clonal world model + Quantum Mesh drug binding',
-    prompt:
-      'Solve cancer using our JEPA-powered quantum computer mesh super-agent: map clonal resistance forecasting, undruggable molecular targets, and formal safety bounds.',
-  },
-  {
-    icon: Cpu,
-    title: 'Compile & Verify 6Q QAOA',
-    label: 'Run live QIR unrolling + exact statevector',
-    prompt:
-      'Design a 6-qubit QAOA MaxCut OpenQASM 3.0 circuit, compile and simulate it live through QIR loop unrolling, and inspect our linked quantum computers.',
-  },
-];
-
-const CONNECTED_SUGGESTIONS = [
-  {
-    icon: ShieldCheck,
-    title: 'Solve Cancer',
-    label: 'Clonal escape forecasting & quantum binding',
-    prompt:
-      'Solve cancer using our JEPA-powered quantum computer mesh super-agent: map clonal resistance forecasting, undruggable molecular targets, and formal safety bounds.',
-  },
-  {
-    icon: Cpu,
-    title: 'Inspect 6Q QAOA',
-    label: 'Load ring & run QIR optimization',
-    prompt:
-      'Load the QAOA MaxCut 6Q circuit, explain its entanglement structure, and open the Compiler.',
-  },
-  {
-    icon: Sliders,
-    title: 'Tighten GateEnvelope',
-    label: 'Set eps_q15 = 64 & check savings',
-    prompt:
-      'Tighten eps_q15 to 64 in the live GateEnvelope and analyze our current QPU savings vs RMSE drift.',
-  },
-];
 
 const DEPTH_OPTIONS: Array<{
   id: 'low' | 'medium' | 'high';
@@ -1079,7 +1039,7 @@ const ChatMessageRow: React.FC<ChatMessageRowProps> = memo(
             )}
 
             {cleanMarkdown ? (
-              <div className="wb-chat-prose-fade max-w-[68ch]">
+              <div className="wb-chat-prose-fade w-full">
                 <MarkdownRenderer
                   markdown={cleanMarkdown}
                   onLoadQasmToComposer={onLoadQasmToComposer}
@@ -1878,7 +1838,6 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
   };
 
   const hasMessages = messages.length > 0;
-  const starterList = hasConnectedQpu && userProfile ? CONNECTED_SUGGESTIONS : PRE_CONNECT_SUGGESTIONS;
   const lastMsg = messages.length > 0 ? messages[messages.length - 1] : null;
   const showFollowupRow = Boolean(
     !streaming && lastMsg && lastMsg.role === 'assistant' && lastMsg.content && !lastMsg.error,
@@ -2988,7 +2947,7 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
 
         {!hasMessages ? (
           <div className="flex flex-1 flex-col overflow-y-auto px-3.5 py-6 sm:px-6 sm:py-10">
-            <div className="mx-auto my-auto w-full max-w-[700px]">
+            <div className="mx-auto my-auto w-full max-w-4xl">
               <h1 className="text-center font-display text-[26px] font-semibold leading-[1.15] tracking-[-0.03em] text-white sm:text-[38px] [text-wrap:balance]">
                 What problem should we solve?
               </h1>
@@ -3000,33 +2959,20 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
 
               <div className="mt-6 sm:mt-7">{renderUnifiedComposer('hero')}</div>
 
-              {/* Clean Starter Prompts */}
-              <div
-                className={`mt-4 grid grid-cols-1 gap-2.5 ${
-                  starterList.length === 2 ? 'sm:grid-cols-2' : 'sm:grid-cols-3'
-                }`}
-              >
-                {starterList.map((item) => {
-                  const Icon = item.icon;
-                  return (
-                    <button
-                      key={item.title}
-                      type="button"
-                      disabled={streaming}
-                      onClick={() => void submitPrompt(item.prompt)}
-                      className="min-h-[54px] rounded-xl border border-white/[0.09] bg-[#161922]/85 px-3.5 py-3 text-left transition-colors duration-150 hover:border-white/20 hover:bg-[#1B1F2B] disabled:opacity-50"
-                    >
-                      <div className="flex items-center gap-2 text-[13px] font-medium text-white">
-                        <Icon className="h-3.5 w-3.5 shrink-0 text-[#FF5516]" />
-                        <span className="truncate">{item.title}</span>
-                      </div>
-                      <div className="mt-1 text-[11.5px] leading-snug text-[#9499A8]">
-                        {item.label}
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
+              {/* Rotating Research Suggestions: related topics for signed-in users, randomized prompts for visitors */}
+              <RotatingSearchSuggestions
+                userProfile={userProfile}
+                hasConnectedQpu={hasConnectedQpu}
+                fleetNodes={fleetNodes}
+                threads={threads}
+                wikiPapers={wikiPapers}
+                savedReports={savedReports}
+                workspaces={workspaces}
+                verifiedRuns={verifiedRuns}
+                streaming={streaming}
+                composerHasText={input.trim().length > 0}
+                onSelectPrompt={(prompt) => void submitPrompt(prompt)}
+              />
             </div>
           </div>
         ) : (
@@ -3036,7 +2982,7 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
               onScroll={handleScrollMessages}
               className="relative flex-1 overflow-y-auto px-3 py-4 sm:px-6 sm:py-6"
             >
-              <div className="mx-auto max-w-3xl space-y-4 sm:space-y-6">
+              <div className="mx-auto w-full max-w-5xl space-y-4 sm:space-y-6">
                 {messages.map((msg, idx) => {
                   let precedingUserPrompt: string | null = null;
                   if (msg.role === 'assistant') {
@@ -3110,7 +3056,7 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
 
             {/* Bottom Docked Compact Unified Composer */}
             <div className="border-t border-white/[0.07] bg-[#13151B]/95 px-3 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur-sm sm:px-6 sm:py-3">
-              <div className="mx-auto max-w-3xl">{renderUnifiedComposer('docked')}</div>
+              <div className="mx-auto w-full max-w-5xl">{renderUnifiedComposer('docked')}</div>
             </div>
           </>
         )}

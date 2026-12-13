@@ -42,6 +42,7 @@ import {
 } from '../engine/qpuCatalogAndPricing';
 import { QUANTUM_CIRCUIT_PRESETS } from '../engine/quantumSolver';
 import { getWorkbenchSessionId } from '../lib/sessionId';
+import { QpuCardMarketTelemetry } from './QpuCardMarketTelemetry';
 import { getVendorBrandMeta, QpuVendorLogo } from './QpuVendorBrand';
 import type {
   ConnectedQpuNode,
@@ -122,6 +123,13 @@ interface QuantumHardwareViewProps {
     shotThousands?: number;
     problemQuery?: string;
   }) => Promise<TokenPurchaseSettlementReceipt | null>;
+  onSellTokensWithSplit: (params: {
+    systemId: string;
+    shotThousands: number;
+    heldShotThousands: number;
+  }) => Promise<{ receipt: TokenPurchaseSettlementReceipt; netRedemptionUsd: number } | null>;
+  heldShotsBySystem: Record<string, number>;
+  onAdjustHeldShots: (systemId: string, deltaK: number) => void;
   onOpenAuth: (reason?: string) => void;
   onOpenPricing: () => void;
   onNavigateTab: (tab: NavTab) => void;
@@ -178,6 +186,9 @@ export const QuantumHardwareView: React.FC<QuantumHardwareViewProps> = ({
   onRefreshServerState,
   onDeploySelectionToMesh,
   onPurchaseTokensWithSplit,
+  onSellTokensWithSplit,
+  heldShotsBySystem,
+  onAdjustHeldShots,
   onOpenAuth,
   onOpenPricing,
   onShowToast,
@@ -671,6 +682,43 @@ export const QuantumHardwareView: React.FC<QuantumHardwareViewProps> = ({
     }
   };
 
+  const handleInlineBuyForSystem = useCallback(
+    async (sys: QpuCatalogSystem, qtyK: number): Promise<TokenPurchaseSettlementReceipt | null> => {
+      const receipt = await onPurchaseTokensWithSplit({
+        packId: 'custom_qpu_bundle',
+        selectedSystemIds: [sys.id],
+        shotThousands: qtyK,
+        problemQuery: `Inline spot buy: ${qtyK}k shots on ${sys.name}`,
+      });
+      if (receipt) {
+        onAdjustHeldShots(sys.id, qtyK);
+        await onRefreshServerState();
+      }
+      return receipt;
+    },
+    [onAdjustHeldShots, onPurchaseTokensWithSplit, onRefreshServerState],
+  );
+
+  const handleInlineSellForSystem = useCallback(
+    async (
+      sys: QpuCatalogSystem,
+      qtyK: number,
+      heldK: number,
+    ): Promise<{ receipt: TokenPurchaseSettlementReceipt; netRedemptionUsd: number } | null> => {
+      const result = await onSellTokensWithSplit({
+        systemId: sys.id,
+        shotThousands: qtyK,
+        heldShotThousands: heldK,
+      });
+      if (result) {
+        onAdjustHeldShots(sys.id, -qtyK);
+        await onRefreshServerState();
+      }
+      return result;
+    },
+    [onAdjustHeldShots, onRefreshServerState, onSellTokensWithSplit],
+  );
+
   const handleDeployToCluster = async (targetTab: 'mesh' | 'compiler') => {
     if (selectedSystems.length === 0) {
       onShowToast('Select at least one quantum computer from the catalog first.');
@@ -714,7 +762,7 @@ export const QuantumHardwareView: React.FC<QuantumHardwareViewProps> = ({
   }, [allowance.maxMeshQpus, allowance.tierId, isSignedIn, memberActive]);
 
   return (
-    <div className="mx-auto max-w-[1440px] space-y-5 px-4 py-4 sm:px-6 sm:py-5">
+    <div className="space-y-5">
       {/* ===================================================================== */}
       {/* SECTION 1: UPSELL HERO & JEPA SMART HARDWARE MATCHMAKER               */}
       {/* ===================================================================== */}
@@ -1377,6 +1425,19 @@ export const QuantumHardwareView: React.FC<QuantumHardwareViewProps> = ({
                           </div>
                         </dl>
 
+                        <QpuCardMarketTelemetry
+                          system={sys}
+                          isSignedIn={isSignedIn}
+                          memberActive={memberActive}
+                          lockedByPlan={lockedByPlan}
+                          paygTokenBalance={userProfile?.paygTokenBalance ?? 0}
+                          heldShotThousands={heldShotsBySystem[sys.id] ?? 0}
+                          onBuyInline={handleInlineBuyForSystem}
+                          onSellInline={handleInlineSellForSystem}
+                          onOpenAuth={onOpenAuth}
+                          onOpenPricing={onOpenPricing}
+                        />
+
                         {specsOpen && (
                           <div className="mt-3 space-y-2 border-t border-white/[0.07] pt-2.5 text-[11px]">
                             <div className="grid grid-cols-1 gap-1.5 font-mono text-[#B8BCC8]">
@@ -1786,8 +1847,11 @@ export const QuantumHardwareView: React.FC<QuantumHardwareViewProps> = ({
                         <div key={rec.settlementId} className="py-1.5 font-mono text-[10px] tabular-nums">
                           <div className="flex items-center justify-between text-white">
                             <span>
-                              {rec.kind === 'token_purchase' ? 'Token Pack' : 'API Dispatch'} · +
-                              {formatTokenCount(rec.tokensAmount)} tok
+                              {rec.kind === 'token_purchase'
+                                ? `Token Buy · +${formatTokenCount(rec.tokensAmount)} tok`
+                                : rec.kind === 'token_sell'
+                                  ? `Spot Sell · -${formatTokenCount(rec.tokensAmount)} tok`
+                                  : `API Dispatch · +${formatTokenCount(rec.tokensAmount)} tok`}
                             </span>
                             <span className="text-[#FF8C5A]">${rec.grossUsd.toFixed(2)}</span>
                           </div>

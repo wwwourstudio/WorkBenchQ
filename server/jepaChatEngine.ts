@@ -8,6 +8,11 @@ import {
   DEFAULT_QIR_PASS_PIPELINE,
 } from '../src/engine/qirCompiler.ts';
 import { runQuantumCircuitSolver } from '../src/engine/quantumSolver.ts';
+import {
+  QUANTUM_MASTERY_DOMAIN_MAP,
+  buildCapabilityQasm,
+  matchQuantumMasteryCapabilities,
+} from '../src/engine/quantumMasteryCatalog.ts';
 import type { ModalityKind } from '../src/types/workbench.ts';
 
 export interface JepaChatLinkedQpu {
@@ -942,8 +947,12 @@ export async function runJepaChatSynthesis(input: JepaChatSynthesisInput): Promi
     (f) => /\.lean$/i.test(f.name) || /\btheorem\s+[A-Za-z0-9_]+/.test(f.content),
   );
 
+  const masteryMatches = matchQuantumMasteryCapabilities(question, 3);
+  const topMastery = masteryMatches[0]?.capability ?? null;
+
   const wantsCircuit =
     Boolean(attachedQasmFile) ||
+    Boolean(topMastery) ||
     /\b(qaoa|vqe|ghz|grover|surface|circuit|openqasm|qasm|entangl|qubit|ansatz|stabilizer|transpil|compile|simulate)\b/.test(
       q,
     );
@@ -955,6 +964,35 @@ export async function runJepaChatSynthesis(input: JepaChatSynthesisInput): Promi
   let wbActionDirective = '';
 
   const meshPlan = selectJepaMeshHardwarePlan(q, linkedQpus);
+  if (topMastery) {
+    const domainMeta = QUANTUM_MASTERY_DOMAIN_MAP[topMastery.domainId];
+    const linkedQubitSum = linkedQpus.reduce((sum, n) => sum + (n.qubitCapacity || 0), 0);
+    const modQubits =
+      topMastery.modality === 'neutral_atom_64q'
+        ? 64
+        : topMastery.modality === 'superconducting_50q'
+        ? 50
+        : 32;
+    meshPlan.modality = topMastery.modality;
+    meshPlan.hardwareLabel = topMastery.hardwareLabel;
+    meshPlan.nodeQubits = Math.max(modQubits, linkedQubitSum);
+    meshPlan.activeTiles = topMastery.tileCount;
+    meshPlan.effectiveQubits = meshPlan.nodeQubits * meshPlan.activeTiles;
+    meshPlan.regime = topMastery.regime;
+    meshPlan.epsQ15 = topMastery.epsQ15;
+    meshPlan.maxDeltaQ15 = topMastery.maxDeltaQ15;
+    meshPlan.maxResyncTicks = topMastery.maxResyncTicks;
+    meshPlan.rationale = `Matched Quantum Mastery #${topMastery.number} (${topMastery.title} · ${domainMeta.shortLabel}) using ${topMastery.algorithm}.`;
+    emitSse({
+      toolEvent: {
+        id: `jepa_mastery_${Date.now().toString(36)}`,
+        tool: 'quantum_mastery_match',
+        status: 'done',
+        title: `Mastery #${String(topMastery.number).padStart(2, '0')} · ${topMastery.title}`,
+        detail: `${domainMeta.shortLabel} · ${topMastery.algorithm} · ${topMastery.era === 'ftqc_2050' ? '2050 FTQC Horizon' : 'Near-Term Hybrid'}`,
+      },
+    });
+  }
 
   const epsSetMatch = q.match(/(?:eps_q15|epsq15|eps)\s*(?:to|=|:)?\s*(\d{2,4})/);
   if (epsSetMatch && /\b(set|tighten|tune|update|change|lower|raise)\b/.test(q)) {
@@ -1189,6 +1227,12 @@ export async function runJepaChatSynthesis(input: JepaChatSynthesisInput): Promi
           modality: meshPlan.modality,
           qasm: customQasm,
         }
+      : topMastery
+      ? {
+          label: `#${String(topMastery.number).padStart(2, '0')} ${topMastery.title} (${topMastery.algorithm})`,
+          modality: topMastery.modality,
+          qasm: buildCapabilityQasm(topMastery, meshPlan.hintedQubits),
+        }
       : buildParameterizedQasm(kind, meshPlan.hintedQubits);
 
     emittedQasm = chosen.qasm;
@@ -1337,6 +1381,38 @@ export async function runJepaChatSynthesis(input: JepaChatSynthesisInput): Promi
     simSummaryBlock,
     rollout,
   });
+
+  if (topMastery) {
+    const domainMeta = QUANTUM_MASTERY_DOMAIN_MAP[topMastery.domainId];
+    const eraText =
+      topMastery.era === 'ftqc_2050'
+        ? '25-Year Mature FTQC Horizon (~2050 Era)'
+        : 'Near-Term & Hybrid Quantum Era';
+    const relatedLines =
+      masteryMatches.length > 1
+        ? [
+            '',
+            `**Adjacent Mastery Capabilities:** ${masteryMatches
+              .slice(1)
+              .map((m) => `#${String(m.capability.number).padStart(2, '0')} ${m.capability.title}`)
+              .join(' · ')}`,
+          ]
+        : [];
+    sections.push(
+      '',
+      `### Quantum Mastery Capability #${String(topMastery.number).padStart(2, '0')}: ${topMastery.title}`,
+      `${topMastery.summary}`,
+      '',
+      `| Specification | Certified Configuration |`,
+      `| :--- | :--- |`,
+      `| Domain & Era | **${domainMeta.label}** · ${eraText} |`,
+      `| Core Algorithm / Ansatz | \`${topMastery.algorithm}\` |`,
+      `| Mathematical Formulation | \`${topMastery.formulation}\` |`,
+      `| Qubit & Gate Scaling | ${topMastery.resourceScaling} |`,
+      `| Optimal Hardware Mesh | **${topMastery.hardwareLabel}** (${topMastery.tileCount} 4D tiles · \`${topMastery.regime}\` · \`eps=${topMastery.epsQ15}\`) |`,
+      ...relatedLines,
+    );
+  }
 
   sections.push(
     '',

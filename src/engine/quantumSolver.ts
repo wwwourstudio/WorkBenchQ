@@ -7,6 +7,8 @@ export const QUANTUM_CIRCUIT_PRESETS: QuantumCircuitPreset[] = [
     name: 'QAOA MaxCut Ring (6Q)',
     category: 'QAOA',
     numQubits: 6,
+    gateCount: 27,
+    errorThresholdPct: 0.45,
     description: '2-layer alternating cost/mixer ansatz finding maximum cut partitions on a 6-node hardware graph.',
     qasm: `OPENQASM 3.0;
 qubit[6] q;
@@ -23,6 +25,8 @@ rx(1.15) q[0]; rx(1.15) q[1]; rx(1.15) q[2]; rx(1.15) q[3]; rx(1.15) q[4]; rx(1.
     name: 'VQE H2 Ground-State Ansatz (4Q)',
     category: 'VQE',
     numQubits: 4,
+    gateCount: 13,
+    errorThresholdPct: 0.25,
     description: 'Hardware-efficient UCCSD-inspired variational trial preparing entangled molecular orbitals.',
     qasm: `OPENQASM 3.0;
 qubit[4] q;
@@ -37,6 +41,8 @@ cx q[2], q[3]; cx q[1], q[2];`,
     name: 'GHZ Parity Anchor (6Q)',
     category: 'Entanglement',
     numQubits: 6,
+    gateCount: 6,
+    errorThresholdPct: 0.35,
     description: 'Maximal 6-qubit Greenberger-Horne-Zeilinger superposition testing global parity correlation.',
     qasm: `OPENQASM 3.0;
 qubit[6] q;
@@ -52,6 +58,8 @@ cx q[4], q[5];`,
     name: 'Grover Phase Oracle (5Q)',
     category: 'Oracle',
     numQubits: 5,
+    gateCount: 29,
+    errorThresholdPct: 0.3,
     description: 'Marked-state phase flip and diffusion amplification across a 32-state register.',
     qasm: `OPENQASM 3.0;
 qubit[5] q;
@@ -68,6 +76,8 @@ h q[0]; h q[1]; h q[2]; h q[3]; h q[4];`,
     name: 'Surface-Code d=3 Parity (8Q)',
     category: 'QEC',
     numQubits: 8,
+    gateCount: 13,
+    errorThresholdPct: 0.2,
     description: 'Data + ancilla stabilizer parity extraction gadget preparing syndrome readout for QEC decoding.',
     qasm: `OPENQASM 3.0;
 qubit[8] q;

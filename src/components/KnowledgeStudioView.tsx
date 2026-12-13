@@ -105,7 +105,9 @@ import {
 } from '../engine/knowledgeBridge';
 import type { LocalChatMessage } from './ChatFirstView';
 import { MarkdownRenderer } from './MarkdownRenderer';
+import { MasteryCatalogStage, type MasteryLaunchTarget } from './MasteryCatalogStage';
 import { WikiAgentArmyPanel } from './WikiAgentArmyPanel';
+import type { QuantumMasteryCapability } from '../engine/quantumMasteryCatalog';
 
 export interface KnowledgeStudioViewProps {
   papers: WikiPaperDoc[];
@@ -130,6 +132,10 @@ export interface KnowledgeStudioViewProps {
   onShowToast: (msg: string) => void;
   onBillTokenAction?: (action: TokenActionKey) => Promise<boolean>;
   onLoadQasmToComposer: (qasm: string) => void;
+  onLaunchMasteryCapability: (
+    cap: QuantumMasteryCapability,
+    target: MasteryLaunchTarget,
+  ) => void;
   // Shared Studio Chat bridge
   chatMessages: LocalChatMessage[];
   chatStreaming: boolean;
@@ -214,6 +220,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
   onShowToast,
   onBillTokenAction,
   onLoadQasmToComposer,
+  onLaunchMasteryCapability,
   chatMessages,
   chatStreaming,
   onSendGroundedChat,
@@ -858,12 +865,12 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
   // --- Shared Left Pane Content (Desktop Rail + Mobile Drawer) ---
   const renderLibraryPane = (isMobileDrawer: boolean) => (
     <div className="flex h-full min-h-0 flex-col bg-[#13151B]">
-      {/* Top Library Header & New Research CTA */}
+      {/* Top Studio Header & New Research CTA */}
       <div className="flex items-center justify-between gap-2 border-b border-white/[0.08] px-3.5 py-3">
         <div className="min-w-0">
-          <div className="text-[13px] font-semibold text-white">Knowledge Library</div>
+          <div className="text-[13px] font-semibold text-white">Knowledge Studio</div>
           <div className="font-mono text-[10.5px] text-[#8C919F] tabular-nums">
-            {papers.length} verified · {savedReports.length} reports
+            {papers.length} verified · {savedReports.length} reports · 100 mastery
           </div>
         </div>
         <div className="flex items-center gap-1.5">
@@ -885,7 +892,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
               type="button"
               onClick={() => setMobileLibraryOpen(false)}
               className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/[0.08] text-[#9A9AA6] hover:text-white"
-              aria-label="Close library drawer"
+              aria-label="Close studio index drawer"
             >
               <X className="h-4 w-4" />
             </button>
@@ -893,7 +900,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
         </div>
       </div>
 
-      {/* Instant Search + Type Filter */}
+      {/* Instant Search + Compact Streamlined Controls */}
       <div className="space-y-2 border-b border-white/[0.08] px-3 py-2.5">
         <div className="relative">
           <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#7D8291]" />
@@ -903,7 +910,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search papers, theorems, reports…"
-            aria-label="Search Knowledge Library"
+            aria-label="Search Knowledge Studio"
             className="w-full rounded-lg border border-white/[0.09] bg-[#0D0F14] py-1.5 pl-8 pr-7 text-[12px] text-white placeholder-[#767B8A] focus:border-[#FF5516]/60 focus:outline-none"
           />
           {searchQuery ? (
@@ -922,11 +929,11 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
           )}
         </div>
 
-        {/* View mode: Library | Q&A | Graph */}
+        {/* Single Clean Mode Switch: Browse | Q&A | Graph */}
         <div className="grid grid-cols-3 gap-0.5 rounded-lg border border-white/[0.08] bg-[#0D0F14] p-0.5 text-[11px] font-medium">
           {(
             [
-              { id: 'library', label: 'Library' },
+              { id: 'library', label: 'Browse' },
               { id: 'qa', label: 'Q&A' },
               { id: 'graph', label: 'Graph' },
             ] as const
@@ -947,56 +954,41 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
         </div>
 
         {indexMode === 'library' && (
-          <div className="space-y-1.5">
-            <div className="grid grid-cols-3 gap-0.5 rounded-lg border border-white/[0.08] bg-[#0D0F14] p-0.5 text-[11px]">
-              {(
-                [
-                  { id: 'all', label: 'All' },
-                  { id: 'wiki', label: 'Verified' },
-                  { id: 'report', label: 'Research' },
-                ] as const
-              ).map((f) => (
-                <button
-                  key={f.id}
-                  type="button"
-                  onClick={() => setLibraryFilter(f.id)}
-                  className={`rounded-md py-1 whitespace-nowrap transition-colors ${
-                    libraryFilter === f.id
-                      ? 'bg-[#FF5516] text-white font-medium'
-                      : 'text-[#8C919F] hover:text-white'
-                  }`}
-                >
-                  {f.label}
-                </button>
+          <div className="grid grid-cols-3 gap-1.5">
+            <select
+              value={libraryFilter}
+              onChange={(e) => setLibraryFilter(e.target.value as 'all' | 'wiki' | 'report')}
+              aria-label="Filter by entry type"
+              className="min-w-0 rounded-md border border-white/[0.08] bg-[#0D0F14] px-1.5 py-1 text-[11px] text-[#D4D6DF] focus:border-[#FF5516]/60 focus:outline-none"
+            >
+              <option value="all">All types</option>
+              <option value="wiki">Verified</option>
+              <option value="report">Reports</option>
+            </select>
+            <select
+              value={domainFilter}
+              onChange={(e) => setDomainFilter(e.target.value as WikiDomainId | 'all')}
+              aria-label="Filter by domain"
+              className="min-w-0 rounded-md border border-white/[0.08] bg-[#0D0F14] px-1.5 py-1 text-[11px] text-[#D4D6DF] focus:border-[#FF5516]/60 focus:outline-none"
+            >
+              <option value="all">Domains</option>
+              {WIKI_DOMAINS.map((d) => (
+                <option key={d} value={d}>
+                  {WIKI_DOMAIN_META[d].shortLabel}
+                </option>
               ))}
-            </div>
-
-            <div className="flex items-center gap-1.5">
-              <select
-                value={domainFilter}
-                onChange={(e) => setDomainFilter(e.target.value as WikiDomainId | 'all')}
-                aria-label="Filter by domain"
-                className="min-w-0 flex-1 rounded-md border border-white/[0.08] bg-[#0D0F14] px-2 py-1 text-[11px] text-[#D4D6DF] focus:border-[#FF5516]/60 focus:outline-none"
-              >
-                <option value="all">All domains</option>
-                {WIKI_DOMAINS.map((d) => (
-                  <option key={d} value={d}>
-                    {WIKI_DOMAIN_META[d].shortLabel}
-                  </option>
-                ))}
-              </select>
-              <select
-                value={sortMode}
-                onChange={(e) => setSortMode(e.target.value as WikiSortMode)}
-                aria-label="Sort library"
-                className="w-[104px] shrink-0 rounded-md border border-white/[0.08] bg-[#0D0F14] px-2 py-1 text-[11px] text-[#D4D6DF] focus:border-[#FF5516]/60 focus:outline-none"
-              >
-                <option value="newest">Newest</option>
-                <option value="citations">Citations</option>
-                <option value="jepa_impact">JEPA Impact</option>
-                <option value="repairs">Repairs</option>
-              </select>
-            </div>
+            </select>
+            <select
+              value={sortMode}
+              onChange={(e) => setSortMode(e.target.value as WikiSortMode)}
+              aria-label="Sort entries"
+              className="min-w-0 rounded-md border border-white/[0.08] bg-[#0D0F14] px-1.5 py-1 text-[11px] text-[#D4D6DF] focus:border-[#FF5516]/60 focus:outline-none"
+            >
+              <option value="newest">Newest</option>
+              <option value="citations">Citations</option>
+              <option value="jepa_impact">Impact</option>
+              <option value="repairs">Repairs</option>
+            </select>
           </div>
         )}
       </div>
@@ -1732,10 +1724,10 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
             type="button"
             onClick={() => setMobileLibraryOpen(true)}
             className="flex h-9 items-center gap-1.5 rounded-lg border border-white/[0.09] bg-[#181B24] px-2.5 text-xs font-medium text-[#D4D6DF] whitespace-nowrap shrink-0 hover:text-white xl:hidden"
-            aria-label="Open Knowledge Library"
+            aria-label="Open Knowledge Studio index"
           >
             <PanelLeftOpen className="h-3.5 w-3.5 text-[#FF8C5A]" />
-            <span>Library</span>
+            <span>Index</span>
           </button>
 
           {/* Single-row Stage Switcher */}
@@ -1746,6 +1738,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
           >
             {(
               [
+                { id: 'mastery', label: 'Mastery 100', short: '100', icon: Sparkles },
                 { id: 'research', label: 'Deep Research', short: 'Research', icon: Compass },
                 { id: 'article', label: 'Verified Wiki', short: 'Wiki', icon: BookOpen },
                 { id: 'compiler', label: 'Lean Studio', short: 'Lean', icon: Wrench },
@@ -1778,10 +1771,6 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
 
         <div className="flex shrink-0 items-center gap-2">
           <div className="hidden lg:flex items-center gap-2 font-mono text-[11px] text-[#8C919F] tabular-nums whitespace-nowrap">
-            <span>{papers.length} verified</span>
-            <span aria-hidden="true">·</span>
-            <span>{savedReports.length} reports</span>
-            <span aria-hidden="true">·</span>
             <span className="text-cyan-300">JEPA Gen {fabric.generation}</span>
           </div>
 
@@ -1813,12 +1802,12 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
 
       {/* 3-Pane Studio Body */}
       <div className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden">
-        {/* Desktop Left Library Rail */}
+        {/* Desktop Left Studio Index Rail */}
         <aside className="hidden xl:flex w-[264px] 2xl:w-[292px] shrink-0 flex-col border-r border-white/[0.08]">
           {renderLibraryPane(false)}
         </aside>
 
-        {/* Mobile/Tablet Left Library Slide-Over */}
+        {/* Mobile/Tablet Left Studio Index Slide-Over */}
         {mobileLibraryOpen && (
           <div className="fixed inset-0 z-50 flex xl:hidden" role="dialog" aria-modal="true">
             <div
@@ -1833,9 +1822,14 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
 
         {/* Center Main Stage Canvas */}
         <div className="min-w-0 flex-1 overflow-y-auto px-4 py-4 sm:px-5 lg:px-6">
+          {/* STAGE 0: QUANTUM MASTERY 100 ATLAS */}
+          {stage === 'mastery' && (
+            <MasteryCatalogStage onLaunchCapability={onLaunchMasteryCapability} />
+          )}
+
           {/* STAGE 1: DEEP RESEARCH */}
           {stage === 'research' && (
-            <div className="mx-auto max-w-4xl space-y-5">
+            <div className="mx-auto w-full max-w-5xl space-y-5">
               {/* Header + Prompt Composer */}
               <div className="rounded-xl border border-white/[0.08] bg-[#151821] p-4 sm:p-5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2288,7 +2282,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
 
           {/* STAGE 2: VERIFIED WIKI ARTICLE READER */}
           {stage === 'article' && (
-            <div className="mx-auto max-w-4xl space-y-5">
+            <div className="mx-auto w-full max-w-5xl space-y-5">
               {activePaper ? (
                 <>
                   {/* Article Header */}
@@ -2547,7 +2541,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
 
           {/* STAGE 3: LEAN 4 COMPILER & SELF-REPAIR STUDIO */}
           {stage === 'compiler' && (
-            <div className="mx-auto max-w-4xl space-y-5">
+            <div className="mx-auto w-full max-w-5xl space-y-5">
               <div className="rounded-xl border border-white/[0.08] bg-[#151821] p-5 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
@@ -2555,7 +2549,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
                       Lean 4 Compiler & CEGIS Auto-Repair Studio
                     </h1>
                     <p className="mt-0.5 text-xs text-[#9BA1B0]">
-                      Draft or repair Pure Lean 4 Core theorems under Tier-1 axioms (`propext`, `Quot.sound`) and publish directly to the Knowledge Library.
+                      Draft or repair Pure Lean 4 Core theorems under Tier-1 axioms (`propext`, `Quot.sound`) and publish directly to Knowledge Studio.
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5">

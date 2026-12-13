@@ -536,9 +536,9 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
   const composerCols = Math.min(24, Math.max(8, gridData.maxCols + 1));
 
   return (
-    <div className="mx-auto max-w-[1440px] space-y-5 px-4 py-4 sm:px-6 sm:py-5">
+    <div className="space-y-5">
       {/* Calm Workspace Switcher & Primary Action Bar */}
-      <div className="flex flex-col gap-3 rounded-xl border border-white/[0.085] bg-[#181A21]/92 p-3 sm:flex-row sm:items-center sm:justify-between sm:px-4">
+      <div className="wb-studio-panel flex flex-col gap-3 rounded-xl border border-white/[0.085] bg-[#181A21]/92 p-3 sm:flex-row sm:items-center sm:justify-between sm:px-4">
         <div className="flex items-center gap-1 overflow-x-auto rounded-lg bg-white/[0.04] p-0.5 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {(
             [
@@ -1746,7 +1746,7 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
                   Live A/B Benchmark Arena
                 </h2>
                 <p className="mt-0.5 text-xs text-[#8E8E98]">
-                  Un-gated baseline vs. WorkBenchQ 500x on active {abBenchmark.regime} coupling workload.
+                  Un-gated baseline vs. WorkBenchQ on active {abBenchmark.regime} coupling workload.
                 </p>
               </div>
 

@@ -3,7 +3,7 @@ import {
   BookOpen,
   Box,
   BrainCircuit,
-  Compass,
+  Code2,
   Cpu,
   History,
   Loader2,
@@ -15,7 +15,6 @@ import {
   PanelLeftOpen,
   Settings,
   ShieldCheck,
-  SlidersHorizontal,
 } from 'lucide-react';
 import { NavTab } from '../types/workbench';
 
@@ -54,19 +53,18 @@ const RAIL_GROUPS: Array<{
   {
     name: 'Quantum Compute',
     items: [
-      { id: 'architect', label: '10k Architect', shortLabel: '10k Arch', shortcutDigit: '3', icon: Compass, group: 'Quantum Compute' },
-      { id: 'mesh', label: 'Mesh Supercomputer', shortLabel: 'Mesh', shortcutDigit: '4', icon: Network, group: 'Quantum Compute' },
-      { id: 'viewport', label: 'Viewport', shortLabel: '4D View', shortcutDigit: '5', icon: Box, group: 'Quantum Compute' },
-      { id: 'compiler', label: 'Compiler & QPU', shortLabel: 'QPU', shortcutDigit: '6', icon: Cpu, group: 'Quantum Compute' },
+      { id: 'qpus', label: 'Hardware & Matchmaker', shortLabel: 'QPUs', shortcutDigit: '3', icon: Cpu, group: 'Quantum Compute' },
+      { id: 'compiler', label: 'Compiler & QIR', shortLabel: 'Compiler', shortcutDigit: '4', icon: Code2, group: 'Quantum Compute' },
+      { id: 'mesh', label: 'Mesh & FTQC Scale', shortLabel: 'Mesh', shortcutDigit: '5', icon: Network, group: 'Quantum Compute' },
+      { id: 'viewport', label: '4D Lattice Viewport', shortLabel: '4D View', shortcutDigit: '6', icon: Box, group: 'Quantum Compute' },
     ],
   },
   {
     name: 'Agents & Proof',
     items: [
       { id: 'neural', label: 'Neural Engine', shortLabel: 'JEPA', shortcutDigit: '7', icon: BrainCircuit, group: 'Agents & Proof' },
-      { id: 'sweeps', label: 'Sweeps & CLI', shortLabel: 'Sweeps', shortcutDigit: '8', icon: SlidersHorizontal, group: 'Agents & Proof' },
-      { id: 'audit', label: 'Audit & Stress', shortLabel: 'Audit', shortcutDigit: '9', icon: ShieldCheck, group: 'Agents & Proof' },
-      { id: 'releases', label: 'Releases & Backups', shortLabel: 'Releases', shortcutDigit: '0', icon: History, group: 'Agents & Proof' },
+      { id: 'audit', label: 'Audit, Sweeps & CLI', shortLabel: 'Audit', shortcutDigit: '8', icon: ShieldCheck, group: 'Agents & Proof' },
+      { id: 'releases', label: 'Releases & Backups', shortLabel: 'Releases', shortcutDigit: '9', icon: History, group: 'Agents & Proof' },
     ],
   },
 ];

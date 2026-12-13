@@ -711,6 +711,233 @@
   display: none;
 }
 
+/* GPU-composited directional skeleton shimmer for zero-jank page loading states */
+@keyframes wb-skeleton-shimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+.wb-skeleton-bone {
+  position: relative;
+  overflow: hidden;
+  background-color: rgba(255, 255, 255, 0.048);
+}
+
+.wb-skeleton-bone::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.065) 45%,
+    rgba(255, 255, 255, 0.095) 50%,
+    rgba(255, 255, 255, 0.065) 55%,
+    transparent 100%
+  );
+  animation: wb-skeleton-shimmer 1.65s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  will-change: transform;
+  pointer-events: none;
+}
+
+/* Smooth GPU-composited fade-in / fade-out transitions for rotating search suggestion cards */
+@keyframes wb-suggestion-fade-in {
+  0% {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.wb-suggestion-card {
+  will-change: opacity, transform;
+  transition:
+    opacity 420ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 420ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 160ms cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 160ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.wb-suggestion-card--initial {
+  animation: wb-suggestion-fade-in 520ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.wb-suggestion-card--initial-delay {
+  animation-delay: 110ms;
+}
+
+.wb-suggestion-card--exiting {
+  opacity: 0;
+  transform: translateY(-4px);
+}
+
+.wb-suggestion-card--entering {
+  opacity: 0;
+  transform: translateY(5px);
+  transition-duration: 0ms;
+}
+
+.wb-suggestion-card--visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+/* Multi-QPU Mesh Telemetry Fluctuation Flash Transitions (T1 Coherence & 2Q Gate Error) */
+@keyframes wb-telemetry-wash-improve {
+  0% {
+    opacity: 0;
+    transform: translateX(-18%) scaleX(0.96);
+  }
+  18% {
+    opacity: 1;
+    transform: translateX(0%) scaleX(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(12%) scaleX(1.02);
+  }
+}
+
+@keyframes wb-telemetry-wash-degrade {
+  0% {
+    opacity: 0;
+    transform: translateX(-18%) scaleX(0.96);
+  }
+  16% {
+    opacity: 1;
+    transform: translateX(0%) scaleX(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(12%) scaleX(1.02);
+  }
+}
+
+@keyframes wb-telemetry-ring-improve {
+  0% {
+    border-color: rgba(16, 185, 129, 0.72);
+    box-shadow: inset 0 0 0 1px rgba(16, 185, 129, 0.28), 0 0 18px rgba(16, 185, 129, 0.14);
+  }
+  100% {
+    border-color: rgba(255, 255, 255, 0.08);
+    box-shadow: inset 0 0 0 1px rgba(16, 185, 129, 0), 0 0 0 rgba(16, 185, 129, 0);
+  }
+}
+
+@keyframes wb-telemetry-ring-degrade {
+  0% {
+    border-color: rgba(251, 146, 60, 0.78);
+    box-shadow: inset 0 0 0 1px rgba(244, 63, 94, 0.28), 0 0 18px rgba(251, 146, 60, 0.16);
+  }
+  100% {
+    border-color: rgba(255, 255, 255, 0.08);
+    box-shadow: inset 0 0 0 1px rgba(244, 63, 94, 0), 0 0 0 rgba(251, 146, 60, 0);
+  }
+}
+
+@keyframes wb-metric-pulse-improve {
+  0% {
+    color: #6ee7b7;
+    text-shadow: 0 0 10px rgba(16, 185, 129, 0.45);
+  }
+  100% {
+    text-shadow: 0 0 0 rgba(16, 185, 129, 0);
+  }
+}
+
+@keyframes wb-metric-pulse-degrade {
+  0% {
+    color: #fda4af;
+    text-shadow: 0 0 10px rgba(251, 113, 133, 0.48);
+  }
+  100% {
+    text-shadow: 0 0 0 rgba(251, 113, 133, 0);
+  }
+}
+
+@keyframes wb-delta-fade {
+  0% {
+    opacity: 0;
+    transform: translateY(2px);
+  }
+  18% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  82% {
+    opacity: 0.92;
+    transform: translateY(0);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-2px);
+  }
+}
+
+.wb-telemetry-flash-card {
+  position: relative;
+  overflow: hidden;
+}
+
+.wb-telemetry-flash-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  will-change: opacity, transform;
+}
+
+.wb-telemetry-flash-overlay--improve {
+  background: linear-gradient(
+    105deg,
+    rgba(16, 185, 129, 0) 0%,
+    rgba(16, 185, 129, 0.14) 36%,
+    rgba(34, 211, 238, 0.11) 62%,
+    rgba(16, 185, 129, 0) 100%
+  );
+  animation: wb-telemetry-wash-improve 780ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.wb-telemetry-flash-overlay--degrade {
+  background: linear-gradient(
+    105deg,
+    rgba(245, 158, 11, 0) 0%,
+    rgba(245, 158, 11, 0.16) 36%,
+    rgba(244, 63, 94, 0.13) 64%,
+    rgba(244, 63, 94, 0) 100%
+  );
+  animation: wb-telemetry-wash-degrade 780ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.wb-telemetry-flash-card--improve {
+  animation: wb-telemetry-ring-improve 780ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.wb-telemetry-flash-card--degrade {
+  animation: wb-telemetry-ring-degrade 780ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.wb-metric-flash-improve {
+  animation: wb-metric-pulse-improve 760ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.wb-metric-flash-degrade {
+  animation: wb-metric-pulse-degrade 760ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.wb-delta-pop {
+  display: inline-block;
+  will-change: opacity, transform;
+  animation: wb-delta-fade 800ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
 /* Scoped JEPA learned module policies */
 [data-wb-density="compact"] .wb-studio-panel,
 [data-wb-density="compact"] .wb-studio-inset {

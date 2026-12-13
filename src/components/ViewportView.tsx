@@ -1,15 +1,25 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Activity,
+  Box,
   Camera,
+  CheckCircle2,
+  Cpu,
   Crosshair,
   Flame,
+  Grid2x2,
   Layers,
   Maximize2,
   Minimize2,
+  Network,
   Orbit,
+  Pause,
+  Play,
   Radio,
+  RefreshCw,
+  RotateCcw,
   Search,
+  SkipForward,
   SlidersHorizontal,
   Sparkles,
   Zap,
@@ -18,6 +28,7 @@ import {
   computeReggeCurvature,
   verifyErEprMeshIntegrity,
 } from '../engine/formalMath';
+import type { WebGpuPrecompileReport } from '../engine/webgpuPipelineCache';
 import {
   ComputeBackendKind,
   CouplingRegime,
@@ -63,6 +74,11 @@ interface ViewportViewProps {
   onChangeModality: (modality: ModalityKind) => void;
   onInjectAnomaly: () => void;
   wgpuAdapterName: string | null;
+  webgpuPrecompileStatus?: 'idle' | 'compiling' | 'ready' | 'cpu_fallback';
+  webgpuPrecompileReport?: WebGpuPrecompileReport | null;
+  onPrecompileWebGpu?: (forceRecompile?: boolean) => Promise<unknown> | void;
+  onConnectWebGpuNodeToMesh?: () => Promise<unknown> | void;
+  connectingWebGpuNode?: boolean;
 }
 
 type DockTab = 'envelope' | 'inspector' | 'physics';
@@ -118,6 +134,11 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
   onChangeModality,
   onInjectAnomaly,
   wgpuAdapterName,
+  webgpuPrecompileStatus = 'idle',
+  webgpuPrecompileReport = null,
+  onPrecompileWebGpu,
+  onConnectWebGpuNodeToMesh,
+  connectingWebGpuNode = false,
 }) => {
   const [statusFilter, setStatusFilter] = useState<'all' | TileStatus>('all');
   const [slabSliceT, setSlabSliceT] = useState<number | null>(null);
@@ -133,6 +154,7 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
   const [snapshotFeedback, setSnapshotFeedback] = useState<string | null>(null);
   const [tileSearchInput, setTileSearchInput] = useState<string>('');
   const [hoveredBranchIdx, setHoveredBranchIdx] = useState<number | null>(null);
+  const [showPipelinePanel, setShowPipelinePanel] = useState<boolean>(false);
 
   const selectedTile = useMemo(
     () => tiles.find((t) => t.tileId === selectedTileId) ?? tiles[0] ?? null,
@@ -404,84 +426,193 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
   const divergentPct = tileCount > 0 ? Math.min(100, Math.round((statusCounts.divergent / tileCount) * 100)) : 0;
   const savingsPctVal = latestReport ? Math.max(0, Math.min(100, latestReport.savingsPct)) : 0;
 
+  const activePresetKey = useMemo<'tight' | 'balanced' | 'throughput' | null>(() => {
+    if (envelope.epsQ15 <= 80) return 'tight';
+    if (envelope.epsQ15 >= 192) return 'throughput';
+    if (envelope.epsQ15 >= 112 && envelope.epsQ15 <= 144) return 'balanced';
+    return null;
+  }, [envelope.epsQ15]);
+
   return (
-    <div className="space-y-4">
-      {/* Row 1: Unified Precision Viewport Subheader (Context Strip + Interactive Telemetry Rail) */}
+    <div className="space-y-5">
+      {/* Row 1: Unified Precision Command Header + Interactive 4-Column Telemetry Rail */}
       <section
-        aria-label="4D Viewport context and live lattice telemetry"
-        className="overflow-hidden rounded-xl border border-white/[0.08] bg-[#12141B]"
+        aria-label="4D Lattice controls and live telemetry"
+        className="wb-studio-panel overflow-hidden rounded-xl border border-white/[0.085] bg-[#181A21]/92"
       >
-        {/* Top Context Band */}
-        <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-white/[0.06] px-4 py-2.5">
-          <div className="flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
-            <h1 className="font-display text-[15px] font-semibold tracking-tight text-white whitespace-nowrap">
-              4D Quantum Constellation
-            </h1>
-            <div className="flex flex-wrap items-center gap-x-2 font-mono text-[11px] tabular-nums text-[#858B9D]">
-              <span className="text-[#C8CDD9]">{activeModalityMeta.label}</span>
-              <span aria-hidden="true" className="text-white/20">
-                ·
+        {/* Top Command Band: Title + Quiet Metadata on Left, Wired Playback & Viewport Controls on Right */}
+        <div className="flex flex-col gap-3 border-b border-white/[0.07] px-4 py-3.5 sm:px-5 xl:flex-row xl:items-center xl:justify-between">
+          <div className="min-w-0 space-y-1">
+            <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+              <h1 className="font-display text-base sm:text-lg font-semibold tracking-tight text-white whitespace-nowrap">
+                4D Quantum Lattice
+              </h1>
+              <span className="font-mono text-[11px] tabular-nums text-[#8B91A2]">
+                Tick {tick}
               </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[11px] tabular-nums text-[#8B91A2]">
+              <span className="text-[#D6DAE6]">{activeModalityMeta.label}</span>
+              <span aria-hidden="true" className="text-white/20">·</span>
               <span>{tileCount} tiles</span>
-              <span aria-hidden="true" className="text-white/20">
-                ·
+              <span aria-hidden="true" className="text-white/20">·</span>
+              <span className="capitalize">{regime} coupling</span>
+              <span aria-hidden="true" className="hidden sm:inline text-white/20">·</span>
+              <span className="hidden sm:inline text-cyan-300">
+                {forceCpu ? 'CPU Parity' : backend === 'webgpu' ? 'WebGPU Active' : 'CPU Fallback'}
               </span>
-              <span>Tick {tick}</span>
-              <span aria-hidden="true" className="hidden sm:inline text-white/20">
-                ·
-              </span>
-              <span className="hidden sm:inline capitalize">{regime} coupling</span>
             </div>
           </div>
 
-          {/* Right Quick Actions: Modality Segmented Switch, Anomaly Spike, Theater Toggle */}
+          {/* Wired Studio Controls: Transport | 3D/2D | WebGPU/CPU | Modality | Spike | Expand */}
           <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {/* Transport Group */}
             <div
               role="group"
-              aria-label="QPU modality quick switch"
-              className="hidden md:inline-flex items-center gap-0.5 rounded-lg border border-white/[0.08] bg-[#0B0D12] p-0.5 font-mono text-[11px]"
+              aria-label="Simulation playback transport"
+              className="inline-flex items-center gap-0.5 rounded-lg border border-white/[0.09] bg-[#111319] p-0.5"
             >
-              {MODALITY_OPTIONS.map((m) => (
-                <button
-                  key={m.id}
-                  type="button"
-                  onClick={() => onChangeModality(m.id)}
-                  className={`h-[26px] rounded-md px-2 whitespace-nowrap transition-colors ${
-                    modality === m.id
-                      ? 'bg-white/[0.12] font-medium text-white'
-                      : 'text-[#858B9D] hover:text-white'
-                  }`}
-                >
-                  {m.label}
-                </button>
-              ))}
+              <button
+                type="button"
+                onClick={onTogglePlay}
+                className={`inline-flex h-[30px] items-center gap-1.5 rounded-md px-2.5 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
+                  isPlaying
+                    ? 'bg-[#FF5516] text-white hover:bg-[#FF6A33]'
+                    : 'bg-white/[0.1] text-white hover:bg-white/[0.16]'
+                }`}
+                title="Play or pause 4D lattice ticks (Space)"
+              >
+                {isPlaying ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
+                <span>{isPlaying ? 'Pause' : 'Live'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={onStepOnce}
+                className="inline-flex h-[30px] items-center gap-1 rounded-md px-2 text-xs font-medium text-[#C8CDD9] whitespace-nowrap shrink-0 transition-colors hover:bg-white/[0.06] hover:text-white"
+                title="Advance simulation by one tick"
+              >
+                <SkipForward className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Step</span>
+              </button>
+              <button
+                type="button"
+                onClick={onResetStream}
+                className="inline-flex h-[30px] items-center justify-center rounded-md px-2 text-[#9BA1B0] whitespace-nowrap shrink-0 transition-colors hover:bg-white/[0.06] hover:text-white"
+                title="Reset lattice stream to tick 0"
+                aria-label="Reset lattice stream"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+              </button>
             </div>
+
+            {/* 3D / 2D Matrix Segmented Toggle */}
+            <div
+              role="group"
+              aria-label="Viewport projection mode"
+              className="inline-flex items-center gap-0.5 rounded-lg border border-white/[0.09] bg-[#111319] p-0.5 font-mono text-[11px]"
+            >
+              <button
+                type="button"
+                aria-pressed={viewMode3D}
+                onClick={() => {
+                  if (!viewMode3D) onToggleViewMode3D();
+                }}
+                className={`inline-flex h-[30px] items-center gap-1 rounded-md px-2 whitespace-nowrap shrink-0 transition-colors ${
+                  viewMode3D ? 'bg-white/[0.13] font-semibold text-white' : 'text-[#8B91A2] hover:text-white'
+                }`}
+              >
+                <Box className="h-3 w-3" />
+                <span>3D</span>
+              </button>
+              <button
+                type="button"
+                aria-pressed={!viewMode3D}
+                onClick={() => {
+                  if (viewMode3D) onToggleViewMode3D();
+                }}
+                className={`inline-flex h-[30px] items-center gap-1 rounded-md px-2 whitespace-nowrap shrink-0 transition-colors ${
+                  !viewMode3D ? 'bg-white/[0.13] font-semibold text-white' : 'text-[#8B91A2] hover:text-white'
+                }`}
+              >
+                <Grid2x2 className="h-3 w-3" />
+                <span>2D</span>
+              </button>
+            </div>
+
+            {/* WebGPU / CPU Compute Toggle */}
+            <button
+              type="button"
+              onClick={onToggleForceCpu}
+              aria-pressed={!forceCpu && backend === 'webgpu'}
+              title={
+                wgpuAdapterName
+                  ? `Adapter: ${wgpuAdapterName}. Click to toggle WebGPU vs CPU parity`
+                  : 'Toggle WebGPU acceleration vs CPU parity fallback'
+              }
+              className={`inline-flex h-[32px] items-center gap-1.5 rounded-lg border px-2.5 font-mono text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors ${
+                !forceCpu && backend === 'webgpu'
+                  ? 'border-emerald-400/35 bg-emerald-500/12 text-emerald-200 hover:bg-emerald-500/20'
+                  : 'border-white/[0.09] bg-[#111319] text-[#C8CDD9] hover:border-white/25 hover:text-white'
+              }`}
+            >
+              <Cpu className="h-3.5 w-3.5 shrink-0" />
+              <span>{forceCpu ? 'CPU' : 'WebGPU'}</span>
+            </button>
+
+            {/* Persistent WebGPU Pipeline Pre-Compilation Trigger */}
+            {onPrecompileWebGpu && (
+              <button
+                type="button"
+                disabled={webgpuPrecompileStatus === 'compiling'}
+                onClick={() => {
+                  setShowPipelinePanel(true);
+                  void onPrecompileWebGpu(webgpuPrecompileStatus === 'ready');
+                }}
+                title="Run persistent WebGPU WGSL pre-compilation (localStorage + IndexedDB) to eliminate lattice shader stutter"
+                className={`inline-flex h-[32px] items-center gap-1.5 rounded-lg border px-2.5 font-mono text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors disabled:opacity-60 ${
+                  webgpuPrecompileStatus === 'ready'
+                    ? 'border-cyan-400/35 bg-cyan-500/10 text-cyan-200 hover:bg-cyan-500/18'
+                    : webgpuPrecompileStatus === 'compiling'
+                      ? 'border-amber-400/40 bg-amber-500/12 text-amber-200'
+                      : 'border-white/[0.09] bg-[#111319] text-[#D6DAE6] hover:border-cyan-400/45 hover:text-white'
+                }`}
+              >
+                <RefreshCw
+                  className={`h-3.5 w-3.5 shrink-0 ${
+                    webgpuPrecompileStatus === 'compiling' ? 'animate-spin text-amber-300' : ''
+                  }`}
+                />
+                <span>
+                  {webgpuPrecompileStatus === 'compiling'
+                    ? 'Pre-compiling…'
+                    : webgpuPrecompileStatus === 'ready' && webgpuPrecompileReport
+                      ? `Warm ${webgpuPrecompileReport.warmedCount}/${webgpuPrecompileReport.totalKernels}`
+                      : 'Pre-compile'}
+                </span>
+              </button>
+            )}
 
             <button
               type="button"
               onClick={onInjectAnomaly}
-              className="inline-flex h-[30px] items-center gap-1.5 rounded-lg border border-white/[0.09] bg-[#181B24] px-2.5 text-[11px] font-medium text-[#D6DAE6] whitespace-nowrap shrink-0 transition-colors hover:border-[#FF5516]/45 hover:text-[#FF9A70]"
+              className="inline-flex h-[32px] items-center gap-1.5 rounded-lg border border-white/[0.09] bg-[#111319] px-2.5 text-xs font-medium text-[#D6DAE6] whitespace-nowrap shrink-0 transition-colors hover:border-[#FF5516]/50 hover:text-[#FF9A70]"
               title="Inject a Q15 phase-drift anomaly into the lattice"
             >
-              <Zap className="h-3 w-3 text-[#FF7A45]" />
+              <Zap className="h-3.5 w-3.5 text-[#FF7A45]" />
               <span>Spike</span>
             </button>
 
             <button
               type="button"
               onClick={() => setTheaterMode((v) => !v)}
-              className={`inline-flex h-[30px] items-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors ${
+              className={`inline-flex h-[32px] items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
                 theaterMode
-                  ? 'border-[#FF5516]/45 bg-[#FF5516]/12 text-[#FF9A70]'
-                  : 'border-white/[0.09] bg-[#181B24] text-[#D6DAE6] hover:border-white/20 hover:text-white'
+                  ? 'border-[#FF5516]/50 bg-[#FF5516]/15 text-[#FF9A70]'
+                  : 'border-white/[0.09] bg-[#111319] text-[#D6DAE6] hover:border-white/25 hover:text-white'
               }`}
               title="Toggle full-width stage focus (T)"
             >
-              {theaterMode ? (
-                <Minimize2 className="h-3 w-3" />
-              ) : (
-                <Maximize2 className="h-3 w-3" />
-              )}
+              {theaterMode ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
               <span className="hidden sm:inline">{theaterMode ? 'Split View' : 'Focus Stage'}</span>
             </button>
           </div>
@@ -599,23 +730,134 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
             </div>
           </button>
         </div>
+
+        {/* Collapsible Persistent WebGPU Pipeline Cache Strip */}
+        {(showPipelinePanel || webgpuPrecompileStatus === 'compiling') && (
+          <div className="border-t border-white/[0.07] bg-[#13161E] px-4 py-3 sm:px-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 font-mono text-[11px] tabular-nums">
+                <span className="inline-flex items-center gap-1.5 font-semibold text-white">
+                  <CheckCircle2
+                    className={`h-3.5 w-3.5 ${
+                      webgpuPrecompileStatus === 'ready'
+                        ? 'text-emerald-400'
+                        : webgpuPrecompileStatus === 'compiling'
+                          ? 'text-amber-300'
+                          : 'text-cyan-300'
+                    }`}
+                  />
+                  Persistent WebGPU Pipeline Cache
+                </span>
+                <span aria-hidden="true" className="text-white/20">·</span>
+                <span className="text-[#9BA1B0]">
+                  {webgpuPrecompileReport
+                    ? `${webgpuPrecompileReport.adapterName} · ${
+                        webgpuPrecompileReport.supported
+                          ? `${webgpuPrecompileReport.warmedCount}/${webgpuPrecompileReport.totalKernels} kernels warm · ${
+                              webgpuPrecompileReport.persistedShaderModules
+                            } IDB shader modules (${(
+                              webgpuPrecompileReport.persistedShaderBytes / 1024
+                            ).toFixed(1)} KB) · ${webgpuPrecompileReport.probeDispatchUs.toFixed(1)} µs probe`
+                          : 'Q15 CPU parity verified (WebGPU unavailable)'
+                      }`
+                    : 'Compiling & saving WGSL shader modules to IndexedDB…'}
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {onConnectWebGpuNodeToMesh && (
+                  <button
+                    type="button"
+                    disabled={connectingWebGpuNode}
+                    onClick={() => void onConnectWebGpuNodeToMesh()}
+                    className="inline-flex h-7 items-center gap-1.5 rounded-md border border-cyan-400/35 bg-cyan-500/12 px-2.5 text-[11px] font-medium text-cyan-200 whitespace-nowrap transition-colors hover:bg-cyan-500/22 disabled:opacity-60"
+                  >
+                    <Network className="h-3 w-3" />
+                    <span>{connectingWebGpuNode ? 'Connecting Node…' : 'Attach WebGPU Node to Mesh'}</span>
+                  </button>
+                )}
+                {onPrecompileWebGpu && (
+                  <button
+                    type="button"
+                    disabled={webgpuPrecompileStatus === 'compiling'}
+                    onClick={() => void onPrecompileWebGpu(true)}
+                    className="inline-flex h-7 items-center gap-1 rounded-md border border-white/[0.1] bg-[#181A21] px-2.5 font-mono text-[11px] text-[#D6DAE6] whitespace-nowrap transition-colors hover:border-white/25 hover:text-white disabled:opacity-60"
+                  >
+                    <RefreshCw
+                      className={`h-3 w-3 ${webgpuPrecompileStatus === 'compiling' ? 'animate-spin' : ''}`}
+                    />
+                    <span>Re-compile</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setShowPipelinePanel(false)}
+                  className="inline-flex h-7 items-center rounded-md px-2 text-[11px] text-[#858B9D] transition-colors hover:text-white"
+                >
+                  Hide
+                </button>
+              </div>
+            </div>
+
+            {webgpuPrecompileReport && webgpuPrecompileReport.kernels.length > 0 && (
+              <div className="mt-2.5 grid grid-cols-1 gap-px overflow-hidden rounded-lg border border-white/[0.07] bg-white/[0.07] sm:grid-cols-2 lg:grid-cols-4">
+                {webgpuPrecompileReport.kernels.map((kernel) => {
+                  const tone =
+                    kernel.status === 'memory_hit' || kernel.status === 'storage_warmed'
+                      ? 'text-emerald-400'
+                      : kernel.status === 'compiled'
+                        ? 'text-cyan-300'
+                        : kernel.status === 'cpu_fallback'
+                          ? 'text-[#9BA1B0]'
+                          : 'text-rose-400';
+                  const statusLabel =
+                    kernel.status === 'memory_hit'
+                      ? kernel.savedToIdbModuleStore
+                        ? '● L1 + IDB'
+                        : '● L1 Warm'
+                      : kernel.status === 'storage_warmed'
+                        ? '● IDB Hydrated'
+                        : kernel.status === 'compiled'
+                          ? `● IDB Saved ${kernel.compileMs}ms`
+                          : kernel.status === 'cpu_fallback'
+                            ? '● Q15 CPU'
+                            : '✖ Error';
+                  return (
+                    <div
+                      key={kernel.cacheKey}
+                      className="flex items-center justify-between gap-2 bg-[#111319] px-3 py-2 font-mono text-[10.5px] tabular-nums"
+                    >
+                      <div className="min-w-0">
+                        <div className="truncate font-medium text-[#E4E7EF]">{kernel.label}</div>
+                        <div className="truncate text-[10px] text-[#7E8494]">
+                          {kernel.entryPoint} · {kernel.sourceHash.slice(0, 11)}
+                        </div>
+                      </div>
+                      <span className={`shrink-0 font-medium ${tone}`}>{statusLabel}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
       </section>
 
       {/* Row 2: Hero 4D Constellation Stage + Tabbed Precision Workbench Rail */}
       <div
-        className={`grid grid-cols-1 gap-4 ${
+        className={`grid grid-cols-1 items-stretch gap-5 ${
           theaterMode ? 'lg:grid-cols-1' : 'lg:grid-cols-12'
         }`}
       >
         {/* Spatial 3D/2D Stage */}
         <section
           aria-label="4D quantum constellation viewport"
-          className={`flex flex-col overflow-hidden rounded-xl border border-white/[0.08] bg-[#13151B] ${
+          className={`wb-studio-panel flex flex-col overflow-hidden rounded-xl border border-white/[0.085] bg-[#181A21]/92 ${
             theaterMode ? 'lg:col-span-1' : 'lg:col-span-8'
           }`}
         >
           {/* Stage Top Control Bar */}
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] bg-[#101218] px-3 py-2 sm:px-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.07] bg-[#13161E] px-3.5 py-2.5 sm:px-4">
             {/* Calm Segmented Status Filter Tabs with Semantic Count Accents */}
             <div
               role="tablist"
@@ -732,7 +974,7 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
           </div>
 
           {/* Unobstructed 3D WebGL / 2D Matrix Canvas */}
-          <div className="relative bg-[#07070A]">
+          <div className="relative flex-1 bg-[#07070A]">
             <ConstellationCanvas
               tiles={tiles}
               selectedTileId={selectedTile?.tileId ?? null}
@@ -751,14 +993,14 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
               externalRicciOverlay={ricciOverlay}
               heightClass={
                 theaterMode
-                  ? 'h-[58vh] sm:h-[66vh] min-h-[420px]'
-                  : 'h-[340px] sm:h-[420px] lg:h-[510px]'
+                  ? 'h-[58vh] sm:h-[66vh] min-h-[440px]'
+                  : 'h-[360px] sm:h-[440px] lg:h-[520px]'
               }
             />
           </div>
 
           {/* Stage Footer: Legend + Camera Controls + Ricci + Snapshot */}
-          <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-white/[0.06] bg-[#0F1117] px-3 py-2 sm:px-4">
+          <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-white/[0.07] bg-[#13161E] px-3.5 py-2.5 sm:px-4">
             {/* Static Legend (switches cleanly between Status and Ricci Heatmap scale) */}
             {ricciOverlay ? (
               <div className="flex items-center gap-2 font-mono text-[10.5px] text-[#9AA0B0]">
@@ -903,15 +1145,15 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
         {/* Tabbed Precision Workbench Rail (Envelope | Inspector + Hotlist | Physics & QEC) */}
         <aside
           aria-label="Viewport precision inspector and envelope controls"
-          className={`flex flex-col overflow-hidden rounded-xl border border-white/[0.08] bg-[#13151B] ${
-            theaterMode ? 'lg:col-span-1' : 'lg:col-span-4'
+          className={`wb-studio-panel flex flex-col overflow-hidden rounded-xl border border-white/[0.085] bg-[#181A21]/92 ${
+            theaterMode ? 'lg:col-span-1' : 'lg:col-span-4 lg:max-h-[626px]'
           }`}
         >
           {/* 3-Tab Switcher */}
           <div
             role="tablist"
             aria-label="Inspector tabs"
-            className="grid grid-cols-3 border-b border-white/[0.07] bg-[#0F1117]"
+            className="grid grid-cols-3 border-b border-white/[0.07] bg-[#13161E]"
           >
             <button
               type="button"
@@ -1111,18 +1353,26 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
                           }`}
                         >
                           <div className="flex items-center gap-2 min-w-0">
-                            <span
-                              className={`h-2 w-2 shrink-0 rounded-full ${
-                                tile.status === 'divergent'
-                                  ? 'bg-[#FF5516]'
-                                  : tile.status === 'resync'
-                                  ? 'bg-amber-400'
-                                  : tile.status === 'rolled_back'
-                                  ? 'bg-rose-400'
-                                  : 'bg-emerald-400'
-                              }`}
-                            />
                             <span className="font-semibold text-white">#{tile.tileId}</span>
+                            <span
+                              className={`text-[10px] font-medium uppercase ${
+                                tile.status === 'divergent'
+                                  ? 'text-[#FF8C5A]'
+                                  : tile.status === 'resync'
+                                  ? 'text-amber-300'
+                                  : tile.status === 'rolled_back'
+                                  ? 'text-rose-400'
+                                  : 'text-emerald-400'
+                              }`}
+                            >
+                              {tile.status === 'divergent'
+                                ? 'DIV'
+                                : tile.status === 'resync'
+                                ? 'RSY'
+                                : tile.status === 'rolled_back'
+                                ? 'RBK'
+                                : 'NOM'}
+                            </span>
                             <span className="truncate text-[10px] text-[#6E7485]">
                               ({tile.coord[0]},{tile.coord[1]},{tile.coord[2]},t{tile.coord[3]})
                             </span>
@@ -1189,6 +1439,35 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
                       <Zap className="h-3.5 w-3.5" />
                       Spike Anomaly
                     </button>
+                  </div>
+                </div>
+
+                {/* Envelope Preset Strip */}
+                <div className="space-y-1.5 border-t border-white/[0.06] pt-3.5">
+                  <div className="font-mono text-[10px] uppercase tracking-wider text-[#7E8494]">
+                    Envelope Profile Preset
+                  </div>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {(
+                      [
+                        { id: 'tight', label: 'Tight' },
+                        { id: 'balanced', label: 'Balanced' },
+                        { id: 'throughput', label: 'Throughput' },
+                      ] as const
+                    ).map((preset) => (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => onApplyPreset(preset.id)}
+                        className={`min-h-[34px] rounded-md border px-2 font-mono text-[11px] whitespace-nowrap transition-colors ${
+                          activePresetKey === preset.id
+                            ? 'border-[#FF5516] bg-[#FF5516] font-semibold text-white'
+                            : 'border-white/[0.08] bg-[#0B0D12] text-[#C8CCD8] hover:border-white/20 hover:text-white'
+                        }`}
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
                   </div>
                 </div>
 
@@ -1430,12 +1709,12 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
         </aside>
       </div>
 
-      {/* Row 4: Lower Analytical Telemetry Row (WebGPU Telemetry + Speculative Decoding) */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+      {/* Row 3: Lower Analytical Telemetry Row (WebGPU Telemetry + Speculative Decoding) */}
+      <div className="grid grid-cols-1 items-stretch gap-5 lg:grid-cols-12">
         {/* Left: WebGPU Pipeline Telemetry with 3 analytical views */}
         <section
           aria-label="WebGPU pipeline telemetry graph"
-          className="rounded-xl border border-white/[0.08] bg-[#13151B] p-4 lg:col-span-7"
+          className="wb-studio-panel rounded-xl border border-white/[0.085] bg-[#181A21]/92 p-4 sm:p-5 lg:col-span-7"
         >
           <WebGpuTelemetryGraph
             title="WebGPU Pipeline Telemetry"
@@ -1500,7 +1779,7 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
         {/* Right: Interactive Quantum Speculative Decoding (Top-4 Syndrome Futures) */}
         <section
           aria-label="Quantum speculative decoding branches"
-          className="flex flex-col justify-between rounded-xl border border-white/[0.08] bg-[#13151B] p-4 lg:col-span-5"
+          className="wb-studio-panel flex flex-col justify-between rounded-xl border border-white/[0.085] bg-[#181A21]/92 p-4 sm:p-5 lg:col-span-5"
         >
           <div>
             <div className="mb-3 flex flex-wrap items-start justify-between gap-2">

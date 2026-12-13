@@ -2,9 +2,11 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   Check,
+  CheckCircle2,
   Code2,
   Compass,
   Copy,
+  Cpu,
   Flame,
   Layers,
   Network,
@@ -40,6 +42,9 @@ import { FtqcBackwardsPanel, type ImportedMeshTelemetrySignal } from './FtqcBack
 import type { UniversalDomainId } from '../engine/agentJepaFabric';
 import type { JepaTeachResult } from '../engine/leanWikiEngine';
 import type { ArchitectureSolution, BackwardsTargetSpec } from '../engine/megascaleArchitectEngine';
+import type { WebGpuPrecompileReport } from '../engine/webgpuPipelineCache';
+import { useNodeTelemetryFlashes } from '../hooks/useNodeTelemetryFlashes';
+import type { MeshTelemetrySyncReport } from '../store/simulationStore';
 
 interface MeshSupercomputerViewProps {
   userProfile: UserProfileDoc | null;
@@ -68,6 +73,14 @@ interface MeshSupercomputerViewProps {
   stressProgress: number;
   onRunDecoderStress: (params: MwpmVsJepaStressParams) => Promise<void>;
   onRewarmShaderCache?: () => void;
+  webgpuPrecompileStatus?: 'idle' | 'compiling' | 'ready' | 'cpu_fallback';
+  webgpuPrecompileReport?: WebGpuPrecompileReport | null;
+  meshTelemetryVerification?: MeshTelemetrySyncReport | null;
+  connectingWebGpuNode?: boolean;
+  verifyingTelemetrySync?: boolean;
+  onPrecompileWebGpu?: (forceRecompile?: boolean) => Promise<unknown> | void;
+  onConnectWebGpuNode?: () => Promise<unknown> | void;
+  onVerifyTelemetrySync?: () => Promise<unknown> | void;
   onDeployFtqcToMesh?: (solution: ArchitectureSolution, spec: BackwardsTargetSpec) => Promise<void>;
   onPublishWikiPaper?: (paper: WikiPaperDoc) => Promise<void>;
   onOpenPublishedWikiPaper?: (paperId: string) => void;
@@ -104,6 +117,14 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
   stressProgress,
   onRunDecoderStress,
   onRewarmShaderCache,
+  webgpuPrecompileStatus = 'idle',
+  webgpuPrecompileReport = null,
+  meshTelemetryVerification = null,
+  connectingWebGpuNode = false,
+  verifyingTelemetrySync = false,
+  onPrecompileWebGpu,
+  onConnectWebGpuNode,
+  onVerifyTelemetrySync,
   onDeployFtqcToMesh,
   onPublishWikiPaper,
   onOpenPublishedWikiPaper,
@@ -143,6 +164,8 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
     });
     setMeshMode('ftqc_solver');
   };
+
+  const { nodeFlashes, fleetSummary } = useNodeTelemetryFlashes(fleetNodes);
 
   const selectedPatch = useMemo(
     () =>
@@ -241,9 +264,9 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
   const hasAnyFaults = superState.anySyndromeDecoding || superState.anyThresholdBreached;
 
   return (
-    <div className="mx-auto grid max-w-[1440px] grid-cols-1 gap-4 px-4 py-4 sm:px-6 sm:py-5">
+    <div className="grid grid-cols-1 gap-5">
       {/* ROW 1: Unified Command Header + 5-Cell Hairline Telemetry Grid */}
-      <header className="grid grid-cols-1 gap-3">
+      <header className="wb-studio-panel grid grid-cols-1 gap-3 rounded-xl border border-white/[0.085] bg-[#181A21]/92 p-4 sm:p-5">
         <div className="grid grid-cols-1 items-center gap-3 md:grid-cols-[minmax(0,1fr)_auto]">
           <div className="flex min-w-0 items-center gap-3">
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#FF5516]/35 bg-[#FF5516]/12 text-[#FF5516]">
@@ -286,6 +309,34 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
               >
                 <ShieldCheck className="h-3.5 w-3.5" />
                 QEC Heal
+              </button>
+            )}
+            {onConnectWebGpuNode && (
+              <button
+                type="button"
+                disabled={connectingWebGpuNode}
+                onClick={() => void onConnectWebGpuNode()}
+                title="Pre-compile WebGPU pipelines, connect a new WebGPU QPU node to the active mesh, and verify telemetry sync"
+                className="inline-flex min-h-[40px] sm:min-h-0 items-center gap-1.5 rounded-lg border border-cyan-400/40 bg-cyan-500/12 px-3 py-1.5 text-xs font-semibold text-cyan-200 transition-colors hover:bg-cyan-500/22 disabled:opacity-60 whitespace-nowrap"
+              >
+                <Cpu className={`h-3.5 w-3.5 text-cyan-300 ${connectingWebGpuNode ? 'animate-pulse' : ''}`} />
+                {connectingWebGpuNode ? 'Connecting WebGPU…' : 'Connect WebGPU Node'}
+              </button>
+            )}
+            {onVerifyTelemetrySync && (
+              <button
+                type="button"
+                disabled={verifyingTelemetrySync}
+                onClick={() => void onVerifyTelemetrySync()}
+                title="Run live WebGPU parity, shader cache, and active mesh telemetry sync verification"
+                className="inline-flex min-h-[40px] sm:min-h-0 items-center gap-1.5 rounded-lg border border-white/10 bg-[#16181F] px-3 py-1.5 text-xs font-medium text-[#D6DAE6] transition-colors hover:border-emerald-400/40 hover:text-white disabled:opacity-60 whitespace-nowrap"
+              >
+                <CheckCircle2
+                  className={`h-3.5 w-3.5 ${
+                    meshTelemetryVerification?.verified ? 'text-emerald-400' : 'text-[#8C919F]'
+                  }`}
+                />
+                {verifyingTelemetrySync ? 'Verifying…' : 'Verify Sync'}
               </button>
             )}
             <button
@@ -363,7 +414,7 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
         /* 5-Cell Hairline Telemetry Strip (Always Visible, Zero Overlap) */
         <div className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-white/[0.08] bg-white/[0.08] sm:grid-cols-3 lg:grid-cols-5">
           <div
-            className={`wb-telemetry-card bg-[#151820] px-3.5 py-2.5 ${
+            className={`wb-telemetry-card wb-telemetry-flash-card bg-[#151820] px-3.5 py-2.5 ${
               syncBusy
                 ? 'wb-telemetry-card--pinging'
                 : syncSettled
@@ -371,12 +422,46 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
                   : ''
             }`}
           >
-            <div className="font-mono text-[10px] uppercase tracking-wider text-[#8C919F]">
-              Online QPUs
+            {fleetSummary.flash && (
+              <span
+                key={`fleet-qpu-${fleetSummary.flash.seq}`}
+                aria-hidden="true"
+                className={`wb-telemetry-flash-overlay wb-telemetry-flash-overlay--${fleetSummary.flash.tone}`}
+              />
+            )}
+            <div className="relative z-10 flex items-center justify-between gap-1 font-mono text-[10px] uppercase tracking-wider text-[#8C919F]">
+              <span>Online QPUs</span>
+              {fleetNodes.length > 0 && (
+                <span
+                  key={fleetSummary.flash?.t1Tone ? `ft1-${fleetSummary.flash.seq}` : 'ft1-idle'}
+                  className={`tabular-nums ${
+                    fleetSummary.flash?.t1Tone === 'improve'
+                      ? 'wb-metric-flash-improve text-emerald-300'
+                      : fleetSummary.flash?.t1Tone === 'degrade'
+                        ? 'wb-metric-flash-degrade text-rose-300'
+                        : 'text-[#9BA1B0]'
+                  }`}
+                >
+                  T1 {Math.round(fleetSummary.meanT1Us)}µs
+                </span>
+              )}
             </div>
-            <div className="mt-0.5 font-mono tabular-nums text-sm font-semibold text-white">
-              {superState.syncedNodeCount}
-              <span className="text-[#8C919F]">/{superState.totalNodesCount}</span>
+            <div className="relative z-10 mt-0.5 flex items-baseline justify-between gap-2 font-mono tabular-nums">
+              <span className="text-sm font-semibold text-white">
+                {superState.syncedNodeCount}
+                <span className="text-[#8C919F]">/{superState.totalNodesCount}</span>
+              </span>
+              {fleetSummary.flash && fleetSummary.flash.t1DeltaUs !== 0 && (
+                <span
+                  key={`ft1d-${fleetSummary.flash.seq}`}
+                  className={`wb-delta-pop text-[10px] font-medium ${
+                    fleetSummary.flash.t1Tone === 'improve' ? 'text-emerald-400' : 'text-amber-300'
+                  }`}
+                >
+                  {fleetSummary.flash.t1DeltaUs > 0 ? '+' : ''}
+                  {fleetSummary.flash.t1DeltaUs.toFixed(0)}µs
+                </span>
+              )}
             </div>
           </div>
           <div
@@ -392,15 +477,49 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
             </div>
           </div>
           <div
-            className={`wb-telemetry-card bg-[#151820] px-3.5 py-2.5 ${
+            className={`wb-telemetry-card wb-telemetry-flash-card bg-[#151820] px-3.5 py-2.5 ${
               syncBusy ? 'wb-telemetry-card--pinging' : ''
             }`}
           >
-            <div className="font-mono text-[10px] uppercase tracking-wider text-[#8C919F]">
-              Composite Distance
+            {fleetSummary.flash && fleetSummary.flash.errTone && (
+              <span
+                key={`fleet-err-${fleetSummary.flash.seq}`}
+                aria-hidden="true"
+                className={`wb-telemetry-flash-overlay wb-telemetry-flash-overlay--${fleetSummary.flash.errTone}`}
+              />
+            )}
+            <div className="relative z-10 flex items-center justify-between gap-1 font-mono text-[10px] uppercase tracking-wider text-[#8C919F]">
+              <span>Distance · 2Q Err</span>
+              {fleetSummary.flash && fleetSummary.flash.errDeltaPct !== 0 && (
+                <span
+                  key={`ferrd-${fleetSummary.flash.seq}`}
+                  className={`wb-delta-pop tabular-nums font-medium ${
+                    fleetSummary.flash.errTone === 'improve' ? 'text-emerald-400' : 'text-rose-300'
+                  }`}
+                >
+                  {fleetSummary.flash.errDeltaPct > 0 ? '+' : ''}
+                  {fleetSummary.flash.errDeltaPct.toFixed(2)}%
+                </span>
+              )}
             </div>
-            <div className="mt-0.5 font-mono tabular-nums text-sm font-semibold text-white">
-              d={superState.compositeDistance}
+            <div className="relative z-10 mt-0.5 flex items-baseline justify-between gap-2 font-mono tabular-nums">
+              <span className="text-sm font-semibold text-white">
+                d={superState.compositeDistance}
+              </span>
+              {fleetNodes.length > 0 && (
+                <span
+                  key={fleetSummary.flash?.errTone ? `ferr-${fleetSummary.flash.seq}` : 'ferr-idle'}
+                  className={`text-[11px] font-medium ${
+                    fleetSummary.flash?.errTone === 'improve'
+                      ? 'wb-metric-flash-improve text-emerald-300'
+                      : fleetSummary.flash?.errTone === 'degrade'
+                        ? 'wb-metric-flash-degrade text-rose-300'
+                        : 'text-[#A1A7B5]'
+                  }`}
+                >
+                  {(fleetSummary.meanGateErr2Q * 100).toFixed(2)}%
+                </span>
+              )}
             </div>
           </div>
           <div
@@ -480,15 +599,17 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
                     ) : null}
                     <span>
                       {gpu.shaderCacheStatus === 'cached'
-                        ? `CACHED · ${gpu.shaderCacheHits} hits`
+                        ? webgpuPrecompileReport?.persistedShaderModules
+                          ? `IDB · ${webgpuPrecompileReport.persistedShaderModules} MODS`
+                          : `CACHED · ${gpu.shaderCacheHits} hits`
                         : isWarming
                           ? gpu.shaderWarmedFromStorage
-                            ? 'WARMING · BYPASS'
+                            ? 'WARMING · IDB'
                             : 'WARMING'
                           : gpu.shaderCacheStatus === 'cpu_fallback'
                             ? 'CPU PARITY'
                             : gpu.shaderWarmedFromStorage
-                              ? 'MANIFEST WARM'
+                              ? 'IDB WARM'
                               : 'COLD'}
                     </span>
                   </span>
@@ -499,7 +620,7 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
                   </span>
                   <span className="text-[10px] text-[#8C919F]">
                     {gpu.shaderCacheStatus === 'cached' && gpu.shaderWarmedFromStorage
-                      ? '0ms compile · bypassed'
+                      ? '0ms stall · IDB'
                       : gpu.shaderCompileMs > 0
                         ? `${gpu.shaderCompileMs}ms init`
                         : '0ms stall'}
@@ -509,6 +630,87 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
             );
           })()}
         </div>
+        )}
+
+        {meshMode === 'cluster' && meshTelemetryVerification && (
+          <div className="border-t border-white/[0.07] pt-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 font-mono text-[11px] tabular-nums">
+                <span
+                  className={`font-semibold ${
+                    meshTelemetryVerification.verified ? 'text-emerald-400' : 'text-amber-300'
+                  }`}
+                >
+                  {meshTelemetryVerification.verified
+                    ? '● Telemetry Sync Verified'
+                    : '▲ Telemetry Sync Partial'}
+                </span>
+                <span aria-hidden="true" className="text-white/20">·</span>
+                <span className="text-white">{meshTelemetryVerification.backendId}</span>
+                <span aria-hidden="true" className="text-white/20">·</span>
+                <span className="text-[#9BA1B0]">
+                  {meshTelemetryVerification.meshLabel} ({meshTelemetryVerification.syncedNodes}/
+                  {meshTelemetryVerification.totalNodes} synced)
+                </span>
+                <span aria-hidden="true" className="text-white/20">·</span>
+                <span className="text-cyan-300">
+                  {meshTelemetryVerification.adapterName}
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {onPrecompileWebGpu && (
+                  <button
+                    type="button"
+                    disabled={webgpuPrecompileStatus === 'compiling'}
+                    onClick={() => void onPrecompileWebGpu(true)}
+                    className="inline-flex h-7 items-center gap-1 rounded-md border border-white/[0.1] bg-[#151820] px-2.5 font-mono text-[10.5px] text-[#D6DAE6] whitespace-nowrap transition-colors hover:border-white/25 hover:text-white disabled:opacity-60"
+                  >
+                    <RefreshCw
+                      className={`h-3 w-3 ${webgpuPrecompileStatus === 'compiling' ? 'animate-spin' : ''}`}
+                    />
+                    <span>
+                      {webgpuPrecompileReport
+                        ? `Re-compile (${webgpuPrecompileReport.warmedCount}/${webgpuPrecompileReport.totalKernels})`
+                        : 'Pre-compile Shaders'}
+                    </span>
+                  </button>
+                )}
+                {onVerifyTelemetrySync && (
+                  <button
+                    type="button"
+                    disabled={verifyingTelemetrySync}
+                    onClick={() => void onVerifyTelemetrySync()}
+                    className="inline-flex h-7 items-center gap-1 rounded-md border border-emerald-500/35 bg-emerald-500/10 px-2.5 font-mono text-[10.5px] text-emerald-200 whitespace-nowrap transition-colors hover:bg-emerald-500/20 disabled:opacity-60"
+                  >
+                    <CheckCircle2 className="h-3 w-3" />
+                    <span>{verifyingTelemetrySync ? 'Verifying…' : 'Re-verify'}</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="mt-2.5 grid grid-cols-1 gap-px overflow-hidden rounded-lg border border-white/[0.08] bg-white/[0.08] sm:grid-cols-2 lg:grid-cols-5">
+              {meshTelemetryVerification.checks.map((chk) => (
+                <div
+                  key={chk.id}
+                  className="bg-[#12141B] px-3 py-2 font-mono text-[10.5px] tabular-nums"
+                >
+                  <div className="flex items-center justify-between gap-1.5">
+                    <span className="truncate text-[#8C919F]">{chk.label}</span>
+                    <span
+                      className={`shrink-0 font-semibold ${
+                        chk.passed ? 'text-emerald-400' : 'text-amber-300'
+                      }`}
+                    >
+                      {chk.passed ? 'PASS' : 'WARN'}
+                    </span>
+                  </div>
+                  <div className="mt-0.5 truncate text-[#E4E7EF]">{chk.detail}</div>
+                </div>
+              ))}
+            </div>
+          </div>
         )}
       </header>
 
@@ -556,39 +758,81 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
         {/* Right QEC & Bit-Flip Inspector Console */}
         <aside className="grid grid-rows-[auto_1fr] overflow-hidden rounded-xl border border-white/[0.08] bg-[#151820]">
           {/* Section A: Target Control & Bit-Flip Dispatch */}
-          <div className="grid grid-cols-1 gap-3 border-b border-white/[0.07] p-4">
-            <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
-              <div className="min-w-0">
-                <div className="truncate text-sm font-semibold text-white">
-                  {selectedPatch ? selectedPatch.backendId : 'No Node Selected'}
-                </div>
-                {selectedPatch && (
-                  <p className="mt-0.5 truncate font-mono text-[10.5px] text-[#8C919F]">
-                    {selectedPatch.providerName} · [[{selectedPatch.dataQubitCount},1,{selectedPatch.distance}]]
-                    {selectedFleetNode ? ` · T1 ${selectedFleetNode.t1Us}µs` : ''}
-                  </p>
+          {(() => {
+            const selFlash = selectedFleetNode ? nodeFlashes[selectedFleetNode.id] : undefined;
+            return (
+              <div className="wb-telemetry-flash-card grid grid-cols-1 gap-3 border-b border-white/[0.07] p-4">
+                {selFlash && (
+                  <span
+                    key={`sel-flash-${selFlash.seq}`}
+                    aria-hidden="true"
+                    className={`wb-telemetry-flash-overlay wb-telemetry-flash-overlay--${selFlash.tone}`}
+                  />
                 )}
-              </div>
-              {selectedPatch && (
-                <span
-                  className={`font-mono text-xs font-semibold whitespace-nowrap ${
-                    selectedPatch.thresholdBreached
-                      ? 'text-rose-400'
-                      : selectedPatch.violatedCount > 0
-                        ? 'text-amber-300'
-                        : selectedPatch.logicalParity === 1
-                          ? 'text-[#FF875A]'
-                          : 'text-emerald-400'
-                  }`}
-                >
-                  {selectedPatch.thresholdBreached
-                    ? '✖ BREACH'
-                    : selectedPatch.violatedCount > 0
-                      ? `▲ ${selectedPatch.violatedCount} SYN`
-                      : `● |${selectedPatch.logicalParity}⟩_L`}
-                </span>
-              )}
-            </div>
+                <div className="relative z-10 grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
+                  <div className="min-w-0">
+                    <div className="truncate text-sm font-semibold text-white">
+                      {selectedPatch ? selectedPatch.backendId : 'No Node Selected'}
+                    </div>
+                    {selectedPatch && (
+                      <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 font-mono text-[10.5px] tabular-nums text-[#8C919F]">
+                        <span className="truncate">
+                          {selectedPatch.providerName} · [[{selectedPatch.dataQubitCount},1,
+                          {selectedPatch.distance}]]
+                        </span>
+                        {selectedFleetNode && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span
+                              key={selFlash?.t1Tone ? `sel-t1-${selFlash.seq}` : 'sel-t1-idle'}
+                              className={
+                                selFlash?.t1Tone === 'improve'
+                                  ? 'wb-metric-flash-improve font-medium text-emerald-300'
+                                  : selFlash?.t1Tone === 'degrade'
+                                    ? 'wb-metric-flash-degrade font-medium text-rose-300'
+                                    : 'text-[#B8BDC9]'
+                              }
+                            >
+                              T1 {selectedFleetNode.t1Us}µs
+                            </span>
+                            <span aria-hidden="true">·</span>
+                            <span
+                              key={selFlash?.errTone ? `sel-err-${selFlash.seq}` : 'sel-err-idle'}
+                              className={
+                                selFlash?.errTone === 'improve'
+                                  ? 'wb-metric-flash-improve font-medium text-emerald-300'
+                                  : selFlash?.errTone === 'degrade'
+                                    ? 'wb-metric-flash-degrade font-medium text-rose-300'
+                                    : 'text-[#B8BDC9]'
+                              }
+                            >
+                              {(selectedFleetNode.gateErr2Q * 100).toFixed(2)}%
+                            </span>
+                          </>
+                        )}
+                      </p>
+                    )}
+                  </div>
+                  {selectedPatch && (
+                    <span
+                      className={`font-mono text-xs font-semibold whitespace-nowrap ${
+                        selectedPatch.thresholdBreached
+                          ? 'text-rose-400'
+                          : selectedPatch.violatedCount > 0
+                            ? 'text-amber-300'
+                            : selectedPatch.logicalParity === 1
+                              ? 'text-[#FF875A]'
+                              : 'text-emerald-400'
+                      }`}
+                    >
+                      {selectedPatch.thresholdBreached
+                        ? '✖ BREACH'
+                        : selectedPatch.violatedCount > 0
+                          ? `▲ ${selectedPatch.violatedCount} SYN`
+                          : `● |${selectedPatch.logicalParity}⟩_L`}
+                    </span>
+                  )}
+                </div>
 
             <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
               <div className="grid grid-cols-2 rounded-lg border border-white/10 bg-[#101217] p-0.5">
@@ -678,7 +922,9 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
                 )}
               </div>
             )}
-          </div>
+              </div>
+            );
+          })()}
 
           {/* Section B: Tabbed Stabilizer Lattice / JEPA vs MWPM / Live Stream */}
           <div className="grid grid-rows-[auto_1fr]">
@@ -1328,18 +1574,29 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
               {superState.patches.map((patch) => {
                 const fn = fleetNodes.find((n) => n.id === patch.nodeId);
                 const isSel = patch.nodeId === selectedPatch?.nodeId;
+                const flash = fn ? nodeFlashes[fn.id] : undefined;
+                const flashRingClass = flash
+                  ? `wb-telemetry-flash-card--${flash.tone}`
+                  : '';
                 return (
                   <button
                     key={patch.nodeId}
                     type="button"
                     onClick={() => onSelectNode(patch.nodeId)}
-                    className={`rounded-lg border px-3 py-2.5 text-left transition-colors ${
+                    className={`wb-telemetry-card wb-telemetry-flash-card rounded-lg border px-3 py-2.5 text-left transition-colors ${flashRingClass} ${
                       isSel
                         ? 'border-cyan-400/55 bg-[#1D222D]'
                         : 'border-white/[0.07] bg-[#101217] hover:border-white/20'
                     }`}
                   >
-                    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
+                    {flash && (
+                      <span
+                        key={`node-flash-${patch.nodeId}-${flash.seq}`}
+                        aria-hidden="true"
+                        className={`wb-telemetry-flash-overlay wb-telemetry-flash-overlay--${flash.tone}`}
+                      />
+                    )}
+                    <div className="relative z-10 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
                       <span className="truncate text-xs font-semibold text-white">
                         {patch.backendId}
                       </span>
@@ -1361,15 +1618,65 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
                             : `|${patch.logicalParity}⟩_L`}
                       </span>
                     </div>
-                    <div className="mt-1 truncate font-mono text-[10px] text-[#8C919F]">
+                    <div className="relative z-10 mt-1 truncate font-mono text-[10px] text-[#8C919F]">
                       {patch.providerName} · [[{patch.dataQubitCount},1,{patch.distance}]]
                     </div>
-                    <div className="mt-1 flex items-center justify-between font-mono tabular-nums text-[10px] text-[#8C919F]">
-                      <span>
-                        {fn ? `T1 ${fn.t1Us}µs · ${(fn.gateErr2Q * 100).toFixed(2)}%` : `d=${patch.distance}`}
-                      </span>
+                    <div className="relative z-10 mt-1 flex items-center justify-between gap-2 font-mono tabular-nums text-[10px] text-[#8C919F]">
+                      {fn ? (
+                        <span className="flex flex-wrap items-center gap-x-1.5">
+                          <span
+                            key={flash?.t1Tone ? `nt1-${fn.id}-${flash.seq}` : `nt1-${fn.id}`}
+                            className={
+                              flash?.t1Tone === 'improve'
+                                ? 'wb-metric-flash-improve font-medium text-emerald-300'
+                                : flash?.t1Tone === 'degrade'
+                                  ? 'wb-metric-flash-degrade font-medium text-rose-300'
+                                  : ''
+                            }
+                          >
+                            T1 {fn.t1Us}µs
+                            {flash && flash.t1DeltaUs !== 0 && (
+                              <span
+                                key={`nt1d-${fn.id}-${flash.seq}`}
+                                className={`wb-delta-pop ml-1 ${
+                                  flash.t1Tone === 'improve' ? 'text-emerald-400' : 'text-amber-300'
+                                }`}
+                              >
+                                {flash.t1DeltaUs > 0 ? '+' : ''}
+                                {flash.t1DeltaUs.toFixed(0)}
+                              </span>
+                            )}
+                          </span>
+                          <span aria-hidden="true">·</span>
+                          <span
+                            key={flash?.errTone ? `nerr-${fn.id}-${flash.seq}` : `nerr-${fn.id}`}
+                            className={
+                              flash?.errTone === 'improve'
+                                ? 'wb-metric-flash-improve font-medium text-emerald-300'
+                                : flash?.errTone === 'degrade'
+                                  ? 'wb-metric-flash-degrade font-medium text-rose-300'
+                                  : ''
+                            }
+                          >
+                            {(fn.gateErr2Q * 100).toFixed(2)}%
+                            {flash && flash.errDeltaPct !== 0 && (
+                              <span
+                                key={`nerrd-${fn.id}-${flash.seq}`}
+                                className={`wb-delta-pop ml-1 ${
+                                  flash.errTone === 'improve' ? 'text-emerald-400' : 'text-rose-300'
+                                }`}
+                              >
+                                {flash.errDeltaPct > 0 ? '+' : ''}
+                                {flash.errDeltaPct.toFixed(2)}%
+                              </span>
+                            )}
+                          </span>
+                        </span>
+                      ) : (
+                        <span>d={patch.distance}</span>
+                      )}
                       {typeof patch.probeRttMs === 'number' && patch.probeReachable && (
-                        <span className="text-cyan-300">{patch.probeRttMs}ms</span>
+                        <span className="shrink-0 text-cyan-300">{patch.probeRttMs}ms</span>
                       )}
                     </div>
                   </button>
