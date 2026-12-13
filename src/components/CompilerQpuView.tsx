@@ -1,4 +1,5 @@
 import React, { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import { buildApiHeaders } from '../lib/authHeaders';
 import {
   Check,
   ChevronDown,
@@ -481,10 +482,7 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
       );
       const res = await fetch('/api/qpu/submit', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-wb-session-id': getWorkbenchSessionId(),
-        },
+        headers: await buildApiHeaders(),
         body: JSON.stringify({
           providerId: qpuConnection.providerId,
           backendId: qpuConnection.backendId,

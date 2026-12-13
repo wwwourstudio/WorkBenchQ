@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { buildApiHeaders } from '../lib/authHeaders';
 import {
   Activity,
   ArrowRight,
@@ -599,10 +600,7 @@ export const QuantumHardwareView: React.FC<QuantumHardwareViewProps> = ({
     try {
       const resp = await fetch('/api/qpu/submit', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-wb-session-id': getWorkbenchSessionId(),
-        },
+        headers: await buildApiHeaders(),
         body: JSON.stringify({
           providerId: primary.providerId,
           backendId: primary.backendId,

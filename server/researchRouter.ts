@@ -8,7 +8,8 @@ import {
 } from './jepaResearchEngine.ts';
 import { compileAndAutoRepairLean, detectLakeBinary } from './leanCompilerRepair.ts';
 import { searchLocalKnowledgeBm25 } from './localKnowledgeIndex.ts';
-import { getSessionScope, signSandboxPayload } from './security.ts';
+import { getFirebaseUser, requireFirebaseUser } from './firebaseAuth.ts';
+import { getSessionScope, hasConfiguredSigningSecret, signSandboxPayload } from './security.ts';
 
 const ALLOWED_RESEARCH_AGENTS = new Set([
   'deep-research-preview-04-2026',
@@ -264,7 +265,11 @@ export function createResearchRouter(
     res.json(result);
   });
 
-  router.post('/billing/sandbox-entitlement', researchRateLimiter, (req, res) => {
+  router.post('/billing/sandbox-entitlement', researchRateLimiter, requireFirebaseUser(), (req, res) => {
+    if (!hasConfiguredSigningSecret() && process.env.NODE_ENV === 'production') {
+      res.status(503).json({ error: 'Billing signing is not configured on this server.' });
+      return;
+    }
     const body = req.body as {
       action?: unknown;
       uid?: unknown;
@@ -275,9 +280,8 @@ export function createResearchRouter(
     };
 
     const action = typeof body?.action === 'string' ? body.action.trim() : '';
-    const uid = typeof body?.uid === 'string' && /^[a-zA-Z0-9_-]{4,128}$/.test(body.uid)
-      ? body.uid
-      : getSessionScope(req);
+    // Entitlements are always issued for the authenticated caller, never a client-supplied uid.
+    const uid = getFirebaseUser(res)!.uid;
     const issuedAtMs = Date.now();
 
     if (action === 'select_plan') {

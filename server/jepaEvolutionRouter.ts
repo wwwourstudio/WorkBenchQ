@@ -1,3 +1,4 @@
+import { requireFirebaseUser } from './firebaseAuth.ts';
 import express from 'express';
 import type { NextFunction, Request, Response, Router } from 'express';
 import crypto from 'crypto';
@@ -470,13 +471,8 @@ export function createJepaEvolutionSubsystem(
     res.json(engine.getSnapshot());
   });
 
-  router.post('/cycle', cycleLimiter, (req, res) => {
-    const rawSession = req.header('x-wb-session-id');
-    const sessionId = typeof rawSession === 'string' ? rawSession.trim() : '';
-    if (!sessionId || sessionId === 'anon' || sessionId.length < 8 || sessionId.length > 128) {
-      res.status(401).json({ error: 'Valid WorkBenchQ session header required.' });
-      return;
-    }
+  // Evaluating a cycle mutates shared server-wide policy state, so require a signed-in user.
+  router.post('/cycle', cycleLimiter, requireFirebaseUser(), (_req, res) => {
     // Client cannot pass custom policy overrides; server evaluates strictly from observed telemetry.
     const snapshot = engine.evaluateAll(true);
     res.setHeader('Cache-Control', 'no-store');
