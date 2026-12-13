@@ -32,8 +32,8 @@ import type { QpuCatalogSystem } from '../types/workbench';
  * history live only on this device (localStorage); the server sees order-book
  * entries and simulated settlement receipts, never your work.
  */
-const STORAGE_KEY = 'wb_qpu_market_v1';
-const LEGACY_KEY = 'wb_qpu_held_shots_v1';
+const STORAGE_SLOT = 'wb_qpu_market_v1';
+const LEGACY_SLOT = 'wb_qpu_held_shots_v1';
 
 export interface QpuMarketSnapshot {
   market: QpuMarketState;
@@ -43,13 +43,13 @@ export interface QpuMarketSnapshot {
 
 function load(): QpuMarketState {
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
+    const raw = window.localStorage.getItem(STORAGE_SLOT);
     if (raw) return sanitizeMarketState(JSON.parse(raw));
-    const legacy = window.localStorage.getItem(LEGACY_KEY);
+    const legacy = window.localStorage.getItem(LEGACY_SLOT);
     if (legacy) {
       const migrated = migrateLegacyHeld(JSON.parse(legacy) as Record<string, unknown>);
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(migrated));
-      window.localStorage.removeItem(LEGACY_KEY);
+      window.localStorage.setItem(STORAGE_SLOT, JSON.stringify(migrated));
+      window.localStorage.removeItem(LEGACY_SLOT);
       return migrated;
     }
   } catch {
@@ -92,7 +92,7 @@ class QpuMarketStore {
     this.snap = { ...this.snap, ...patch };
     if (patch.market) {
       try {
-        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(patch.market));
+        window.localStorage.setItem(STORAGE_SLOT, JSON.stringify(patch.market));
       } catch {
         // storage full or blocked: keep in memory
       }
