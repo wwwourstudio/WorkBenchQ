@@ -111,6 +111,7 @@ import {
   toZeptoEnvelope,
   type ZeptoWindowReceipt,
 } from '../engine/zeptoReceiptClient';
+import { submitVerifiedWindow } from '../services/kernelsService';
 import { jepaModuleEvolution } from '../engine/jepaModuleEvolution';
 import { isStudioModuleId } from '../engine/jepaModuleRegistry';
 import { createJournalEntry } from '../engine/formalMath';
@@ -1557,6 +1558,11 @@ class SimulationStore {
         const current = this.state.sealedWindows.find((w) => w.windowId === header.windowId);
         // A chaos action may already have marked this window; do not overwrite that.
         if (current && current.verificationValid) this.patchWindow(header.windowId, outcome);
+        // A verified receipt on a window the guardrail auditor passed may uncover a Kernel of Truth.
+        if (receipt && outcome.snarkStatus === 'verified' && current) {
+          const guardrailPassed = current.verificationValid && !current.tampered && !current.byzantineInjected;
+          void submitVerifiedWindow(receipt, guardrailPassed);
+        }
       })
       .finally(() => {
         this.zeptoInFlight = false;

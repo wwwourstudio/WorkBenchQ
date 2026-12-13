@@ -158,6 +158,7 @@ import { jepaModuleEvolution } from './engine/jepaModuleEvolution';
 import { JepaModuleShell, useJepaEvolutionSnapshot } from './components/JepaModuleShell';
 import { JepaInspectorDrawer } from './components/JepaInspectorDrawer';
 import { JepaReleasesView } from './components/JepaReleasesView';
+import { onKernelDiscovered, type KernelDiscovery } from './services/kernelsService.ts';
 
 const CommandPalette = lazy(() =>
   import('./components/CommandPalette').then((m) => ({ default: m.CommandPalette })),
@@ -167,6 +168,10 @@ const AuthModal = lazy(() =>
 );
 const PricingModal = lazy(() =>
   import('./components/PricingModal').then((m) => ({ default: m.PricingModal })),
+);
+const KernelsOfTruthView = lazy(() => import('./components/kernels/KernelsOfTruthView.tsx'));
+const KernelDiscoveryModal = lazy(() =>
+  import('./components/kernels/KernelDiscoveryModal.tsx').then((m) => ({ default: m.KernelDiscoveryModal })),
 );
 
 const PREFS_STORAGE_KEY = 'workbench_user_prefs_v1';
@@ -181,6 +186,7 @@ const VALID_NAV_TABS = new Set<NavTab>([
   'compiler',
   'audit',
   'releases',
+  'kernels',
   'account',
 ]);
 
@@ -261,6 +267,13 @@ export default function App() {
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authModalMode, setAuthModalMode] = useState<'signin' | 'signup'>('signin');
   const [authReason, setAuthReason] = useState<string | null>(null);
+  // Kernels of Truth: discoveries waiting to be celebrated, and the kernel the hub should focus.
+  const [kernelDiscoveries, setKernelDiscoveries] = useState<KernelDiscovery[]>([]);
+  const [focusKernelId, setFocusKernelId] = useState<string | null>(null);
+  useEffect(
+    () => onKernelDiscovered((d) => setKernelDiscoveries((q) => (q.some((x) => x.kernel.id === d.kernel.id) ? q : [...q, d]))),
+    [],
+  );
   const [pricingOpen, setPricingOpen] = useState(false);
   const [sandboxBillingMode, setSandboxBillingMode] = useState(false);
 
@@ -366,6 +379,7 @@ export default function App() {
       neural: 'Q15 JEPA Neural Engine & OpenAI Math Lean 4 | WorkBenchQ',
       audit: 'Lean 4 Proof, Sweeps CLI & 200k Stress | WorkBenchQ',
       releases: 'JEPA Releases, Changelist & Backups | WorkBenchQ',
+      kernels: 'Kernels of Truth – Verified Discoveries & Bounties | WorkBenchQ',
       account: 'Account, QPU Systems & Settings | WorkBenchQ',
     };
     document.title = TAB_TITLES[activeTab] ?? TAB_TITLES.chat;
@@ -2334,6 +2348,7 @@ export default function App() {
       { id: 'nav-compiler', label: 'Go to Compiler & QPU', detail: 'OpenQASM, Cirq, Bloch Sphere & QEC (Alt+6)', run: () => handleSelectTab('compiler') },
       { id: 'nav-neural', label: 'Go to JEPA & Neural Engine', detail: 'Agent-JEPA, OpenAI Math Lean 4, SimSelect & TorchLean (Alt+7)', run: () => handleSelectTab('neural') },
       { id: 'nav-audit', label: 'Go to Proof, Sweeps & Stress', detail: 'Lean 4 Axioms, Envelope Sweeps CLI, Statechain & 200k Stress (Alt+8)', run: () => handleSelectTab('audit') },
+      { id: 'nav-kernels', label: 'Go to Kernels of Truth', detail: 'Open, in-progress and solved kernels, SNARK receipts and bounty pledges (Alt+0)', run: () => handleSelectTab('kernels') },
       { id: 'nav-releases', label: 'Go to Releases & Backups', detail: 'Transparent JEPA Changelist, Live Diffs & Point-in-Time Restore (Alt+9)', run: () => handleSelectTab('releases') },
       {
         id: 'jepa-backup',
@@ -2537,6 +2552,22 @@ export default function App() {
                   onFormalizeToWiki={handleFormalizeToWiki}
                 />
               </JepaModuleShell>
+            )}
+
+            {activeTab === 'kernels' && (
+              <Suspense fallback={null}>
+                <KernelsOfTruthView
+                  isSignedIn={Boolean(firebaseUser)}
+                  displayName={userProfile?.displayName?.trim() || firebaseUser?.displayName?.trim() || null}
+                  focusKernelId={focusKernelId}
+                  onOpenAudit={() => handleSelectTab('audit')}
+                  onRequireAuth={(reason) => {
+                    setAuthReason(reason);
+                    setAuthModalMode('signin');
+                    setAuthModalOpen(true);
+                  }}
+                />
+              </Suspense>
             )}
 
             {activeTab === 'account' && (
@@ -2823,6 +2854,26 @@ export default function App() {
             onResetPassword={handleResetPassword}
             onPasskeyComplete={handlePasskeyComplete}
             reasonText={authReason}
+          />
+        </Suspense>
+      )}
+
+      {kernelDiscoveries.length > 0 && !authModalOpen && (
+        <Suspense fallback={null}>
+          <KernelDiscoveryModal
+            key={kernelDiscoveries[0].kernel.id}
+            discovery={kernelDiscoveries[0]}
+            displayName={userProfile?.displayName?.trim() || firebaseUser?.displayName?.trim() || null}
+            onClose={() => setKernelDiscoveries((q) => q.slice(1))}
+            onOpenHub={(id) => {
+              setFocusKernelId(id);
+              handleSelectTab('kernels');
+            }}
+            onRequireAuth={() => {
+              setAuthReason('Sign in so your next Kernel of Truth can carry your name.');
+              setAuthModalMode('signin');
+              setAuthModalOpen(true);
+            }}
           />
         </Suspense>
       )}
