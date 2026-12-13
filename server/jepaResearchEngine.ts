@@ -6,6 +6,7 @@ import {
 } from './jepaChatEngine.ts';
 import { compileAndAutoRepairLean } from './leanCompilerRepair.ts';
 import { searchLocalKnowledgeBm25 } from './localKnowledgeIndex.ts';
+import type { OpenSourceHit } from './webSources.ts';
 import {
   compileOpenQasmToLlvmIr,
   DEFAULT_QIR_NOISE_MITIGATION,
@@ -176,6 +177,7 @@ function buildFullJepaReport(
   slug: string,
   agent: string,
   rootDir: string,
+  openSources: OpenSourceHit[] = [],
 ): {
   reportMarkdown: string;
   thoughts: JepaResearchThoughtStep[];
@@ -330,6 +332,10 @@ function buildFullJepaReport(
       title: `${hit.doc.title} (BM25 ${hit.score})`,
       url: hit.doc.url,
     })),
+    ...openSources.map((hit) => ({
+      title: `${hit.title} (${hit.source === 'arxiv' ? 'arXiv' : 'Wikipedia'}${hit.published ? `, ${hit.published}` : ''})`,
+      url: hit.url,
+    })),
   ];
 
   const codeSteps: JepaResearchCodeStep[] = [
@@ -385,6 +391,17 @@ function buildFullJepaReport(
       (h, idx) =>
         `${idx + 1}. **${h.doc.title}** (BM25 \`${h.score}\` · matched: ${h.matchedTerms.join(', ') || 'baseline'}): ${h.excerpt}`,
     ),
+    ...(openSources.length > 0
+      ? [
+          '',
+          `## 3b. Open Sources (Wikipedia, arXiv)`,
+          `_Retrieved live for this question. These are not verified by the engine; read them as context._`,
+          ...openSources.map(
+            (h, idx) =>
+              `${idx + 1}. **[${h.title}](${h.url})** (${h.source === 'arxiv' ? 'arXiv' : 'Wikipedia'}${h.published ? `, ${h.published}` : ''}): ${h.excerpt}`,
+          ),
+        ]
+      : []),
     '',
     `## 4. Formal Lean 4 Certificate & Witness`,
     '```lean',
@@ -423,6 +440,7 @@ export function createJepaResearchSession(input: {
   toolScope: 'all' | 'web_only' | 'code_only';
   sessionOwnerKey?: string;
   rootDir?: string;
+  openSources?: OpenSourceHit[];
 }): JepaResearchSession {
   const id = `jepa_res_${Date.now().toString(36)}_${crypto.randomBytes(12).toString('hex')}`;
   const candidatePrior = input.previousInteractionId
@@ -484,7 +502,7 @@ export function createJepaResearchSession(input: {
   }
 
   const rootDir = input.rootDir || process.cwd();
-  const built = buildFullJepaReport(effectivePrompt, slug, input.agent, rootDir);
+  const built = buildFullJepaReport(effectivePrompt, slug, input.agent, rootDir, input.openSources ?? []);
   const fullSession: JepaResearchSession = {
     interactionId: id,
     sessionOwnerKey: input.sessionOwnerKey,

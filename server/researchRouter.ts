@@ -8,6 +8,7 @@ import {
 } from './jepaResearchEngine.ts';
 import { compileAndAutoRepairLean, detectLakeBinary } from './leanCompilerRepair.ts';
 import { searchLocalKnowledgeBm25 } from './localKnowledgeIndex.ts';
+import { searchOpenSources, type OpenSourceHit } from './webSources.ts';
 import { getFirebaseUser, requireFirebaseUser } from './firebaseAuth.ts';
 import { getSessionScope, hasConfiguredSigningSecret, signSandboxPayload } from './security.ts';
 
@@ -32,10 +33,11 @@ const PAYG_PACK_TOKENS: Record<string, number> = {
 export function createResearchRouter(
   rootDir: string,
   researchRateLimiter: express.RequestHandler,
+  openSourceSearch: (query: string) => Promise<OpenSourceHit[]> = (q) => searchOpenSources(q),
 ): express.Router {
   const router = express.Router();
 
-  router.post('/research', researchRateLimiter, (req, res) => {
+  router.post('/research', researchRateLimiter, async (req, res) => {
     const body = req.body as {
       prompt?: unknown;
       agent?: unknown;
@@ -69,6 +71,12 @@ export function createResearchRouter(
         ? body.toolScope
         : 'all';
 
+    // Open sources (Wikipedia, arXiv) for full reports, unless the run is code-only.
+    const openSources =
+      !collaborativePlanning && toolScope !== 'code_only' && process.env.RESEARCH_OPEN_SOURCES !== 'off'
+        ? await openSourceSearch(prompt).catch(() => [] as OpenSourceHit[])
+        : [];
+
     const session = createJepaResearchSession({
       prompt,
       agent: requestedAgent,
@@ -77,6 +85,7 @@ export function createResearchRouter(
       toolScope,
       sessionOwnerKey: getSessionScope(req),
       rootDir,
+      openSources,
     });
 
     res.json({

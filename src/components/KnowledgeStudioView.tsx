@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { LocalResearchFilesBar } from './research/LocalResearchFilesBar';
 import {
   ArrowRight,
   ArrowUp,
@@ -2296,6 +2297,8 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
                     </div>
                   </div>
                 )}
+
+                <LocalResearchFilesBar />
 
                 {/* Preset Starters when Idle */}
                 {!research.session && !isResearchRunning && (
