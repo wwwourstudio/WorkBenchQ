@@ -39,6 +39,11 @@ export interface ParsedRouterCircuit {
   numQubits: number;
   ops: RouterOp[];
   warnings: string[];
+  /**
+   * Qubits with mid-circuit measurement, reset or classically controlled gates. The browser
+   * routes assume every qubit is measured once at the end, so these go to the QPU.
+   */
+  midCircuitQubits: number[];
 }
 
 export type RouteKind = 'stabilizer' | 'dense' | 'tiled' | 'qpu';
@@ -234,6 +239,8 @@ export function parseRouterCircuit(qasm: string): ParsedRouterCircuit {
   const registers = new Map<string, { offset: number; size: number }>();
   let numQubits = 0;
   const ops: RouterOp[] = [];
+  const measured = new Set<number>();
+  const mid = new Set<number>();
   const statements = src
     .split(/[;\n]+/)
     .map((s) => s.trim())
@@ -276,12 +283,25 @@ export function parseRouterCircuit(qasm: string): ParsedRouterCircuit {
       numQubits += size;
       continue;
     }
-    if (
-      /^include\s+/i.test(stmt) ||
-      /^(?:bit|creg)\b/i.test(stmt) ||
-      /^(?:barrier|measure|reset)\b/i.test(stmt) ||
-      /=\s*measure\b/i.test(stmt)
-    ) {
+    if (/^include\s+/i.test(stmt) || /^(?:bit|creg)\b/i.test(stmt) || /^barrier\b/i.test(stmt)) {
+      continue;
+    }
+    // Measurement: `measure q[0] -> c[0]`, `c[0] = measure q[0]`, `measure q`.
+    const meas = stmt.match(/^measure\s+(.+?)(?:\s*->.*)?$/i) ?? stmt.match(/=\s*measure\s+(.+)$/i);
+    if (meas) {
+      for (const q of resolve(meas[1].trim()) ?? []) measured.add(q);
+      continue;
+    }
+    const reset = stmt.match(/^reset\s+(.+)$/i);
+    if (reset) {
+      for (const q of resolve(reset[1].trim()) ?? []) mid.add(q);
+      continue;
+    }
+    const cond = stmt.match(/^if\s*\(.*?\)\s*(.+)$/i);
+    if (cond) {
+      // Classically controlled gate: mark its qubits; the browser routes cannot branch on outcomes.
+      const target = cond[1].match(/\s(.+)$/);
+      for (const a of target ? target[1].split(',') : []) for (const q of resolve(a.trim()) ?? []) mid.add(q);
       continue;
     }
     const m = stmt.match(/^([a-zA-Z_]\w*)(?:\s*\(\s*([^)]*)\s*\))?\s+(.+)$/);
@@ -290,8 +310,9 @@ export function parseRouterCircuit(qasm: string): ParsedRouterCircuit {
       continue;
     }
     const gate = m[1].toLowerCase();
-    const angle = parseRouterAngle(m[2]?.split(',')[0]);
-    if (m[2] !== undefined && angle === undefined) {
+    const params = m[2] === undefined ? [] : m[2].split(',').map((x) => parseRouterAngle(x));
+    const angle = params[0];
+    if (params.some((x) => x === undefined)) {
       warnings.push(`Unsupported angle "${m[2]}" on ${gate}; treated as a non-Clifford angle`);
     }
     const args = m[3].split(',').map((a) => a.trim());
@@ -309,14 +330,41 @@ export function parseRouterCircuit(qasm: string): ParsedRouterCircuit {
         warnings.push(`Skipped ${gate}: repeated or mismatched qubits`);
         break;
       }
-      ops.push({ gate, qubits, angle: m[2] !== undefined ? angle ?? Number.NaN : undefined });
+      for (const q of qubits) if (measured.has(q)) mid.add(q);
+      for (const op of expandGate(gate, qubits, params)) ops.push(op);
       if (ops.length >= ROUTER_MAX_OPS) {
         warnings.push(`Stopped at ${ROUTER_MAX_OPS} gates`);
-        return { numQubits, ops, warnings };
+        return { numQubits, ops, warnings, midCircuitQubits: [...mid].sort((a, b) => a - b) };
       }
     }
   }
-  return { numQubits, ops, warnings };
+  if (mid.size > 0) {
+    warnings.push(`${mid.size} qubit${mid.size === 1 ? ' has' : 's have'} mid-circuit measurement, reset or classically controlled gates; their parts go to the QPU`);
+  }
+  return { numQubits, ops, warnings, midCircuitQubits: [...mid].sort((a, b) => a - b) };
+}
+
+/**
+ * Rewrite u/u2/u3 into rotations so the Clifford check and every executor understand them:
+ * U(θ, φ, λ) = Rz(φ) · Ry(θ) · Rz(λ) up to a global phase, applied in time order rz(λ), ry(θ), rz(φ).
+ */
+function expandGate(gate: string, qubits: number[], params: Array<number | undefined>): RouterOp[] {
+  const p = (i: number) => params[i] ?? Number.NaN;
+  if ((gate === 'u' || gate === 'u3') && params.length === 3) {
+    return [
+      { gate: 'rz', qubits, angle: p(2) },
+      { gate: 'ry', qubits, angle: p(0) },
+      { gate: 'rz', qubits, angle: p(1) },
+    ];
+  }
+  if (gate === 'u2' && params.length === 2) {
+    return [
+      { gate: 'rz', qubits, angle: p(1) },
+      { gate: 'ry', qubits, angle: HALF_PI },
+      { gate: 'rz', qubits, angle: p(0) },
+    ];
+  }
+  return [{ gate, qubits, angle: params.length > 0 ? p(0) : undefined }];
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -708,58 +756,32 @@ function topCounts(samples: string[], limit = 4): Array<{ bits: string; count: n
     .map(([bits, count]) => ({ bits: shortBits(bits), count }));
 }
 
-/** Shots a stabilizer component gets: measuring is O(n²/32) per qubit, so big ones take fewer. */
-export function stabilizerShotBudget(n: number, requested: number): number {
-  const workPerShot = (n * n * Math.max(1, n / 32)) / 1e6; // millions of word ops
-  return Math.max(1, Math.min(requested, Math.floor(400 / Math.max(0.01, workPerShot))));
-}
-
 /**
- * Sample a stabilizer state. Outcomes are uniform over an affine space x0 ⊕ span(b1…bk), and
- * each measured bit is an affine function of the earlier random coin flips. So k+1 measurement
- * passes (all coins 0, then one coin 1 at a time) give the whole basis, and any number of shots
- * after that costs only XORs. When k+1 passes would cost more than direct shots, sample directly.
+ * Sample a stabilizer state exactly. Outcomes are uniform over x0 ⊕ span(b1…bk): one
+ * measurement pass gives a point x0 in the support, and row-reducing the X-parts of the
+ * stabilizer generators gives the basis. After that, every shot is k random XORs, so any
+ * number of shots costs almost nothing, even for thousands of qubits.
  */
 export function sampleStabilizer(
   tab: StabilizerTableau,
   shots: number,
   rand: () => number,
-  directBudget: number,
 ): { samples: string[]; entropyBits: number } {
   const n = tab.n;
-  const pass = (coins: (j: number) => number): { bits: Uint8Array; flips: number } => {
-    const copy = tab.clone();
-    const bits = new Uint8Array(n);
-    let flips = 0;
-    for (let i = 0; i < n; i++) bits[i] = copy.measure(i, () => (coins(flips++) ? 0.75 : 0.25));
-    return { bits, flips };
-  };
-  const toStr = (bits: Uint8Array) => {
-    let out = '';
-    for (let i = n - 1; i >= 0; i--) out += bits[i];
-    return out;
-  };
-  const base = pass(() => 0);
-  const k = base.flips;
-  if (k + 1 > Math.max(directBudget, 2)) {
-    const samples: string[] = [];
-    const count = Math.min(shots, directBudget);
-    for (let s = 0; s < count; s++) samples.push(toStr(pass(() => (rand() < 0.5 ? 1 : 0)).bits));
-    return { samples, entropyBits: k };
-  }
-  const basis: Uint8Array[] = [];
-  for (let j = 0; j < k; j++) {
-    const { bits } = pass((idx) => (idx === j ? 1 : 0));
-    for (let i = 0; i < n; i++) bits[i] ^= base.bits[i];
-    basis.push(bits);
-  }
+  const W = (n + 31) >>> 5;
+  const copy = tab.clone();
+  const x0 = new Uint32Array(W);
+  for (let i = 0; i < n; i++) if (copy.measure(i, () => 0.25)) x0[i >>> 5] |= 1 << (i & 31);
+  const basis = tab.xSupportBasis();
   const samples: string[] = [];
+  const chars = new Array<string>(n);
   for (let s = 0; s < shots; s++) {
-    const bits = base.bits.slice();
-    for (const b of basis) if (rand() < 0.5) for (let i = 0; i < n; i++) bits[i] ^= b[i];
-    samples.push(toStr(bits));
+    const bits = x0.slice();
+    for (const b of basis) if (rand() < 0.5) for (let k = 0; k < W; k++) bits[k] ^= b[k];
+    for (let i = 0; i < n; i++) chars[n - 1 - i] = (bits[i >>> 5] >>> (i & 31)) & 1 ? '1' : '0';
+    samples.push(chars.join(''));
   }
-  return { samples, entropyBits: k };
+  return { samples, entropyBits: basis.length };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -774,6 +796,7 @@ export function routeCircuit(qasm: string, options: { shots?: number; seed?: num
   const parsed = parseRouterCircuit(qasm);
   const warnings = [...parsed.warnings];
   const { groups, opsByGroup, idle } = splitComponents(parsed.numQubits, parsed.ops);
+  const midSet = new Set(parsed.midCircuitQubits);
 
   const components: ComponentReport[] = groups.map((qubits, id) => {
     const ops = opsByGroup[id];
@@ -781,6 +804,15 @@ export function routeCircuit(qasm: string, options: { shots?: number; seed?: num
     const twoQubit = ops.filter((op) => op.qubits.length > 1).length;
     const base = { id, qubits, gateCount: ops.length, twoQubitGates: twoQubit, nonCliffordGates: nonClifford };
     const tStart = nowMs();
+
+    if (qubits.some((q) => midSet.has(q))) {
+      return {
+        ...base,
+        route: 'qpu',
+        reason: 'Mid-circuit measurement, reset or a classically controlled gate: the browser routes assume one measurement at the end, so this part needs a QPU',
+        runMs: Math.round(nowMs() - tStart),
+      };
+    }
 
     if (nonClifford === 0) {
       const report: ComponentReport = {
@@ -793,7 +825,7 @@ export function routeCircuit(qasm: string, options: { shots?: number; seed?: num
         qubits.forEach((q, i) => local.set(q, i));
         const tab = new StabilizerTableau(qubits.length);
         for (const op of ops) applyClifford(tab, op, (q) => local.get(q)!);
-        const sampled = sampleStabilizer(tab, shots, rand, stabilizerShotBudget(qubits.length, shots));
+        const sampled = sampleStabilizer(tab, shots, rand);
         report.entropyBits = sampled.entropyBits;
         report.topOutcomes = topCounts(sampled.samples);
         report.shotsRun = sampled.samples.length;

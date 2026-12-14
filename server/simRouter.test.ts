@@ -92,7 +92,7 @@ describe('Clifford fast path: stabilizer tableau', () => {
           default: t[op.gate](q, op.qubits[1]);
         }
       }
-      const { samples, entropyBits } = sampleStabilizer(tab, 400, mulberry32(seed), 400);
+      const { samples, entropyBits } = sampleStabilizer(tab, 400, mulberry32(seed));
       assert.equal(2 ** entropyBits, support.length, `seed ${seed}: support size`);
       for (const p of support) assert.ok(Math.abs(p - 1 / support.length) < 1e-9, `seed ${seed}: uniform`);
       for (const s of samples) assert.ok(probs[toIndex(s)] > 1e-9, `seed ${seed}: sampled an impossible outcome ${s}`);
@@ -178,6 +178,37 @@ cx a[29], b[4];`);
     const all = parseRouterCircuit(`qubit[40] q;\nfor uint i in [0:38] { for uint j in [i+1:39] { crz(0.3) q[i], q[j]; } }`);
     const bad = planTiling([...Array(40).keys()], all.ops);
     assert.equal(bad.feasible, false);
+  });
+
+  test('a 500-qubit random graph state gets every requested shot, with 500 random bits', () => {
+    const report = routeCircuit(ROUTER_EXAMPLES.find((e) => e.id === 'mixed')!.qasm, { shots: 1024 });
+    const stab = report.components.find((c) => c.route === 'stabilizer')!;
+    assert.equal(stab.qubits.length, 500);
+    assert.equal(stab.entropyBits, 500);
+    assert.equal(stab.shotsRun, 1024);
+    assert.ok(!report.warnings.some((w) => /sampled/.test(w)));
+  });
+
+  test('u3 and u2 are rewritten into rotations: a u3 that is really H stays on the exact Clifford path', () => {
+    const r = routeCircuit(`qubit[300] q;\nu3(pi/2, 0, pi) q[0];\nfor uint i in [0:298] { cx q[i], q[i+1]; }`, { shots: 64 });
+    assert.equal(r.components[0].route, 'stabilizer');
+    assert.equal(r.components[0].entropyBits, 1);
+    // A generic u3 matches the statevector of rz·ry·rz.
+    const p = parseRouterCircuit('qubit[1] q;\nu3(0.7, 0.2, -1.1) q[0];');
+    assert.deepEqual(p.ops.map((o) => o.gate), ['rz', 'ry', 'rz']);
+    const probs = runDense([0], p.ops);
+    assert.ok(Math.abs(probs[1] - Math.sin(0.35) ** 2) < 1e-12);
+  });
+
+  test('mid-circuit measurement, reset and if send only the affected part to the QPU', () => {
+    const r = routeCircuit(`qubit[4] q;\nbit[4] c;\nh q[0];\ncx q[0], q[1];\nc[0] = measure q[0];\nx q[0];\nh q[2];\ncx q[2], q[3];`, { shots: 16 });
+    const byQubit = new Map(r.components.map((c) => [c.qubits[0], c.route]));
+    assert.equal(byQubit.get(0), 'qpu');
+    assert.equal(byQubit.get(2), 'stabilizer');
+    assert.ok(r.warnings.some((w) => /mid-circuit/.test(w)));
+    // Measuring only at the end is fine.
+    const end = routeCircuit(`qubit[2] q;\nh q[0];\ncx q[0], q[1];\nmeasure q[0] -> c[0];\nmeasure q[1] -> c[1];`);
+    assert.equal(end.components[0].route, 'stabilizer');
   });
 
   test('a fully Clifford batch bills no QPU shots', () => {
