@@ -283,14 +283,13 @@ export default function App() {
   // Kernels of Truth: discoveries waiting to be celebrated, and the kernel the hub should focus.
   const [kernelDiscoveries, setKernelDiscoveries] = useState<KernelDiscovery[]>([]);
   const [focusKernelId, setFocusKernelId] = useState<string | null>(null);
-  // The congratulations moment belongs to the Chat page: a discovery made anywhere else (the hub
-  // celebrates its own claims inline) is never queued to pop up later.
+  // Show discovery celebration modal on any workspace tab except the Hub (which celebrates inline).
   const activeTabRef = useRef(activeTab);
   activeTabRef.current = activeTab;
   useEffect(
     () =>
       onKernelDiscovered((d) => {
-        if (activeTabRef.current !== 'chat') return;
+        if (activeTabRef.current === 'kernels') return;
         setKernelDiscoveries((q) => (q.some((x) => x.kernel.id === d.kernel.id) ? q : [...q, d]));
       }),
     [],
@@ -2265,6 +2264,7 @@ export default function App() {
       if (target === 'research') {
         const prompt = buildCapabilityResearchPrompt(cap);
         setKnowledgeStage('research');
+        simulationStore.setActiveTab('research');
         knowledgeResearchStore.resetForNewResearch(prompt);
         void (async () => {
           const billed = await handleBillTokenAction('research_launch');
@@ -2723,6 +2723,7 @@ export default function App() {
                     setAuthModalMode('signin');
                     setAuthModalOpen(true);
                   }}
+                  onLaunchMasteryCapability={handleLaunchMasteryCapability}
                 />
               </Suspense>
             )}
@@ -2921,7 +2922,6 @@ export default function App() {
                     setChatStreaming(false);
                   }}
                   onOpenChatWithAttachment={handleOpenChatWithAttachment}
-                  onLaunchMasteryCapability={handleLaunchMasteryCapability}
                 />
               </JepaModuleShell>
             )}
@@ -3025,13 +3025,13 @@ export default function App() {
         </Suspense>
       )}
 
-      {activeTab === 'chat' && (
+      {activeTab !== 'kernels' && (
         <Suspense fallback={null}>
           <KernelCandidateChip onOpenHub={() => handleSelectTab('kernels')} />
         </Suspense>
       )}
 
-      {activeTab === 'chat' && kernelDiscoveries.length > 0 && !authModalOpen && (
+      {activeTab !== 'kernels' && kernelDiscoveries.length > 0 && !authModalOpen && (
         <Suspense fallback={null}>
           <KernelDiscoveryModal
             key={kernelDiscoveries[0].kernel.id}

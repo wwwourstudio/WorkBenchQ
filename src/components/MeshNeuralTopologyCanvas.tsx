@@ -40,9 +40,9 @@ const _raycaster = new THREE.Raycaster();
 
 function patchColorHex(patch: SuperQpuPatch): string {
   if (patch.thresholdBreached) return '#AA816B';
-  if (patch.violatedCount > 0 || patch.recoveringTicks > 0) return '#D4A992';
+  if (patch.violatedCount > 0 || patch.recoveringTicks > 0) return '#ff6e30';
   if (patch.status === 'offline' || patch.status === 'degraded') return '#6F737A';
-  if (patch.logicalParity === 1) return '#B68D76';
+  if (patch.logicalParity === 1) return '#ff4d00';
   return '#83A793';
 }
 

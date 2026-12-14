@@ -353,7 +353,7 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
         {
           id: 'divergent',
           label: 'Divergent tiles',
-          color: '#B68D76',
+          color: '#ff4d00',
           unit: '%',
           values: telemetryWindow.map((h) =>
             h.totalTiles > 0
@@ -379,7 +379,7 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
         {
           id: 'gpu_ms',
           label: 'GPU pass',
-          color: '#B68D76',
+          color: '#ff4d00',
           unit: ' ms',
           values: telemetryWindow.map((h) => Number((h.gpuLatencyUs / 1000).toFixed(3))),
           decimals: 2,

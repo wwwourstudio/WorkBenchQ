@@ -280,7 +280,7 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
       {
         id: 'mwpm',
         label: 'MWPM p_L',
-        color: '#D4A992',
+        color: '#ff6e30',
         unit: '%',
         decimals: 2,
         values: superState.history.map((p) => p.mwpmLogicalErrorPct),
@@ -1370,7 +1370,7 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
                                     key={`mwpm_${idx}`}
                                     points={buildChainPolyline(ch)}
                                     fill="none"
-                                    stroke="#D4A992"
+                                    stroke="#ff6e30"
                                     strokeWidth="2.1"
                                     strokeDasharray="4 2.5"
                                     strokeLinecap="round"
@@ -1403,21 +1403,21 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
                                 const [qx, qy] = qPos(qIdx);
                                 const fill =
                                   errX && errZ
-                                    ? '#D4A992'
+                                    ? '#ff6e30'
                                     : errX
                                       ? '#B77C79'
                                       : errZ
                                         ? '#9FA3AB'
                                         : selectedPatch.logicalParity === 1
-                                          ? '#B68D76'
+                                          ? '#ff4d00'
                                           : '#1E2430';
                                 const ringColor =
                                   chainOverlay === 'mwpm' && recMwpm
-                                    ? '#D4A992'
+                                    ? '#ff6e30'
                                     : chainOverlay !== 'mwpm' && recJepa
                                       ? '#83A793'
                                       : recMwpm
-                                        ? '#D4A992'
+                                        ? '#ff6e30'
                                         : null;
                                 return (
                                   <g
@@ -2261,11 +2261,11 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
                         <svg viewBox={`0 0 ${w} ${h}`} className="h-36 w-full select-none">
                           <line x1="28" y1={h - 22} x2={w - 14} y2={h - 22} stroke="rgba(255,255,255,0.12)" />
                           <line x1="28" y1="10" x2="28" y2={h - 22} stroke="rgba(255,255,255,0.12)" />
-                          <path d={mwpmPath} fill="none" stroke="#D4A992" strokeWidth="2" />
+                          <path d={mwpmPath} fill="none" stroke="#ff6e30" strokeWidth="2" />
                           <path d={jepaPath} fill="none" stroke="#83A793" strokeWidth="2.2" />
                           {pts.map((p, i) => (
                             <g key={p.physicalErrorPct}>
-                              <circle cx={px(i)} cy={py(p.mwpmLogicalErrorPct)} r="3" fill="#D4A992" />
+                              <circle cx={px(i)} cy={py(p.mwpmLogicalErrorPct)} r="3" fill="#ff6e30" />
                               <circle cx={px(i)} cy={py(p.jepaLogicalErrorPct)} r="3" fill="#83A793" />
                               <text
                                 x={px(i)}

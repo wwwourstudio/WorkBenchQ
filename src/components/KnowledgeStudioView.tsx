@@ -146,9 +146,7 @@ import { Disclosure } from './neural/NeuralUi';
 import type { RnaOrganismId } from '../engine/rnaDesignEngine';
 import type { LocalChatMessage } from './ChatFirstView';
 import { MarkdownRenderer } from './MarkdownRenderer';
-import { MasteryCatalogStage, type MasteryLaunchTarget } from './MasteryCatalogStage';
 import { WikiAgentArmyPanel } from './WikiAgentArmyPanel';
-import type { QuantumMasteryCapability } from '../engine/quantumMasteryCatalog';
 
 import { verificationLabel } from '../lib/verificationLabel';
 const MISSION_HISTORY_KEY = 'workbench_agent_army_missions_v1';
@@ -176,10 +174,6 @@ export interface KnowledgeStudioViewProps {
   onShowToast: (msg: string) => void;
   onBillTokenAction?: (action: TokenActionKey) => Promise<boolean>;
   onLoadQasmToComposer: (qasm: string) => void;
-  onLaunchMasteryCapability: (
-    cap: QuantumMasteryCapability,
-    target: MasteryLaunchTarget,
-  ) => void;
   // Shared Studio Chat bridge
   chatMessages: LocalChatMessage[];
   chatStreaming: boolean;
@@ -264,7 +258,6 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
   onShowToast,
   onBillTokenAction,
   onLoadQasmToComposer,
-  onLaunchMasteryCapability,
   chatMessages,
   chatStreaming,
   onSendGroundedChat,
@@ -1410,7 +1403,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
         <div className="min-w-0">
           <div className="text-[13px] font-semibold text-white">Knowledge Studio</div>
           <div className="font-mono text-[10.5px] text-[#8C919F] tabular-nums">
-            {papers.length} verified · {savedReports.length} reports · 100 mastery
+            {papers.length} verified · {savedReports.length} reports
           </div>
         </div>
         <div className="flex items-center gap-1.5">
@@ -1656,19 +1649,22 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
                         onChangeStage('article');
                         if (isMobileDrawer) setMobileLibraryOpen(false);
                       }}
-                      className="min-w-0 flex-1 text-left"
+                      className="min-w-0 flex-1 overflow-hidden text-left"
                     >
-                      <div className="line-clamp-2 text-[12.5px] font-medium leading-snug text-[#F0F1F5]">
+                      <div
+                        title={p.title}
+                        className="truncate text-[12.5px] font-medium leading-snug text-[#F0F1F5]"
+                      >
                         {p.title}
                       </div>
-                      <div className="mt-1 flex flex-wrap items-center gap-1.5 font-mono text-[10.5px] text-[#8C919F] tabular-nums">
-                        <span className="text-emerald-400" title={verificationLabel(p.compilerMode).detail}>
+                      <div className="mt-1 flex items-center gap-1.5 overflow-hidden truncate font-mono text-[10.5px] text-[#8C919F] tabular-nums">
+                        <span className="shrink-0 text-emerald-400" title={verificationLabel(p.compilerMode).detail}>
                           {verificationLabel(p.compilerMode).short}
                         </span>
                         <span aria-hidden="true">·</span>
-                        <span>{WIKI_DOMAIN_META[p.domain].shortLabel}</span>
+                        <span className="truncate">{WIKI_DOMAIN_META[p.domain].shortLabel}</span>
                         <span aria-hidden="true">·</span>
-                        <span>Gen {p.jepaGeneration}</span>
+                        <span className="shrink-0">Gen {p.jepaGeneration}</span>
                       </div>
                     </button>
                     {canDelete && (
@@ -1704,10 +1700,12 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
                     onChangeStage('article');
                     if (isMobileDrawer) setMobileLibraryOpen(false);
                   }}
-                  className="w-full rounded-lg border border-white/[0.06] bg-[#161922] px-2.5 py-2 text-left transition-colors hover:border-white/[0.16]"
+                  className="block w-full min-w-0 overflow-hidden rounded-lg border border-white/[0.06] bg-[#161922] px-2.5 py-2 text-left transition-colors hover:border-white/[0.16]"
                 >
-                  <div className="line-clamp-2 text-[12px] font-medium text-white">{qa.question}</div>
-                  <div className="mt-1 truncate font-mono text-[10.5px] text-cyan-300">
+                  <div title={qa.question} className="truncate text-[12px] font-medium text-white">
+                    {qa.question}
+                  </div>
+                  <div title={qa.citedTheorem} className="mt-1 truncate font-mono text-[10.5px] text-cyan-300">
                     {qa.citedTheorem}
                   </div>
                 </button>
@@ -1717,13 +1715,21 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
         )}
 
         {indexMode === 'graph' && (
-          <div className="space-y-2 px-1">
+          <div className="min-w-0 space-y-2 overflow-hidden px-1">
             {activePaper ? (
               <>
-                <div className="rounded-lg border border-white/[0.08] bg-[#161922] p-2.5">
+                <div className="min-w-0 overflow-hidden rounded-lg border border-white/[0.08] bg-[#161922] p-2.5">
                   <div className="font-mono text-[10px] text-[#8C919F]">Selected Theorem Node</div>
-                  <div className="mt-0.5 text-[12px] font-semibold text-white">{activePaper.title}</div>
-                  <div className="mt-1 font-mono text-[10.5px] text-emerald-400">
+                  <div
+                    title={activePaper.title}
+                    className="mt-0.5 truncate text-[12px] font-semibold text-white"
+                  >
+                    {activePaper.title}
+                  </div>
+                  <div
+                    title={activePaper.theoremName}
+                    className="mt-1 truncate font-mono text-[10.5px] text-emerald-400"
+                  >
                     {activePaper.theoremName}
                   </div>
                 </div>
@@ -1739,10 +1745,12 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
                       onChangeStage('article');
                       if (isMobileDrawer) setMobileLibraryOpen(false);
                     }}
-                    className="flex w-full items-center justify-between gap-2 rounded-lg border border-white/[0.06] bg-[#151820] px-2.5 py-2 text-left hover:border-accent/45"
+                    className="flex w-full min-w-0 items-center justify-between gap-2 overflow-hidden rounded-lg border border-white/[0.06] bg-[#151820] px-2.5 py-2 text-left hover:border-accent/45"
                   >
-                    <div className="min-w-0">
-                      <div className="truncate text-[12px] font-medium text-[#E8E9EF]">{rel.title}</div>
+                    <div className="min-w-0 flex-1 overflow-hidden">
+                      <div title={rel.title} className="truncate text-[12px] font-medium text-[#E8E9EF]">
+                        {rel.title}
+                      </div>
                       <div className="truncate font-mono text-[10px] text-[#8C919F]">
                         {WIKI_DOMAIN_META[rel.domain].shortLabel} · {relation}
                       </div>
@@ -2263,8 +2271,6 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
                     ? 'Design a construct in the RNA Lab, then certify it to see its proof certificate here.'
                     : stage === 'army'
                     ? 'Deploy a campaign and the article it files will show its certificate here.'
-                    : stage === 'mastery'
-                    ? 'Pick a capability, then run Deep Research on it to populate this panel.'
                     : 'Select a Wiki paper or run Deep Research to inspect citations and formal certificates.'}
                 </p>
                 <div className="space-y-1.5">
@@ -2316,7 +2322,6 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
           >
             {(
               [
-                { id: 'mastery', label: 'Mastery 100', short: '100', icon: Sparkles },
                 { id: 'research', label: 'Deep Research', short: 'Research', icon: Compass },
                 { id: 'article', label: 'Verified Wiki', short: 'Wiki', icon: BookOpen },
                 { id: 'compiler', label: 'Lean Studio', short: 'Lean', icon: Wrench },
@@ -2335,7 +2340,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
                   onClick={() => onChangeStage(item.id)}
                   className={`flex h-8 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
                     active
-                      ? 'bg-control text-white'
+                      ? 'bg-[#ff4d00] text-white shadow-[0_0_16px_-4px_rgba(255,77,0,0.65)]'
                       : 'text-[#9BA1B0] hover:bg-white/[0.04] hover:text-white'
                   }`}
                 >
@@ -2401,11 +2406,6 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
 
         {/* Center Main Stage Canvas */}
         <div className="min-w-0 flex-1 overflow-y-auto px-4 py-4 sm:px-5 lg:px-6">
-          {/* STAGE 0: QUANTUM MASTERY 100 ATLAS */}
-          {stage === 'mastery' && (
-            <MasteryCatalogStage onLaunchCapability={onLaunchMasteryCapability} />
-          )}
-
           {/* STAGE 1: DEEP RESEARCH */}
           {stage === 'research' && (
             <div className="mx-auto w-full max-w-5xl space-y-5">
@@ -3407,14 +3407,14 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
 
           {/* STAGE 4: AGI AGENT ARMY */}
           {stage === 'army' && (
-            <div className="mx-auto max-w-5xl space-y-4">
+            <div className="mx-auto max-w-6xl space-y-4">
               <KnowledgeMapPanel
                 graph={knowledgeGraph}
                 staleness={staleness}
                 digest={digest}
                 reverifying={reverifying}
                 onQueueMission={(topic, domain) => {
-                  queueMission(topic, domain, 'Sent from the knowledge map', 'high', 'manual');
+                  queueMission(topic, domain, 'Sent from the 3D knowledge map', 'high', 'manual');
                 }}
                 onOpenNode={(nodeId) => {
                   const [kind, id] = nodeId.split(':');
@@ -3432,77 +3432,86 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
                 onReverifyStale={() => void handleReverifyStale()}
               />
 
-              <MissionQueuePanel
-                queue={queue}
-                schedule={schedule}
-                running={missionRunning}
-                onSetCadence={(cadence) => {
-                  setQueue((prev) => ({ ...prev, cadence, lastRunAtMs: Date.now() }));
-                  onShowToast(
-                    cadence === 'off'
-                      ? 'Standing work list paused.'
-                      : `Army will pick up queued work: ${MISSION_CADENCE_LABEL[cadence].toLowerCase()}.`,
-                  );
-                }}
-                onToggleAutoRefill={() => setQueue((prev) => ({ ...prev, autoRefill: !prev.autoRefill }))}
-                onRefillFromDigest={() => {
-                  const next = refillFromDigest(queueRef.current, digest);
-                  const added = next.missions.length - queueRef.current.missions.length;
-                  setQueue(next);
-                  onShowToast(
-                    added > 0
-                      ? `Queued ${added} mission${added === 1 ? '' : 's'} from the digest.`
-                      : 'Nothing new to queue \u2014 the digest is already covered.',
-                  );
-                }}
-                onRunNext={() => void runNextQueuedMission()}
-                onPromote={(id) => setQueue((prev) => promoteMission(prev, id))}
-                onRemove={(id) => setQueue((prev) => removeMission(prev, id))}
-                onClearFinished={() => setQueue((prev) => clearFinishedMissions(prev))}
-                onOpenPaper={(paperId) => {
-                  onSelectPaperId(paperId);
-                  onChangeStage('article');
-                }}
-              />
+              <div className="grid grid-cols-1 items-stretch gap-4 xl:grid-cols-12">
+                <div className="min-w-0 xl:col-span-7">
+                  <AgentArmyMissionControl
+                    running={missionRunning}
+                    steps={missionSteps}
+                    history={missionHistory}
+                    activeUnits={army.totalUnitsDeployed}
+                    generation={fabric.generation}
+                    verifiedStreak={army.freivaldsStreak}
+                    papers={papers}
+                    weakestDomain={selectWeakestWikiDomain(papers).domain}
+                    autoEvolve={autoEvolve}
+                    secondsToNextWrite={secondsToNextWrite}
+                    onToggleAutoEvolve={() => {
+                      setAutoEvolve((v) => !v);
+                      setSecondsToNextWrite(CADENCE_SECONDS[army.cadence]);
+                    }}
+                    onRunMission={runMission}
+                    onQueueMission={(topic, domain) => {
+                      queueMission(topic, domain, 'Queued from Mission Control', 'normal', 'manual');
+                    }}
+                    onCancelMission={() => {
+                      missionCancelRef.current = true;
+                      onShowToast('Campaign will stop after the current step.');
+                    }}
+                    onOpenPaper={(paperId) => {
+                      onSelectPaperId(paperId);
+                      onChangeStage('article');
+                    }}
+                    onOpenRnaLab={() => onChangeStage('rna')}
+                    onResearchTopic={(topic) => {
+                      knowledgeResearchStore.resetForNewResearch(topic);
+                      onChangeStage('research');
+                    }}
+                    rnaHandoffLabel={rnaDesignLabel}
+                    reports={savedReports.map((r) => ({
+                      id: r.id,
+                      title: r.title,
+                      citations: r.citations?.length ?? 0,
+                    }))}
+                  />
+                </div>
 
-              <AgentArmyMissionControl
-                running={missionRunning}
-                steps={missionSteps}
-                history={missionHistory}
-                activeUnits={army.totalUnitsDeployed}
-                generation={fabric.generation}
-                verifiedStreak={army.freivaldsStreak}
-                papers={papers}
-                weakestDomain={selectWeakestWikiDomain(papers).domain}
-                autoEvolve={autoEvolve}
-                secondsToNextWrite={secondsToNextWrite}
-                onToggleAutoEvolve={() => {
-                  setAutoEvolve((v) => !v);
-                  setSecondsToNextWrite(CADENCE_SECONDS[army.cadence]);
-                }}
-                onRunMission={runMission}
-                onCancelMission={() => {
-                  missionCancelRef.current = true;
-                  onShowToast('Campaign will stop after the current step.');
-                }}
-                onOpenPaper={(paperId) => {
-                  onSelectPaperId(paperId);
-                  onChangeStage('article');
-                }}
-                onOpenRnaLab={() => onChangeStage('rna')}
-                onResearchTopic={(topic) => {
-                  knowledgeResearchStore.resetForNewResearch(topic);
-                  onChangeStage('research');
-                }}
-                rnaHandoffLabel={rnaDesignLabel}
-                reports={savedReports.map((r) => ({
-                  id: r.id,
-                  title: r.title,
-                  citations: r.citations?.length ?? 0,
-                }))}
-              />
+                <div className="min-w-0 xl:col-span-5">
+                  <MissionQueuePanel
+                    queue={queue}
+                    schedule={schedule}
+                    running={missionRunning}
+                    onSetCadence={(cadence) => {
+                      setQueue((prev) => ({ ...prev, cadence, lastRunAtMs: Date.now() }));
+                      onShowToast(
+                        cadence === 'off'
+                          ? 'Standing work list paused.'
+                          : `Army will pick up queued work: ${MISSION_CADENCE_LABEL[cadence].toLowerCase()}.`,
+                      );
+                    }}
+                    onToggleAutoRefill={() => setQueue((prev) => ({ ...prev, autoRefill: !prev.autoRefill }))}
+                    onRefillFromDigest={() => {
+                      const next = refillFromDigest(queueRef.current, digest);
+                      const added = next.missions.length - queueRef.current.missions.length;
+                      setQueue(next);
+                      onShowToast(
+                        added > 0
+                          ? `Queued ${added} mission${added === 1 ? '' : 's'} from the digest.`
+                          : 'Nothing new to queue \u2014 the digest is already covered.',
+                      );
+                    }}
+                    onRunNext={() => void runNextQueuedMission()}
+                    onPromote={(id) => setQueue((prev) => promoteMission(prev, id))}
+                    onRemove={(id) => setQueue((prev) => removeMission(prev, id))}
+                    onClearFinished={() => setQueue((prev) => clearFinishedMissions(prev))}
+                    onOpenPaper={(paperId) => {
+                      onSelectPaperId(paperId);
+                      onChangeStage('article');
+                    }}
+                  />
+                </div>
+              </div>
 
-              <div className="rounded-xl border border-white/[0.08] bg-[#151821]/92 px-5">
+              <div className="rounded-xl border border-white/[0.08] bg-[#161820]/94 px-4">
                 <Disclosure
                   title="Full army roster, divisions & telemetry"
                   summary={`${army.divisions.filter((d) => d.active).length}/5 divisions active`}

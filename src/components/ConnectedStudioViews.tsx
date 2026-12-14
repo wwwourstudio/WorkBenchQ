@@ -24,8 +24,6 @@ import {
   WgpuTransportMode,
   WikiPaperDoc,
 } from '../types/workbench';
-import type { QuantumMasteryCapability } from '../engine/quantumMasteryCatalog';
-import type { MasteryLaunchTarget } from './MasteryCatalogStage';
 import type { User } from 'firebase/auth';
 import { shallowEqualObject, simulationStore, useSimSelector } from '../store/simulationStore';
 import {
@@ -240,10 +238,6 @@ export const ConnectedKnowledgeStudioTab: React.FC<{
   onSendGroundedChat: (prompt: string, attachments: ChatKnowledgeAttachment[]) => Promise<void>;
   onStopChatStreaming: () => void;
   onOpenChatWithAttachment: (attachment: ChatKnowledgeAttachment, prefillPrompt?: string) => void;
-  onLaunchMasteryCapability: (
-    cap: QuantumMasteryCapability,
-    target: MasteryLaunchTarget,
-  ) => void;
 }> = ({
   userProfile,
   onNavigate,
@@ -266,7 +260,6 @@ export const ConnectedKnowledgeStudioTab: React.FC<{
   onSendGroundedChat,
   onStopChatStreaming,
   onOpenChatWithAttachment,
-  onLaunchMasteryCapability,
 }) => {
   const slice = useSimSelector(
     (s) => ({
@@ -303,7 +296,6 @@ export const ConnectedKnowledgeStudioTab: React.FC<{
         onShowToast={onShowToast}
         onBillTokenAction={onBillTokenAction}
         onLoadQasmToComposer={(qasm) => simulationStore.loadQasmToComposer(qasm, false)}
-        onLaunchMasteryCapability={onLaunchMasteryCapability}
         chatMessages={chatMessages}
         chatStreaming={chatStreaming}
         onSendGroundedChat={onSendGroundedChat}

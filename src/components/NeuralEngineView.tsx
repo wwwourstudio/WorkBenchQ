@@ -125,8 +125,8 @@ const WORKSPACE_TABS: Array<{ id: NeuralWorkspaceTab; label: string; blurb: stri
   { id: 'train', label: 'Train', blurb: 'Teach a local agent and promote it only when it wins', icon: <BrainCircuit className="h-3.5 w-3.5" /> },
   { id: 'world_model', label: 'World model', blurb: 'Predict quantum state in latent space', icon: <Layers className="h-3.5 w-3.5" /> },
   { id: 'kernels', label: 'Kernels', blurb: 'Stream compaction and GPU kernel benchmarks', icon: <Cpu className="h-3.5 w-3.5" /> },
-  { id: 'guardrails', label: 'Guardrails', blurb: 'Robustness bounds, ZK receipts and noise checks', icon: <ShieldCheck className="h-3.5 w-3.5" /> },
-  { id: 'simulate', label: 'Simulate', blurb: 'Pick a simulator, compile chemistry, estimate fault tolerance', icon: <Atom className="h-3.5 w-3.5" /> },
+  { id: 'guardrails', label: 'Guardrails', blurb: 'Robustness bounds, SHA-256 attestations and noise checks', icon: <ShieldCheck className="h-3.5 w-3.5" /> },
+  { id: 'simulate', label: 'Simulate', blurb: 'Route circuits in-browser, load reference Hamiltonians, estimate fault tolerance', icon: <Atom className="h-3.5 w-3.5" /> },
 ];
 
 // Remember the last workspace for the session so returning to the page lands where you left off.
@@ -405,21 +405,21 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
   ];
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       {/* ================================================================= */}
       {/* Header: what this is, health at a glance, and where to go          */}
       {/* ================================================================= */}
-      <section className="wb-studio-panel rounded-xl border border-white/[0.08] bg-[#181A21]/92">
-        <div className="flex flex-col gap-4 px-5 pt-4 pb-3 lg:flex-row lg:items-start lg:justify-between">
+      <section className="wb-studio-panel rounded-xl border border-white/[0.08] bg-[#161820]/94">
+        <div className="flex flex-col gap-3 px-4 pt-3.5 pb-2.5 lg:flex-row lg:items-center lg:justify-between">
           <div className="min-w-0">
-            <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-              <h1 className="font-display text-lg font-semibold tracking-tight text-white">Neural Engine</h1>
+            <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+              <h1 className="font-display text-base font-semibold tracking-tight text-white">Neural Engine</h1>
               <span className="font-mono text-[11px] tabular-nums text-[#7E8494]">
                 {solverResult.numQubits} qubits · {solverResult.gateCount} gates · eps {envelope.epsQ15}
               </span>
             </div>
-            <p className="mt-0.5 text-[13px] text-[#9499A8]">
-              Train small on-device models that predict your quantum system, then check they stay inside proven bounds.
+            <p className="mt-0.5 text-[12px] text-[#9499A8]">
+              Train small on-device models that predict your quantum system, then verify they stay inside proven Q15 bounds.
             </p>
           </div>
 
@@ -430,21 +430,21 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
                 type="button"
                 onClick={chip.onClick}
                 title={chip.title}
-                className="group inline-flex items-center gap-2 rounded-lg border border-white/[0.08] bg-[#111319] px-2.5 py-1.5 text-left transition-colors hover:border-accent/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/70"
+                className="group inline-flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#111319] px-2.5 py-1 text-left transition-colors hover:border-[#ff4d00]/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ff4d00]/70"
               >
                 <span className="text-[11px] text-[#7E8494] group-hover:text-[#B8BCC8]">{chip.label}</span>
-                <span className={`font-mono text-[12px] font-semibold tabular-nums ${toneText(chip.tone)}`}>{chip.value}</span>
+                <span className={`font-mono text-[11.5px] font-semibold tabular-nums ${toneText(chip.tone)}`}>{chip.value}</span>
               </button>
             ))}
             <StudioPanelExpandButton compact onClick={() => setQirModalOpen(true)} />
-            <Button onClick={onOpenCompiler} className="ml-1">
+            <Button size="sm" variant="primary" onClick={onOpenCompiler} className="ml-0.5">
               Composer
               <ArrowRight className="h-3.5 w-3.5" />
             </Button>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-end justify-between gap-3 border-t border-white/[0.06] px-3 sm:px-4">
+        <div className="flex flex-wrap items-end justify-between gap-2 border-t border-white/[0.06] px-3 sm:px-4">
           <div
             role="tablist"
             aria-label="Neural Engine workspaces"
@@ -464,19 +464,19 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
                   tabIndex={active ? 0 : -1}
                   onClick={() => setActiveWorkspace(tab.id)}
                   title={tab.blurb}
-                  className={`inline-flex items-center gap-1.5 border-b-2 px-3 py-2.5 text-[13px] font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent/70 ${
+                  className={`inline-flex items-center gap-1.5 border-b-2 px-3 py-2 text-[12.5px] font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#ff4d00]/70 ${
                     active
-                      ? 'border-emphasis text-white'
-                      : 'border-transparent text-[#8E94A4] hover:border-accent/60 hover:text-white'
+                      ? 'border-[#ff4d00] text-white'
+                      : 'border-transparent text-[#8E94A4] hover:border-[#ff4d00]/50 hover:text-white'
                   }`}
                 >
-                  <span className={active ? 'text-white' : 'text-[#6E7382]'}>{tab.icon}</span>
+                  <span className={active ? 'text-[#ff4d00]' : 'text-[#6E7382]'}>{tab.icon}</span>
                   {tab.label}
                 </button>
               );
             })}
           </div>
-          <span className="hidden pb-2.5 text-[12px] text-[#7E8494] md:block">{activeTabMeta.blurb}</span>
+          <span className="hidden pb-2 text-[11.5px] text-[#7E8494] md:block">{activeTabMeta.blurb}</span>
         </div>
       </section>
 
@@ -829,15 +829,15 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
                 </div>
               </Panel>
 
-              {/* ZK receipt + QuantumTwin */}
+              {/* SHA-256 gating attestation + QuantumTwin */}
               <Panel>
                 <PanelHeader
                   icon={<Lock className="h-4 w-4" />}
-                  title="Zero-knowledge receipt"
-                  description="A ~1.8 KB proof that skipped QPU calls were safe to skip. Verify it locally."
+                  title="SHA-256 gating attestation"
+                  description="A deterministic SHA-256 commitment over the live Q15 weights and safety envelope proving skipped QPU calls stayed inside bounds."
                   actions={
-                    <Button variant="primary" onClick={handleVerifyZk}>
-                      {activeZkCheck ? (activeZkCheck.valid ? 'Verify again' : 'Retry verification') : 'Verify proof'}
+                    <Button size="sm" variant="primary" onClick={handleVerifyZk}>
+                      {activeZkCheck ? (activeZkCheck.valid ? 'Re-verify SHA-256' : 'Retry verification') : 'Verify digest'}
                     </Button>
                   }
                 />
@@ -857,8 +857,8 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
                 <div className="mt-5">
                   <StatRow>
                     <Stat
-                      label="Proof size"
-                      value={`${analysis.zkReceipt.proofBytes} B`}
+                      label="Digest"
+                      value="SHA-256"
                       hint={activeZkCheck ? `${activeZkCheck.verifyMs} ms live` : `${analysis.zkReceipt.verifyMs} ms est.`}
                     />
                     <Stat label="QPU calls skipped" value={analysis.zkReceipt.skippedCalls} hint="attested" tone="positive" />
@@ -925,8 +925,11 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
         {/* SIMULATE                                                          */}
         {/* ================================================================= */}
         {activeWorkspace === 'simulate' && (
-          <div className="space-y-5">
-            <SimRouterPanel composerQasm={qasmSource} />
+          <div className="space-y-4">
+            <SimRouterPanel
+              composerQasm={qasmSource}
+              onLoadQasmToComposer={(qasm) => onLoadQasmToComposer(qasm, false)}
+            />
             <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-12">
               {/* SimSelect */}
               <Panel className="xl:col-span-7">
@@ -1128,14 +1131,15 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
             </div>
 
             <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-2">
-              {/* OpenFermion */}
+              {/* Reference Hamiltonians (4 Molecules) */}
               <Panel>
                 <PanelHeader
                   icon={<FlaskConical className="h-4 w-4" />}
-                  title="Chemistry to circuit"
-                  description="Pick a molecule and an encoding; get a ready-to-run Trotter circuit."
+                  title="Reference Hamiltonians (4 molecules)"
+                  description="Pre-tabulated H2, LiH, BeH2, and 2×2 Hubbard reference mappings that emit a ready-to-run Trotter circuit."
                   actions={
                     <Button
+                      size="sm"
                       variant="primary"
                       icon={loadedMoleculeTag ? <Check className="h-3.5 w-3.5" /> : undefined}
                       onClick={handleLoadOpenFermion}
