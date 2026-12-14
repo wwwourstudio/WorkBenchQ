@@ -3,7 +3,6 @@ import express from 'express';
 import { PAYG_TOKEN_PACKS, TIER_DEFINITIONS } from '../src/config/tiers.ts';
 import {
   QPU_API_PAYOUT_PCT,
-  QPU_CATALOG_SYSTEMS,
   QPU_SYSTEM_BY_ID,
   WORKBENCHQ_PLATFORM_FEE_PCT,
   computeCustomBundlePricing,
@@ -18,7 +17,8 @@ import type {
   SubscriptionTier,
   TokenPurchaseSettlementReceipt,
 } from '../src/types/workbench.ts';
-import { getSessionScope, signSandboxPayload } from './security.ts';
+import { authenticateRequest, isVerifiedAccount, requireFirebaseUser } from './firebaseAuth.ts';
+import { getSessionScope } from './security.ts';
 
 export interface QpuProviderAllowlistEntry {
   label: string;
@@ -32,7 +32,6 @@ export interface QpuProviderAllowlistEntry {
     | 'IBM_QUANTUM_API_TOKEN'
     | 'QUANTINUUM_API_KEY'
     | 'IONQ_API_KEY'
-    | 'QUERA_API_TOKEN'
     | 'RIGETTI_QCS_TOKEN'
     | 'IQM_RESONANCE_TOKEN'
     | 'PASQAL_API_TOKEN'
@@ -82,8 +81,6 @@ export function buildQpuProviderAllowlist(port: number): Record<QpuProviderId, Q
       probeUrl: 'https://www.quera.com/',
       defaultBackend: 'quera.aquila',
       modality: 'neutral_atom_64q',
-      authScheme: 'bearer',
-      envKey: 'QUERA_API_TOKEN',
     },
     rigetti: {
       label: 'Rigetti QCS',
@@ -159,13 +156,6 @@ interface ServerQpuJob {
   topBitstring: string;
 }
 
-interface ServerSettlementRecord {
-  sessionId: string;
-  createdAtMs: number;
-  receipt: TokenPurchaseSettlementReceipt;
-  signature: string;
-}
-
 export function createQpuRouter(
   port: number,
   qpuRateLimiter: express.RequestHandler,
@@ -173,7 +163,11 @@ export function createQpuRouter(
   const router = express.Router();
   const allowlist = buildQpuProviderAllowlist(port);
   let qpuJobQueue: ServerQpuJob[] = [];
-  let settlementLedger: ServerSettlementRecord[] = [];
+  let settlementLedger: Array<{
+    sessionId: string;
+    createdAtMs: number;
+    receipt: TokenPurchaseSettlementReceipt;
+  }> = [];
 
   const isQpuProviderId = (value: string): value is QpuProviderId =>
     Object.prototype.hasOwnProperty.call(allowlist, value);
@@ -185,85 +179,311 @@ export function createQpuRouter(
     return raw.length >= 4 ? raw : '';
   };
 
-  const getConfiguredProviderMap = (): Record<QpuProviderId, boolean> => {
-    const map = {} as Record<QpuProviderId, boolean>;
+  const getConfiguredProvidersMap = (): Record<string, boolean> => {
+    const map: Record<string, boolean> = {};
     for (const providerId of Object.keys(allowlist) as QpuProviderId[]) {
       map[providerId] = providerId === 'local_wgpu' ? true : Boolean(getServerQpuToken(providerId));
     }
     return map;
   };
 
-  const sanitizeSystemIds = (raw: unknown): string[] => {
-    if (!Array.isArray(raw)) return [];
-    const seen = new Set<string>();
-    const out: string[] = [];
-    for (const item of raw.slice(0, 12)) {
-      if (typeof item === 'string') {
-        const clean = item.trim();
-        if (clean && Object.prototype.hasOwnProperty.call(QPU_SYSTEM_BY_ID, clean) && !seen.has(clean)) {
-          seen.add(clean);
-          out.push(clean);
-        }
-      }
-    }
-    return out;
-  };
+  const sanitizeTier = (raw: unknown): SubscriptionTier =>
+    raw === 'pro' || raw === 'lab' ? raw : 'free';
 
   const recordSettlement = (
     sessionId: string,
-    kind: TokenPurchaseSettlementReceipt['kind'],
     params: {
+      kind: 'token_purchase' | 'token_sell' | 'qpu_api_dispatch';
       packId?: string;
-      tokensAmount: number;
       grossUsd: number;
+      tokensAmount: number;
       selectedSystemIds: string[];
       problemQuery?: string;
     },
-  ): ServerSettlementRecord => {
-    const nowMs = Date.now();
-    const configuredMap = getConfiguredProviderMap();
+  ): TokenPurchaseSettlementReceipt => {
     const split = computeRevenueSplitForSystems(
       params.grossUsd,
       params.tokensAmount,
       params.selectedSystemIds,
-      configuredMap,
+      getConfiguredProvidersMap(),
     );
+    const nowMs = Date.now();
+    const createdAtIso = new Date(nowMs).toISOString();
     const settlementId = `stl_${crypto.randomBytes(6).toString('hex')}`;
-    const basePayload = {
+    const settlementHash = crypto
+      .createHash('sha256')
+      .update(
+        JSON.stringify({
+          settlementId,
+          createdAtIso,
+          kind: params.kind,
+          grossUsd: split.grossUsd,
+          tokensAmount: split.tokensAmount,
+          selectedSystemIds: params.selectedSystemIds,
+        }),
+      )
+      .digest('hex');
+
+    const receipt: TokenPurchaseSettlementReceipt = {
       settlementId,
-      createdAtIso: new Date(nowMs).toISOString(),
-      kind,
+      createdAtIso,
+      kind: params.kind,
       packId: params.packId,
-      tokensAmount: Math.max(1, Math.round(params.tokensAmount)),
+      tokensAmount: split.tokensAmount,
       grossUsd: split.grossUsd,
-      platformFeePct: split.platformFeePct,
-      qpuApiPayoutPct: split.qpuApiPayoutPct,
+      platformFeePct: WORKBENCHQ_PLATFORM_FEE_PCT,
+      qpuApiPayoutPct: QPU_API_PAYOUT_PCT,
       platformFeeUsd: split.platformFeeUsd,
       qpuApiPayoutUsd: split.qpuApiPayoutUsd,
       selectedSystemIds: params.selectedSystemIds,
       problemQuery: params.problemQuery,
       providerSplits: split.providerSplits,
-    };
-    const settlementHash = crypto
-      .createHash('sha256')
-      .update(JSON.stringify(basePayload), 'utf8')
-      .digest('hex')
-      .slice(0, 24);
-    const receipt: TokenPurchaseSettlementReceipt = {
-      ...basePayload,
       settlementHash,
     };
-    const signature = signSandboxPayload(receipt as unknown as Record<string, unknown>);
-    const entry: ServerSettlementRecord = {
-      sessionId,
-      createdAtMs: nowMs,
-      receipt,
-      signature,
-    };
-    const oneDayAgo = nowMs - 86_400_000;
-    settlementLedger = [entry, ...settlementLedger.filter((s) => s.createdAtMs > oneDayAgo)].slice(0, 300);
-    return entry;
+
+    const sixHoursAgo = nowMs - 21_600_000;
+    settlementLedger = [
+      { sessionId, createdAtMs: nowMs, receipt },
+      ...settlementLedger.filter((entry) => entry.createdAtMs > sixHoursAgo),
+    ].slice(0, 200);
+    return receipt;
   };
+
+  router.post('/mesh-select', qpuRateLimiter, (req, res) => {
+    const body = req.body as {
+      query?: unknown;
+      tier?: unknown;
+      includeUpcoming?: unknown;
+      maxNodes?: unknown;
+      refinement?: unknown;
+    };
+    const query = typeof body?.query === 'string' ? body.query.trim().slice(0, 1000) : '';
+    if (!query) {
+      res.status(400).json({ error: 'A problem description query is required.' });
+      return;
+    }
+
+    const tier = sanitizeTier(body?.tier);
+    const tierDef = TIER_DEFINITIONS[tier];
+    const allowUpcoming = tierDef.allowRoadmapQpus && Boolean(body?.includeUpcoming);
+    const requestedNodes = Number(body?.maxNodes);
+    const maxNodes = Number.isFinite(requestedNodes)
+      ? Math.max(1, Math.min(tierDef.maxMeshQpus, Math.round(requestedNodes)))
+      : Math.min(3, tierDef.maxMeshQpus);
+
+    const allowedRefinements: JepaRefinementMode[] = [
+      'balanced',
+      'lower_cost',
+      'max_fidelity',
+      'live_only',
+      'include_upcoming',
+    ];
+    let refinement: JepaRefinementMode =
+      typeof body?.refinement === 'string' &&
+      allowedRefinements.includes(body.refinement as JepaRefinementMode)
+        ? (body.refinement as JepaRefinementMode)
+        : 'balanced';
+    if (refinement === 'include_upcoming' && !tierDef.allowRoadmapQpus) {
+      refinement = 'live_only';
+    }
+
+    const configuredProviders = getConfiguredProvidersMap();
+    const recommendation = solveJepaProblemToMesh(query, {
+      includeUpcoming: allowUpcoming,
+      maxNodes,
+      configuredProviders,
+      refinement,
+    });
+
+    res.json({
+      recommendation,
+      configuredProviders,
+    });
+  });
+
+  router.post('/purchase-tokens', qpuRateLimiter, requireFirebaseUser(), (req, res) => {
+    const body = req.body as {
+      packId?: unknown;
+      tier?: unknown;
+      selectedSystemIds?: unknown;
+      shotThousands?: unknown;
+      problemQuery?: unknown;
+      currentPaygBalance?: unknown;
+    };
+
+    const tier = sanitizeTier(body?.tier);
+    const tierDef = TIER_DEFINITIONS[tier];
+    const rawIds = Array.isArray(body?.selectedSystemIds) ? body.selectedSystemIds : [];
+    const selectedSystemIds = Array.from(
+      new Set(
+        rawIds
+          .filter((id): id is string => typeof id === 'string')
+          .map((id) => id.trim())
+          .filter((id) => {
+            const sys = QPU_SYSTEM_BY_ID[id];
+            if (!sys) return false;
+            if (!tierDef.allowRoadmapQpus && sys.availability === 'upcoming') return false;
+            return true;
+          }),
+      ),
+    ).slice(0, tierDef.maxMeshQpus);
+
+    if (selectedSystemIds.length === 0) {
+      res.status(400).json({ error: 'Select at least one eligible QPU system for settlement.' });
+      return;
+    }
+
+    const packId = typeof body?.packId === 'string' ? body.packId.trim() : '';
+    let grossUsd = 0;
+    let tokensAmount = 0;
+
+    if (packId === 'custom_qpu_bundle') {
+      const shotsKRaw = Number(body?.shotThousands);
+      const shotsK = Number.isFinite(shotsKRaw)
+        ? Math.max(1, Math.min(50, Math.round(shotsKRaw)))
+        : 4;
+      const customPricing = computeCustomBundlePricing(selectedSystemIds, shotsK);
+      grossUsd = customPricing.grossUsd;
+      tokensAmount = customPricing.tokensAmount;
+    } else {
+      const pack = PAYG_TOKEN_PACKS.find((p) => p.id === packId);
+      if (!pack) {
+        res.status(400).json({ error: 'Invalid token pack identifier.' });
+        return;
+      }
+      grossUsd = pack.priceUsd;
+      tokensAmount = pack.tokens;
+    }
+
+    const sessionId = getSessionScope(req);
+    const problemQuery =
+      typeof body?.problemQuery === 'string' && body.problemQuery.trim()
+        ? body.problemQuery.trim().slice(0, 600)
+        : undefined;
+
+    const receipt = recordSettlement(sessionId, {
+      kind: 'token_purchase',
+      packId,
+      grossUsd,
+      tokensAmount,
+      selectedSystemIds,
+      problemQuery,
+    });
+
+    const currentBalanceRaw = Number(body?.currentPaygBalance);
+    const currentPaygBalance =
+      Number.isFinite(currentBalanceRaw) && currentBalanceRaw >= 0
+        ? Math.min(100_000_000, Math.round(currentBalanceRaw))
+        : 0;
+
+    res.json({
+      ok: true,
+      receipt,
+      nextPaygTokenBalance: currentPaygBalance + receipt.tokensAmount,
+    });
+  });
+
+  router.post('/sell-tokens', qpuRateLimiter, requireFirebaseUser(), (req, res) => {
+    const body = req.body as {
+      systemId?: unknown;
+      tier?: unknown;
+      shotThousands?: unknown;
+      currentPaygBalance?: unknown;
+      heldShotThousands?: unknown;
+    };
+
+    const tier = sanitizeTier(body?.tier);
+    const tierDef = TIER_DEFINITIONS[tier];
+    const systemId = typeof body?.systemId === 'string' ? body.systemId.trim() : '';
+    const sys = QPU_SYSTEM_BY_ID[systemId];
+    if (!sys) {
+      res.status(400).json({ error: 'Invalid QPU system identifier for sell settlement.' });
+      return;
+    }
+    if (!tierDef.allowRoadmapQpus && sys.availability === 'upcoming') {
+      res.status(403).json({ error: 'Roadmap QPU allocations require Pro or Quantum Lab.' });
+      return;
+    }
+
+    const shotsKRaw = Number(body?.shotThousands);
+    const shotsK = Number.isFinite(shotsKRaw)
+      ? Math.max(1, Math.min(50, Math.round(shotsKRaw)))
+      : 1;
+
+    const currentBalanceRaw = Number(body?.currentPaygBalance);
+    const currentPaygBalance =
+      Number.isFinite(currentBalanceRaw) && currentBalanceRaw >= 0
+        ? Math.min(100_000_000, Math.round(currentBalanceRaw))
+        : 0;
+
+    const heldKRaw = Number(body?.heldShotThousands);
+    const heldShotThousands =
+      Number.isFinite(heldKRaw) && heldKRaw >= 0 ? Math.min(500, Math.round(heldKRaw)) : 0;
+
+    const pricing = computeCustomBundlePricing([sys.id], shotsK);
+    const maxPaygShotsK = Math.floor(currentPaygBalance / Math.max(1, sys.pricing.tokensPer1kShots));
+    if (shotsK > Math.max(heldShotThousands, maxPaygShotsK)) {
+      res.status(400).json({
+        error: 'Insufficient QPU shot allocation or PAYG token balance for this sell order.',
+      });
+      return;
+    }
+
+    const sessionId = getSessionScope(req);
+    const receipt = recordSettlement(sessionId, {
+      kind: 'token_sell',
+      packId: `sell_${sys.id}_${shotsK}k`,
+      grossUsd: pricing.grossUsd,
+      tokensAmount: pricing.tokensAmount,
+      selectedSystemIds: [sys.id],
+      problemQuery: `Inline spot sell: ${shotsK}k shots on ${sys.name}`,
+    });
+
+    const nextPaygTokenBalance = Math.max(0, currentPaygBalance - receipt.tokensAmount);
+
+    res.json({
+      ok: true,
+      receipt,
+      nextPaygTokenBalance,
+      netRedemptionUsd: pricing.wholesaleQpuApiUsd,
+    });
+  });
+
+  router.get('/ledger', qpuRateLimiter, (req, res) => {
+    const sessionId = getSessionScope(req);
+    if (sessionId === 'anon') {
+      res.json({
+        receipts: [],
+        totals: {
+          totalGrossUsd: 0,
+          totalPlatformFeeUsd: 0,
+          totalQpuApiPayoutUsd: 0,
+          receiptCount: 0,
+        },
+      });
+      return;
+    }
+    const receipts = settlementLedger
+      .filter((entry) => entry.sessionId === sessionId)
+      .slice(0, 25)
+      .map((entry) => entry.receipt);
+    const totalGrossUsd =
+      Math.round(receipts.reduce((sum, r) => sum + r.grossUsd, 0) * 100) / 100;
+    const totalPlatformFeeUsd =
+      Math.round(receipts.reduce((sum, r) => sum + r.platformFeeUsd, 0) * 100) / 100;
+    const totalQpuApiPayoutUsd =
+      Math.round(receipts.reduce((sum, r) => sum + r.qpuApiPayoutUsd, 0) * 100) / 100;
+
+    res.json({
+      receipts,
+      totals: {
+        totalGrossUsd,
+        totalPlatformFeeUsd,
+        totalQpuApiPayoutUsd,
+        receiptCount: receipts.length,
+      },
+    });
+  });
 
   router.get('/providers', qpuRateLimiter, (_req, res) => {
     const providers = (Object.keys(allowlist) as QpuProviderId[]).map((providerId) => {
@@ -277,209 +497,6 @@ export function createQpuRouter(
       };
     });
     res.json({ providers });
-  });
-
-  const parseTierParam = (raw: unknown): SubscriptionTier =>
-    raw === 'pro' || raw === 'lab' ? raw : 'free';
-
-  router.get('/catalog', qpuRateLimiter, (_req, res) => {
-    const planAllowances = {
-      free: {
-        name: TIER_DEFINITIONS.free.name,
-        maxMeshQpus: TIER_DEFINITIONS.free.maxMeshQpus,
-        allowRoadmapQpus: TIER_DEFINITIONS.free.allowRoadmapQpus,
-        includedMonthlyTokens: TIER_DEFINITIONS.free.includedMonthlyTokens,
-        includedQpuApiCreditUsd: TIER_DEFINITIONS.free.includedQpuApiCreditUsd,
-      },
-      pro: {
-        name: TIER_DEFINITIONS.pro.name,
-        maxMeshQpus: TIER_DEFINITIONS.pro.maxMeshQpus,
-        allowRoadmapQpus: TIER_DEFINITIONS.pro.allowRoadmapQpus,
-        includedMonthlyTokens: TIER_DEFINITIONS.pro.includedMonthlyTokens,
-        includedQpuApiCreditUsd: TIER_DEFINITIONS.pro.includedQpuApiCreditUsd,
-      },
-      lab: {
-        name: TIER_DEFINITIONS.lab.name,
-        maxMeshQpus: TIER_DEFINITIONS.lab.maxMeshQpus,
-        allowRoadmapQpus: TIER_DEFINITIONS.lab.allowRoadmapQpus,
-        includedMonthlyTokens: TIER_DEFINITIONS.lab.includedMonthlyTokens,
-        includedQpuApiCreditUsd: TIER_DEFINITIONS.lab.includedQpuApiCreditUsd,
-      },
-    };
-    res.json({
-      systems: QPU_CATALOG_SYSTEMS,
-      platformFeePct: WORKBENCHQ_PLATFORM_FEE_PCT,
-      qpuApiPayoutPct: QPU_API_PAYOUT_PCT,
-      configuredProviders: getConfiguredProviderMap(),
-      paygPacks: PAYG_TOKEN_PACKS,
-      planAllowances,
-    });
-  });
-
-  router.post('/mesh-select', qpuRateLimiter, (req, res) => {
-    const body = req.body as {
-      query?: unknown;
-      includeUpcoming?: unknown;
-      maxNodes?: unknown;
-      refinement?: unknown;
-      tier?: unknown;
-    };
-    const query = typeof body?.query === 'string' ? body.query.trim().slice(0, 600) : '';
-    if (!query) {
-      res.status(400).json({ error: 'Describe the quantum problem or workload you want JEPA to solve.' });
-      return;
-    }
-    const tierDef = TIER_DEFINITIONS[parseTierParam(body?.tier)];
-    const includeUpcoming =
-      Boolean(tierDef.allowRoadmapQpus) &&
-      (typeof body?.includeUpcoming === 'boolean' ? body.includeUpcoming : true);
-    const maxNodesRaw = Number(body?.maxNodes);
-    const requestedMaxNodes = Number.isFinite(maxNodesRaw)
-      ? Math.min(5, Math.max(2, Math.round(maxNodesRaw)))
-      : 3;
-    const maxNodes = Math.min(tierDef.maxMeshQpus, requestedMaxNodes);
-    const allowedRefinements = new Set<JepaRefinementMode>([
-      'balanced',
-      'lower_cost',
-      'max_fidelity',
-      'live_only',
-      'include_upcoming',
-    ]);
-    let refinement: JepaRefinementMode =
-      typeof body?.refinement === 'string' && allowedRefinements.has(body.refinement as JepaRefinementMode)
-        ? (body.refinement as JepaRefinementMode)
-        : 'balanced';
-    if (!tierDef.allowRoadmapQpus && refinement === 'include_upcoming') {
-      refinement = 'live_only';
-    }
-
-    const configuredMap = getConfiguredProviderMap();
-    const recommendation = solveJepaProblemToMesh(query, {
-      includeUpcoming,
-      maxNodes,
-      configuredProviders: configuredMap,
-      refinement,
-    });
-    const splitBreakdown = computeRevenueSplitForSystems(
-      recommendation.estimatedGrossUsdPerRun,
-      recommendation.estimatedTokensPerRun,
-      recommendation.recommendedSystemIds,
-      configuredMap,
-    );
-
-    res.json({
-      ok: true,
-      recommendation,
-      splitBreakdown,
-      configuredProviders: configuredMap,
-      appliedTierLimit: {
-        tier: tierDef.id,
-        maxMeshQpus: tierDef.maxMeshQpus,
-        allowRoadmapQpus: tierDef.allowRoadmapQpus,
-      },
-    });
-  });
-
-  router.post('/purchase-tokens', qpuRateLimiter, (req, res) => {
-    const body = req.body as {
-      packId?: unknown;
-      selectedSystemIds?: unknown;
-      shotThousands?: unknown;
-      problemQuery?: unknown;
-      currentPaygBalance?: unknown;
-      tier?: unknown;
-    };
-
-    const tierDef = TIER_DEFINITIONS[parseTierParam(body?.tier)];
-    const packId = typeof body?.packId === 'string' ? body.packId.trim() : 'pack_50k';
-    const rawSystemIds = sanitizeSystemIds(body?.selectedSystemIds);
-    const filteredByTier = rawSystemIds
-      .filter((id) => {
-        const sys = QPU_SYSTEM_BY_ID[id];
-        if (!sys) return false;
-        return tierDef.allowRoadmapQpus || sys.availability === 'available_now';
-      })
-      .slice(0, tierDef.maxMeshQpus);
-    const effectiveSystems =
-      filteredByTier.length > 0
-        ? filteredByTier
-        : ['ibm_marrakesh_156q', 'quantinuum_h2_1'].slice(0, tierDef.maxMeshQpus);
-    const problemQuery =
-      typeof body?.problemQuery === 'string' ? body.problemQuery.trim().slice(0, 240) : undefined;
-
-    let grossUsd = 0;
-    let tokensAmount = 0;
-    let resolvedPackId = packId;
-
-    if (packId === 'custom_qpu_bundle') {
-      const shotThousandsRaw = Number(body?.shotThousands);
-      const shotThousands = Number.isFinite(shotThousandsRaw)
-        ? Math.min(250, Math.max(1, Math.round(shotThousandsRaw)))
-        : 4;
-      const custom = computeCustomBundlePricing(effectiveSystems, shotThousands);
-      grossUsd = custom.grossUsd;
-      tokensAmount = custom.tokensAmount;
-      resolvedPackId = `custom_${shotThousands}k_shots`;
-    } else {
-      const pack = PAYG_TOKEN_PACKS.find((p) => p.id === packId);
-      if (!pack) {
-        res.status(400).json({ error: 'Unknown token bundle identifier.' });
-        return;
-      }
-      grossUsd = pack.priceUsd;
-      tokensAmount = pack.tokens;
-      resolvedPackId = pack.id;
-    }
-
-    const prevBalance = Math.max(
-      0,
-      Math.min(50_000_000, Math.round(Number(body?.currentPaygBalance) || 0)),
-    );
-    const nextPaygTokenBalance = Math.min(50_000_000, prevBalance + tokensAmount);
-    const sessionId = getSessionScope(req);
-    const record = recordSettlement(sessionId, 'token_purchase', {
-      packId: resolvedPackId,
-      tokensAmount,
-      grossUsd,
-      selectedSystemIds: effectiveSystems,
-      problemQuery,
-    });
-
-    res.json({
-      ok: true,
-      receipt: record.receipt,
-      signature: record.signature,
-      nextPaygTokenBalance,
-    });
-  });
-
-  router.get('/settlement-ledger', qpuRateLimiter, (req, res) => {
-    const sessionId = getSessionScope(req);
-    const items =
-      sessionId === 'anon'
-        ? []
-        : settlementLedger.filter((r) => r.sessionId === sessionId).slice(0, 40);
-    const totalGrossUsd = Number(
-      items.reduce((sum, item) => sum + item.receipt.grossUsd, 0).toFixed(2),
-    );
-    const totalPlatformFeeUsd = Number(
-      items.reduce((sum, item) => sum + item.receipt.platformFeeUsd, 0).toFixed(2),
-    );
-    const totalQpuApiPayoutUsd = Number(
-      items.reduce((sum, item) => sum + item.receipt.qpuApiPayoutUsd, 0).toFixed(2),
-    );
-
-    res.json({
-      platformFeePct: WORKBENCHQ_PLATFORM_FEE_PCT,
-      qpuApiPayoutPct: QPU_API_PAYOUT_PCT,
-      totals: {
-        totalGrossUsd,
-        totalPlatformFeeUsd,
-        totalQpuApiPayoutUsd,
-        receiptCount: items.length,
-      },
-      receipts: items.map((item) => item.receipt),
-    });
   });
 
   router.post('/probe', qpuRateLimiter, async (req, res) => {
@@ -539,6 +556,8 @@ export function createQpuRouter(
       journalHash?: unknown;
       expectationZ?: unknown;
       topBitstring?: unknown;
+      selectedSystemIds?: unknown;
+      problemQuery?: unknown;
     };
 
     const providerId = typeof body?.providerId === 'string' ? body.providerId.trim() : 'local_wgpu';
@@ -571,6 +590,15 @@ export function createQpuRouter(
     const allowlistedSubmit = providerCfg.submitUrl;
 
     if (effectiveToken && allowlistedSubmit) {
+      // Live dispatch spends the operator's paid provider credentials: only verified,
+      // signed-in users may trigger it. Anonymous callers still get the calibrated dry run.
+      const caller = await authenticateRequest(req);
+      if (!caller || !isVerifiedAccount(caller)) {
+        res.status(401).json({
+          error: 'Sign in with a verified account to dispatch jobs to live QPU hardware.',
+        });
+        return;
+      }
       try {
         const authHeader =
           providerCfg.authScheme === 'bearer'
@@ -636,17 +664,6 @@ export function createQpuRouter(
       }
     }
 
-    const requestedSystemIds = sanitizeSystemIds((body as { selectedSystemIds?: unknown })?.selectedSystemIds);
-    const matchedSystem =
-      QPU_CATALOG_SYSTEMS.find((s) => s.backendId === backendId || s.id === backendId) ??
-      QPU_CATALOG_SYSTEMS.find((s) => s.providerId === typedProvider);
-    const settlementSystems =
-      requestedSystemIds.length > 0
-        ? requestedSystemIds
-        : matchedSystem
-          ? [matchedSystem.id]
-          : [];
-
     const sessionId = getSessionScope(req);
     const nowMs = Date.now();
     const job: ServerQpuJob = {
@@ -672,36 +689,34 @@ export function createQpuRouter(
     const oneHourAgo = nowMs - 3_600_000;
     qpuJobQueue = [job, ...qpuJobQueue.filter((j) => j.createdAtMs > oneHourAgo)].slice(0, 200);
 
-    let settlementReceipt: TokenPurchaseSettlementReceipt | undefined;
-    if (settlementSystems.length > 0) {
-      const resolvedSystems = settlementSystems
-        .map((id) => QPU_SYSTEM_BY_ID[id])
-        .filter((s): s is NonNullable<typeof s> => Boolean(s));
-      const wholesaleUsd = resolvedSystems.reduce(
-        (sum, sys) =>
-          sum + sys.pricing.perTaskUsd + sys.pricing.perShotUsd * (shots / resolvedSystems.length),
-        0,
-      );
-      const grossUsd = Math.max(0.25, wholesaleUsd / (QPU_API_PAYOUT_PCT / 100));
-      const tokensAmount = Math.max(
-        50,
-        Math.round(
-          resolvedSystems.reduce(
-            (sum, sys) => sum + (sys.pricing.tokensPer1kShots * (shots / resolvedSystems.length)) / 1000,
-            0,
+    const validSelectedIds = Array.isArray(body?.selectedSystemIds)
+      ? Array.from(
+          new Set(
+            body.selectedSystemIds
+              .filter((id): id is string => typeof id === 'string')
+              .map((id) => id.trim())
+              .filter((id) => Boolean(QPU_SYSTEM_BY_ID[id])),
           ),
-        ),
+        ).slice(0, 12)
+      : [];
+
+    let settlement: TokenPurchaseSettlementReceipt | undefined;
+    if (validSelectedIds.length > 0) {
+      const dispatchPricing = computeCustomBundlePricing(
+        validSelectedIds,
+        Math.max(1, Math.round(shots / 1000)),
       );
-      settlementReceipt = recordSettlement(sessionId, 'qpu_api_dispatch', {
-        packId: `job_${backendId}`,
-        tokensAmount,
-        grossUsd,
-        selectedSystemIds: settlementSystems,
-        problemQuery:
-          typeof (body as { problemQuery?: unknown })?.problemQuery === 'string'
-            ? ((body as { problemQuery: string }).problemQuery.trim().slice(0, 200) || undefined)
-            : undefined,
-      }).receipt;
+      const problemQuery =
+        typeof body?.problemQuery === 'string' && body.problemQuery.trim()
+          ? body.problemQuery.trim().slice(0, 600)
+          : undefined;
+      settlement = recordSettlement(sessionId, {
+        kind: 'qpu_api_dispatch',
+        grossUsd: dispatchPricing.grossUsd,
+        tokensAmount: dispatchPricing.tokensAmount,
+        selectedSystemIds: validSelectedIds,
+        problemQuery,
+      });
     }
 
     const { sessionId: _hiddenSession, ...publicJob } = job;
@@ -710,7 +725,7 @@ export function createQpuRouter(
         ...publicJob,
         status: 'queued',
       },
-      settlement: settlementReceipt,
+      ...(settlement ? { settlement } : {}),
     });
   });
 
@@ -755,4 +770,3 @@ export function createQpuRouter(
 
   return router;
 }
-
