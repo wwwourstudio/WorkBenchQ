@@ -8,9 +8,9 @@ import type {
   BackendEvolutionSnapshot,
   BackendReleaseEntry,
   JepaFixCategory,
-} from '../src/types/workbench.ts';
+} from '../types/workbench.ts';
 
-import { mulQ15, Q15_MAX, quantizeQ15 } from '../src/engine/q15.ts';
+import { mulQ15, Q15_MAX, quantizeQ15 } from '../engine/q15.ts';
 const RING_SIZE = 64;
 const MAX_SERVER_CHANGES = 40;
 
@@ -452,13 +452,13 @@ export function createJepaEvolutionSubsystem(
 
   const router = express.Router();
 
-  router.get('/telemetry', readLimiter, (_req, res) => {
+  router.get('/telemetry', readLimiter, requireFirebaseUser({ requireVerifiedEmail: true }), (_req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     res.json(engine.getSnapshot());
   });
 
-  // Evaluating a cycle mutates shared server-wide policy state, so require a signed-in user.
-  router.post('/cycle', cycleLimiter, requireFirebaseUser(), (_req, res) => {
+  // Evaluating a cycle mutates shared server-wide policy state, so require a verified signed-in user.
+  router.post('/cycle', cycleLimiter, requireFirebaseUser({ requireVerifiedEmail: true }), (_req, res) => {
     // Client cannot pass custom policy overrides; server evaluates strictly from observed telemetry.
     const snapshot = engine.evaluateAll(true);
     res.setHeader('Cache-Control', 'no-store');
