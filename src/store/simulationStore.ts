@@ -102,6 +102,13 @@ import {
   type UniverseLink,
 } from '../engine/surpriseSpacetime';
 import {
+  applyDynamicsForecast,
+  createDynamicsPredictor,
+  type DynamicsPredictorState,
+  learnedPeriodTicks,
+  updateDynamicsPredictor,
+} from '../engine/dynamicsPredictor';
+import {
   generateUniverse,
   gymSeeds,
   type UniverseGymRun,
@@ -282,8 +289,26 @@ export interface SimulationState {
   surpriseFrames: FreeWillFrame[];
   /** Mean curvature per tick, last 96 ticks. */
   surpriseHistory: number[];
+  /** The learned rhythm predictor (summary for the UI). */
+  dynamicsPredictor: DynamicsPredictorSummary;
   /** Lean files from github.com/openai/math distilled into the "Lean math proofs" domain. */
   openAiMathCorpus: OpenAiMathCorpusState;
+}
+
+export interface DynamicsPredictorSummary {
+  enabled: boolean;
+  coeffs: number[];
+  samples: number;
+  periodTicks: number | null;
+}
+
+function summarizeDynamics(d: DynamicsPredictorState): DynamicsPredictorSummary {
+  return {
+    enabled: d.enabled,
+    coeffs: d.coeffs.map((c) => Number(c.toFixed(3))),
+    samples: d.samples,
+    periodTicks: learnedPeriodTicks(d),
+  };
 }
 
 const HIGH_RATE_TABS = new Set<NavTab>([
@@ -328,6 +353,7 @@ class SimulationStore {
   private failureSamples: Float32Array = new Float32Array(0);
   private anchorMap = new Map<number, number>();
   private anchorSet = new Set<number>();
+  private dynamics: DynamicsPredictorState = createDynamicsPredictor(true);
   private timerId: number | null = null;
   private jepaUnsub: (() => void) | null = null;
   private lastAppliedThrottleMs = 320;
@@ -502,6 +528,7 @@ class SimulationStore {
       universeGymProgress: 0,
       surpriseFrames: [],
       surpriseHistory: [],
+      dynamicsPredictor: summarizeDynamics(createDynamicsPredictor(true)),
       openAiMathCorpus: {
         totalIndexedFiles: 0,
         ingestedFilesCount: 0,
@@ -939,9 +966,12 @@ class SimulationStore {
       const nextTick = this.tickCounter + 1;
       this.tickCounter = nextTick;
 
-      const inputTiles =
+      const advancedTiles =
         customTiles ??
         advanceTilesForTick(s.tiles, nextTick, s.regime, this.anchorMap, s.universe?.laws ?? null);
+      // Dynamics predictor: learn each universe's rhythm and move predictions before the gate.
+      const rawMiss = customTiles ? null : advancedTiles.map((t) => t.actualQ15 - t.predQ15);
+      const inputTiles = customTiles ? advancedTiles : applyDynamicsForecast(advancedTiles, this.dynamics);
       const currentW = s.weightsQ15;
 
       const { report, nextTiles: steppedTiles } = await this.engine.stepBatch(
@@ -1066,7 +1096,10 @@ class SimulationStore {
       const surpriseFrames = [...(sameShape ? s.surpriseFrames.slice(-31) : []), fwFrame];
       const surpriseHistory = [...s.surpriseHistory.slice(-95), field.meanCurvature];
 
+      if (rawMiss) this.dynamics = updateDynamicsPredictor(this.dynamics, rawMiss);
+
       this.patch({
+        dynamicsPredictor: summarizeDynamics(this.dynamics),
         surpriseFrames,
         surpriseHistory,
         freeWillState: nextState,
@@ -1206,7 +1239,15 @@ class SimulationStore {
   };
 
   /** Load a seeded universe (its regime, drift, crosstalk and hidden laws); null restores defaults. */
+  setDynamicsPredictorEnabled = (enabled: boolean): void => {
+    this.dynamics = createDynamicsPredictor(enabled);
+    this.patch({ dynamicsPredictor: summarizeDynamics(this.dynamics), surpriseHistory: [] });
+    this.onToast?.(enabled ? 'Rhythm predictor on: learning this universe from scratch' : 'Rhythm predictor off');
+  };
+
   loadUniverse = (seed: number | null, opts: { quiet?: boolean } = {}): UniverseSpec | null => {
+    // A new universe starts with a fresh rhythm predictor, so gym results are honest per universe.
+    this.dynamics = createDynamicsPredictor(this.dynamics.enabled);
     if (seed === null) {
       this.patch({ universe: null, surpriseFrames: [], surpriseHistory: [] });
       if (!opts.quiet) this.onToast?.('Back to the default universe');
@@ -1319,6 +1360,7 @@ class SimulationStore {
 
   resetStream = (): void => {
     this.tickCounter = 1;
+    this.dynamics = createDynamicsPredictor(this.dynamics.enabled);
     const { tileCount, envelope, regime } = this.state;
     const fresh = buildSyntheticTiles(tileCount, 1, envelope.maxResyncTicks, regime, 5000);
     this.patch({
