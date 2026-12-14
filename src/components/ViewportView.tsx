@@ -65,6 +65,8 @@ export interface UniverseModelProps {
   universeLinks: UniverseLink[];
   gymRunning: boolean;
   gymProgress: number;
+  gymSavedAt?: number | null;
+  envelope?: { epsQ15: number; maxDeltaQ15: number };
   surpriseFrames: FreeWillFrame[];
   surpriseHistory: number[];
   dynamicsPredictor?: { enabled: boolean; samples: number; periodTicks: number | null };
@@ -2030,6 +2032,8 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
                 links={universeModel.universeLinks}
                 running={universeModel.gymRunning}
                 progress={universeModel.gymProgress}
+                savedAt={universeModel.gymSavedAt ?? null}
+                envelope={universeModel.envelope}
                 onLoadUniverse={universeModel.onLoadUniverse}
                 onRunGym={universeModel.onRunGym}
               />
