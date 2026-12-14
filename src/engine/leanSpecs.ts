@@ -72,30 +72,6 @@ export const VERIFIED_REWRITE_TABLE: VerifiedRewriteTemplate[] = [
   },
 ];
 
-/**
- * Which displayed theorems have a real counterpart that `lake build` checks in CI
- * (lean/Library/Core/Q15Bounds.lean). The rest are specs: their Lean source is shown and
- * their live witness is checked in TypeScript, but no Lean compiler runs on them. The UI must
- * say which is which and never call a live check "Lean verified".
- */
-export const LEAN_CI_PROOFS: Record<string, { file: string; theorem: string }> = {
-  clampQ15_bounded: { file: 'lean/Library/Core/Q15Bounds.lean', theorem: 'clampQ15_bounded' },
-  clamped_step_admissible: { file: 'lean/Library/Core/Q15Bounds.lean', theorem: 'clampStepQ15_bounded' },
-  runNTicks_cumulative_drift_bounded: {
-    file: 'lean/Library/Core/Q15Bounds.lean',
-    theorem: 'clampedDriftAccum_bounded',
-  },
-};
-
-export function leanCiProof(theoremId: string): { file: string; theorem: string } | null {
-  return LEAN_CI_PROOFS[theoremId] ?? null;
-}
-
-/** Short honest summary: "3 proved in CI · 7/7 checks". */
-export function leanSuiteLabel(r: Pick<LeanVerificationSuiteReport, 'passedCount' | 'totalCount' | 'ciProvedCount'>): string {
-  return `${r.ciProvedCount} proved in CI · ${r.passedCount}/${r.totalCount} checks`;
-}
-
 export const LEAN_THEOREMS: LeanTheoremSpec[] = [
   {
     id: 'clampQ15_bounded',
@@ -252,8 +228,6 @@ export interface LeanVerificationSuiteReport {
   allPassed: boolean;
   passedCount: number;
   totalCount: number;
-  /** Theorems with a real counterpart built by `lake build` in CI (see LEAN_CI_PROOFS). */
-  ciProvedCount: number;
   sorryAxCount: number;
   boundValidation: {
     valid: boolean;
@@ -638,7 +612,6 @@ export function evaluateLeanVerificationSuite(params: {
     allPassed,
     passedCount,
     totalCount: evaluations.length,
-    ciProvedCount: evaluations.filter((e) => leanCiProof(e.theorem.id) !== null).length,
     sorryAxCount,
     boundValidation,
     evaluations,

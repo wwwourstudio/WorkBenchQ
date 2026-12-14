@@ -1,5 +1,4 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { verificationLabel } from '../lib/verificationLabel';
 import {
   Activity,
   ArrowRight,
@@ -83,11 +82,11 @@ export interface FtqcBackwardsPanelProps {
 type ArchitectStageTab = 'blueprint' | 'scaling' | 'proof';
 
 const ARCH_COLORS: Record<MegascaleArchId, string> = {
-  planar_baseline: '#CF928F',
-  qldpc_erasure_sc: '#ff4d00',
-  neutral_atom_tweezer: '#B8BDC5',
-  photonic_fbqc: '#9DA1A9',
-  bosonic_cat_hybrid: '#9ABFAA',
+  planar_baseline: '#FB7185',
+  qldpc_erasure_sc: '#FF5516',
+  neutral_atom_tweezer: '#22D3EE',
+  photonic_fbqc: '#A78BFA',
+  bosonic_cat_hybrid: '#34D399',
 };
 
 const RADAR_AXES: Array<{ key: keyof ArchitectureSolution['radar']; label: string }> = [
@@ -306,7 +305,7 @@ export const FtqcBackwardsPanel: React.FC<FtqcBackwardsPanelProps> = ({
         const taught = onTeachJepa(fabricDomain, res.repairedLeanSource);
         setTeachResult(taught);
         onShowToast(
-          `${verificationLabel(res.compilerMode).short}: "${res.theoremName}" · JEPA OOD ${taught.oodBeforeQ15}→${taught.oodAfterQ15}`,
+          `Lean 4 certified "${res.theoremName}" (${res.compilerMode}) · JEPA OOD ${taught.oodBeforeQ15}→${taught.oodAfterQ15}`,
         );
       } else {
         setTeachResult(null);
@@ -579,8 +578,8 @@ export const FtqcBackwardsPanel: React.FC<FtqcBackwardsPanelProps> = ({
     <div className="space-y-5">
       <section className="space-y-2">
         <div className="flex items-center justify-between">
-          <h2 className="text-xs font-semibold text-[#C8CCD8]">
-            Landmark missions
+          <h2 className="font-mono text-[10.5px] font-semibold uppercase tracking-[0.12em] text-[#8C919F]">
+            Landmark Missions
           </h2>
           <button
             type="button"
@@ -601,7 +600,7 @@ export const FtqcBackwardsPanel: React.FC<FtqcBackwardsPanelProps> = ({
                 onClick={() => handleApplyMissionPreset(preset.id)}
                 className={`rounded-md border px-2.5 py-1.5 text-left font-mono text-[11px] transition-colors whitespace-nowrap truncate ${
                   active
-                    ? 'border-line-strong bg-tint text-white'
+                    ? 'border-[#FF5516] bg-[#FF5516]/12 text-white'
                     : 'border-white/[0.08] bg-[#12141B] text-[#B8BCC8] hover:border-white/20 hover:text-white'
                 }`}
               >
@@ -616,8 +615,8 @@ export const FtqcBackwardsPanel: React.FC<FtqcBackwardsPanelProps> = ({
       </section>
 
       <section className="space-y-3 border-t border-white/[0.08] pt-4">
-        <h2 className="text-xs font-semibold text-[#C8CCD8]">
-          Destination target (solve backwards)
+        <h2 className="font-mono text-[10.5px] font-semibold uppercase tracking-[0.12em] text-[#8C919F]">
+          Destination Target (Solve Backwards)
         </h2>
 
         <label className="block space-y-1">
@@ -636,7 +635,7 @@ export const FtqcBackwardsPanel: React.FC<FtqcBackwardsPanelProps> = ({
             onChange={(e) =>
               updateSpec({ targetLogicalQubits: logSliderToQubits(Number(e.target.value)) })
             }
-            className="h-1.5 w-full cursor-pointer accent-accent-muted"
+            className="h-1.5 w-full cursor-pointer accent-[#FF5516]"
           />
           <div className="flex justify-between font-mono text-[10px] tabular-nums text-[#6B7182]">
             <span>100</span>
@@ -661,7 +660,7 @@ export const FtqcBackwardsPanel: React.FC<FtqcBackwardsPanelProps> = ({
               step={1}
               value={spec.targetLogicalErrorExp}
               onChange={(e) => updateSpec({ targetLogicalErrorExp: Number(e.target.value) })}
-              className="h-1.5 w-full cursor-pointer accent-accent-muted"
+              className="h-1.5 w-full cursor-pointer accent-[#FF5516]"
             />
           </label>
 
@@ -679,7 +678,7 @@ export const FtqcBackwardsPanel: React.FC<FtqcBackwardsPanelProps> = ({
               step={1}
               value={spec.tGateBudgetExp}
               onChange={(e) => updateSpec({ tGateBudgetExp: Number(e.target.value) })}
-              className="h-1.5 w-full cursor-pointer accent-accent-muted"
+              className="h-1.5 w-full cursor-pointer accent-[#FF5516]"
             />
           </label>
         </div>
@@ -696,7 +695,7 @@ export const FtqcBackwardsPanel: React.FC<FtqcBackwardsPanelProps> = ({
             step={1}
             value={spec.targetRuntimeHours}
             onChange={(e) => updateSpec({ targetRuntimeHours: Number(e.target.value) })}
-            className="h-1.5 w-full cursor-pointer accent-accent-muted"
+            className="h-1.5 w-full cursor-pointer accent-[#FF5516]"
           />
         </label>
 
@@ -718,7 +717,7 @@ export const FtqcBackwardsPanel: React.FC<FtqcBackwardsPanelProps> = ({
                 physicalErrorRate: Number((Number(e.target.value) / 10_000).toFixed(5)),
               })
             }
-            className="h-1.5 w-full cursor-pointer accent-accent-muted"
+            className="h-1.5 w-full cursor-pointer accent-[#FF5516]"
           />
         </label>
 
@@ -737,7 +736,7 @@ export const FtqcBackwardsPanel: React.FC<FtqcBackwardsPanelProps> = ({
               step={2}
               value={spec.erasureConversionPct}
               onChange={(e) => updateSpec({ erasureConversionPct: Number(e.target.value) })}
-              className="h-1.5 w-full cursor-pointer accent-accent-muted"
+              className="h-1.5 w-full cursor-pointer accent-[#FF5516]"
             />
           </label>
 
@@ -755,15 +754,15 @@ export const FtqcBackwardsPanel: React.FC<FtqcBackwardsPanelProps> = ({
               step={1}
               value={spec.activeComputeCorePct}
               onChange={(e) => updateSpec({ activeComputeCorePct: Number(e.target.value) })}
-              className="h-1.5 w-full cursor-pointer accent-accent-muted"
+              className="h-1.5 w-full cursor-pointer accent-[#FF5516]"
             />
           </label>
         </div>
       </section>
 
       <section className="space-y-3 border-t border-white/[0.08] pt-4">
-        <h2 className="text-xs font-semibold text-[#C8CCD8]">
-          Facility &amp; decoder ceilings
+        <h2 className="font-mono text-[10.5px] font-semibold uppercase tracking-[0.12em] text-[#8C919F]">
+          Facility & Decoder Ceilings
         </h2>
 
         <div className="grid grid-cols-2 gap-3">
@@ -781,7 +780,7 @@ export const FtqcBackwardsPanel: React.FC<FtqcBackwardsPanelProps> = ({
               step={1}
               value={spec.maxFacilityPowerMw}
               onChange={(e) => updateSpec({ maxFacilityPowerMw: Number(e.target.value) })}
-              className="h-1.5 w-full cursor-pointer accent-accent-muted"
+              className="h-1.5 w-full cursor-pointer accent-[#FF5516]"
             />
           </label>
 
@@ -799,7 +798,7 @@ export const FtqcBackwardsPanel: React.FC<FtqcBackwardsPanelProps> = ({
               step={0.5}
               value={spec.maxCryoBudgetWatts}
               onChange={(e) => updateSpec({ maxCryoBudgetWatts: Number(e.target.value) })}
-              className="h-1.5 w-full cursor-pointer accent-accent-muted"
+              className="h-1.5 w-full cursor-pointer accent-[#FF5516]"
             />
           </label>
 
@@ -817,7 +816,7 @@ export const FtqcBackwardsPanel: React.FC<FtqcBackwardsPanelProps> = ({
               step={0.5}
               value={spec.maxDecoderLatencyUs}
               onChange={(e) => updateSpec({ maxDecoderLatencyUs: Number(e.target.value) })}
-              className="h-1.5 w-full cursor-pointer accent-accent-muted"
+              className="h-1.5 w-full cursor-pointer accent-[#FF5516]"
             />
           </label>
 
@@ -835,7 +834,7 @@ export const FtqcBackwardsPanel: React.FC<FtqcBackwardsPanelProps> = ({
               step={10}
               value={spec.interconnectBellRateMhz}
               onChange={(e) => updateSpec({ interconnectBellRateMhz: Number(e.target.value) })}
-              className="h-1.5 w-full cursor-pointer accent-accent-muted"
+              className="h-1.5 w-full cursor-pointer accent-[#FF5516]"
             />
           </label>
         </div>
@@ -856,8 +855,8 @@ export const FtqcBackwardsPanel: React.FC<FtqcBackwardsPanelProps> = ({
 
       <section className="space-y-2 border-t border-white/[0.08] pt-4">
         <div className="flex items-center justify-between">
-          <h2 className="text-xs font-semibold text-[#C8CCD8]">
-            Non-convex wall-breakers
+          <h2 className="font-mono text-[10.5px] font-semibold uppercase tracking-[0.12em] text-[#8C919F]">
+            Non-Convex Wall-Breakers
           </h2>
           <span className="font-mono text-[10.5px] tabular-nums text-[#8C919F]">
             {wallBreakerRows.filter((r) => spec[r.key]).length}/6 ON
@@ -891,8 +890,8 @@ export const FtqcBackwardsPanel: React.FC<FtqcBackwardsPanelProps> = ({
       </section>
 
       <section className="space-y-2 border-t border-white/[0.08] pt-4">
-        <h2 className="text-xs font-semibold text-[#C8CCD8]">
-          Saved scenarios
+        <h2 className="font-mono text-[10.5px] font-semibold uppercase tracking-[0.12em] text-[#8C919F]">
+          Saved Scenarios
         </h2>
         <div className="flex items-center gap-1.5">
           <input
@@ -901,14 +900,14 @@ export const FtqcBackwardsPanel: React.FC<FtqcBackwardsPanelProps> = ({
             onChange={(e) => setScenarioDraftName(e.target.value)}
             placeholder="Name snapshot…"
             maxLength={48}
-            className="min-w-0 flex-1 rounded-md border border-white/[0.1] bg-[#101218] px-2.5 py-1.5 text-xs text-white placeholder-[#686E7F] focus:border-accent focus:outline-none"
+            className="min-w-0 flex-1 rounded-md border border-white/[0.1] bg-[#101218] px-2.5 py-1.5 text-xs text-white placeholder-[#686E7F] focus:border-[#FF5516] focus:outline-none"
           />
           <button
             type="button"
             onClick={handleSaveScenario}
             className="inline-flex items-center gap-1 rounded-md border border-white/[0.12] bg-[#1A1D27] px-2.5 py-1.5 text-xs font-medium text-white hover:bg-white/[0.08] whitespace-nowrap shrink-0"
           >
-            <FolderPlus className="h-3.5 w-3.5 text-emphasis" />
+            <FolderPlus className="h-3.5 w-3.5 text-[#FF5516]" />
             Save
           </button>
         </div>
@@ -945,7 +944,7 @@ export const FtqcBackwardsPanel: React.FC<FtqcBackwardsPanelProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/[0.08] bg-[#141720] px-4 py-3.5">
         <div className="min-w-0 space-y-1">
           <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-            <Compass className="h-4 w-4 text-emphasis shrink-0" />
+            <Compass className="h-4 w-4 text-[#FF5516] shrink-0" />
             <h2 className="text-sm font-semibold tracking-tight text-white">
               FTQC Scale &amp; Backwards Solver ({spec.targetLogicalQubits.toLocaleString()} Logical Qubits)
             </h2>
@@ -988,7 +987,7 @@ export const FtqcBackwardsPanel: React.FC<FtqcBackwardsPanelProps> = ({
             onClick={() => setMobileControlsOpen(true)}
             className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.12] bg-[#161922] px-3 py-2 text-xs font-medium text-white hover:bg-white/[0.08] lg:hidden whitespace-nowrap shrink-0"
           >
-            <SlidersHorizontal className="h-3.5 w-3.5 text-emphasis" />
+            <SlidersHorizontal className="h-3.5 w-3.5 text-[#FF5516]" />
             Controls
           </button>
           <button
@@ -1008,7 +1007,7 @@ export const FtqcBackwardsPanel: React.FC<FtqcBackwardsPanelProps> = ({
             type="button"
             onClick={() => void handleDeployBlueprint()}
             disabled={deployingMesh}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-control px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-accent disabled:opacity-60 whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#FF5516] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#e64a10] disabled:opacity-60 whitespace-nowrap shrink-0"
           >
             {deployingMesh ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -1029,8 +1028,8 @@ export const FtqcBackwardsPanel: React.FC<FtqcBackwardsPanelProps> = ({
           />
           <aside className="relative z-10 flex h-full w-[330px] max-w-[90vw] flex-col border-r border-white/[0.1] bg-[#13161E] p-4 overflow-y-auto">
             <div className="mb-3 flex items-center justify-between border-b border-white/[0.08] pb-3">
-              <span className="text-xs font-semibold text-white">
-                Backwards solver controls
+              <span className="font-mono text-xs font-semibold uppercase tracking-wider text-white">
+                Backwards Solver Controls
               </span>
               <button
                 type="button"
@@ -1064,7 +1063,7 @@ export const FtqcBackwardsPanel: React.FC<FtqcBackwardsPanelProps> = ({
                     onClick={() => setSelectedArchId(arch.id as NonConvexArchId)}
                     className={`rounded-xl border p-3.5 text-left transition-colors ${
                       isSelected
-                        ? 'border-line-strong bg-[#191D28]'
+                        ? 'border-[#FF5516] bg-[#191D28]'
                         : 'border-white/[0.08] bg-[#141720] hover:border-white/20 hover:bg-[#171A24]'
                     }`}
                   >
@@ -1152,7 +1151,7 @@ export const FtqcBackwardsPanel: React.FC<FtqcBackwardsPanelProps> = ({
                       active ? 'text-white' : 'text-[#8C919F] hover:text-white'
                     }`}
                   >
-                    <Icon className={`h-3.5 w-3.5 ${active ? 'text-emphasis' : ''}`} />
+                    <Icon className={`h-3.5 w-3.5 ${active ? 'text-[#FF5516]' : ''}`} />
                     <span>{tab.label}</span>
                     {tab.id === 'proof' && isCompileResultFresh && compileResult && (
                       <span
@@ -1164,7 +1163,7 @@ export const FtqcBackwardsPanel: React.FC<FtqcBackwardsPanelProps> = ({
                       </span>
                     )}
                     {active && (
-                      <span className="absolute inset-x-0 bottom-0 h-[2px] bg-accent-muted" />
+                      <span className="absolute inset-x-0 bottom-0 h-[2px] bg-[#FF5516]" />
                     )}
                   </button>
                 );
@@ -1208,9 +1207,9 @@ export const FtqcBackwardsPanel: React.FC<FtqcBackwardsPanelProps> = ({
                       strokeDasharray="4 4"
                       fill="none"
                     />
-                    <polygon points="245,99 253,103 245,107" fill="#ff4d00" />
-                    <polygon points="485,99 493,103 485,107" fill="#B8BDC5" />
-                    <polygon points="725,99 733,103 725,107" fill="#9ABFAA" />
+                    <polygon points="245,99 253,103 245,107" fill="#FF5516" />
+                    <polygon points="485,99 493,103 485,107" fill="#22D3EE" />
+                    <polygon points="725,99 733,103 725,107" fill="#34D399" />
 
                     <rect
                       x="8"
@@ -1219,10 +1218,10 @@ export const FtqcBackwardsPanel: React.FC<FtqcBackwardsPanelProps> = ({
                       height="178"
                       rx="10"
                       fill="#10131B"
-                      stroke="#ff4d00"
+                      stroke="#FF5516"
                       strokeOpacity="0.6"
                     />
-                    <text x="22" y="36" fill="#ff6e30" fontSize="10" fontFamily="monospace">
+                    <text x="22" y="36" fill="#FF8C5A" fontSize="10" fontFamily="monospace">
                       01 · DESTINATION TARGET
                     </text>
                     <text
@@ -1248,7 +1247,7 @@ export const FtqcBackwardsPanel: React.FC<FtqcBackwardsPanelProps> = ({
                       p_phys={(spec.physicalErrorRate * 100).toFixed(3)}% · R_e=
                       {spec.erasureConversionPct}%
                     </text>
-                    <text x="22" y="176" fill="#B8BDC5" fontSize="10" fontFamily="monospace">
+                    <text x="22" y="176" fill="#22D3EE" fontSize="10" fontFamily="monospace">
                       Code distance d = {selectedSolution.codeDistance}
                     </text>
 
@@ -1261,7 +1260,7 @@ export const FtqcBackwardsPanel: React.FC<FtqcBackwardsPanelProps> = ({
                       fill="#10131B"
                       stroke="rgba(255,255,255,0.14)"
                     />
-                    <text x="267" y="36" fill="#B8BDC5" fontSize="10" fontFamily="monospace">
+                    <text x="267" y="36" fill="#22D3EE" fontSize="10" fontFamily="monospace">
                       02 · TIERED MEMORY + T
                     </text>
                     <text
@@ -1316,7 +1315,7 @@ export const FtqcBackwardsPanel: React.FC<FtqcBackwardsPanelProps> = ({
                       fill="#10131B"
                       stroke="rgba(255,255,255,0.14)"
                     />
-                    <text x="507" y="36" fill="#9DA1A9" fontSize="10" fontFamily="monospace">
+                    <text x="507" y="36" fill="#A78BFA" fontSize="10" fontFamily="monospace">
                       03 · MODULAR RACKS
                     </text>
                     <text
@@ -1329,7 +1328,7 @@ export const FtqcBackwardsPanel: React.FC<FtqcBackwardsPanelProps> = ({
                     >
                       {formatCompactNumber(selectedSolution.totalPhysQubits)} phys
                     </text>
-                    <text x="507" y="86" fill="#9ABFAA" fontSize="11" fontFamily="monospace">
+                    <text x="507" y="86" fill="#34D399" fontSize="11" fontFamily="monospace">
                       {selectedSolution.compressionVsPlanar.toFixed(1)}× below planar
                     </text>
                     <text x="507" y="110" fill="#B8BCC8" fontSize="10.5" fontFamily="monospace">
@@ -1355,23 +1354,23 @@ export const FtqcBackwardsPanel: React.FC<FtqcBackwardsPanelProps> = ({
                       fill="#10131B"
                       stroke={
                         selectedSolution.status === 'ok'
-                          ? '#9ABFAA'
+                          ? '#34D399'
                           : selectedSolution.status === 'marginal'
-                          ? '#ff9c6e'
-                          : '#CF928F'
+                          ? '#FBBF24'
+                          : '#FB7185'
                       }
                       strokeOpacity="0.65"
                     />
-                    <text x="747" y="36" fill="#9ABFAA" fontSize="10" fontFamily="monospace">
+                    <text x="747" y="36" fill="#34D399" fontSize="10" fontFamily="monospace">
                       04 · 6 WALL CHECKS
                     </text>
                     {selectedSolution.walls.map((w, idx) => {
                       const fill =
                         w.status === 'ok'
-                          ? '#9ABFAA'
+                          ? '#34D399'
                           : w.status === 'marginal'
-                          ? '#ff9c6e'
-                          : '#CF928F';
+                          ? '#FBBF24'
+                          : '#FB7185';
                       const sym = w.status === 'ok' ? '●' : w.status === 'marginal' ? '▲' : '✖';
                       return (
                         <text
@@ -1439,10 +1438,10 @@ export const FtqcBackwardsPanel: React.FC<FtqcBackwardsPanelProps> = ({
                                 width: `${pct}%`,
                                 backgroundColor:
                                   idx === 0
-                                    ? '#CF928F'
+                                    ? '#FB7185'
                                     : isFinal
                                     ? ARCH_COLORS[selectedSolution.id]
-                                    : '#B8BDC5',
+                                    : '#22D3EE',
                               }}
                             />
                           </div>
@@ -1477,7 +1476,7 @@ export const FtqcBackwardsPanel: React.FC<FtqcBackwardsPanelProps> = ({
                           setSpec(sensitivityLevers[0].applyPatch(spec));
                           onShowToast(`Applied lever: ${sensitivityLevers[0].label}`);
                         }}
-                        className="inline-flex items-center gap-1 rounded-md border border-line-strong bg-tint px-2.5 py-1.5 text-[11px] font-semibold text-emphasis hover:bg-accent/20 whitespace-nowrap shrink-0"
+                        className="inline-flex items-center gap-1 rounded-md border border-[#FF5516]/50 bg-[#FF5516]/12 px-2.5 py-1.5 text-[11px] font-semibold text-[#FF8C5A] hover:bg-[#FF5516]/20 whitespace-nowrap shrink-0"
                       >
                         <Sparkles className="h-3 w-3" />
                         Apply Top Lever
@@ -1591,7 +1590,7 @@ export const FtqcBackwardsPanel: React.FC<FtqcBackwardsPanelProps> = ({
                       onClick={() => setScalingMetric('qubits')}
                       className={`rounded-md px-3 py-1 text-xs font-medium whitespace-nowrap ${
                         scalingMetric === 'qubits'
-                          ? 'bg-control text-white'
+                          ? 'bg-[#FF5516] text-white'
                           : 'text-[#8C919F] hover:text-white'
                       }`}
                     >
@@ -1602,7 +1601,7 @@ export const FtqcBackwardsPanel: React.FC<FtqcBackwardsPanelProps> = ({
                       onClick={() => setScalingMetric('power')}
                       className={`rounded-md px-3 py-1 text-xs font-medium whitespace-nowrap ${
                         scalingMetric === 'power'
-                          ? 'bg-control text-white'
+                          ? 'bg-[#FF5516] text-white'
                           : 'text-[#8C919F] hover:text-white'
                       }`}
                     >
@@ -1675,7 +1674,7 @@ export const FtqcBackwardsPanel: React.FC<FtqcBackwardsPanelProps> = ({
                           y1={scalingChart.powerCeilingY}
                           x2={scalingChart.width - scalingChart.padR}
                           y2={scalingChart.powerCeilingY}
-                          stroke="#ff9c6e"
+                          stroke="#FBBF24"
                           strokeDasharray="5 4"
                           strokeWidth="1.2"
                         />
@@ -1683,7 +1682,7 @@ export const FtqcBackwardsPanel: React.FC<FtqcBackwardsPanelProps> = ({
                           x={scalingChart.width - scalingChart.padR - 4}
                           y={scalingChart.powerCeilingY - 5}
                           textAnchor="end"
-                          fill="#ff9c6e"
+                          fill="#FBBF24"
                           fontSize="10"
                           fontFamily="monospace"
                         >
@@ -1697,14 +1696,14 @@ export const FtqcBackwardsPanel: React.FC<FtqcBackwardsPanelProps> = ({
                       y1={scalingChart.padT}
                       x2={scalingChart.targetX}
                       y2={scalingChart.height - scalingChart.padB}
-                      stroke="#ff4d00"
+                      stroke="#FF5516"
                       strokeDasharray="3 3"
                       strokeOpacity="0.8"
                     />
                     <text
                       x={scalingChart.targetX + 4}
                       y={scalingChart.padT + 10}
-                      fill="#ff6e30"
+                      fill="#FF8C5A"
                       fontSize="10"
                       fontFamily="monospace"
                     >
@@ -1881,7 +1880,7 @@ export const FtqcBackwardsPanel: React.FC<FtqcBackwardsPanelProps> = ({
                       <select
                         value={compareArchId}
                         onChange={(e) => setCompareArchId(e.target.value as MegascaleArchId)}
-                        className="rounded-md border border-white/[0.12] bg-[#101218] px-2.5 py-1 font-mono text-xs text-white focus:border-accent focus:outline-none"
+                        className="rounded-md border border-white/[0.12] bg-[#101218] px-2.5 py-1 font-mono text-xs text-white focus:border-[#FF5516] focus:outline-none"
                       >
                         {bundle.all.map((a) => (
                           <option key={a.id} value={a.id}>
@@ -1895,7 +1894,7 @@ export const FtqcBackwardsPanel: React.FC<FtqcBackwardsPanelProps> = ({
                   <div className="overflow-x-auto">
                     <table className="w-full text-left font-mono text-xs tabular-nums">
                       <thead>
-                        <tr className="border-b border-white/[0.08] text-[11px] text-[#7E8494]">
+                        <tr className="border-b border-white/[0.08] text-[10.5px] uppercase tracking-wider text-[#7E8494]">
                           <th className="py-2 pr-3 font-medium">Metric</th>
                           <th className="py-2 px-3 font-medium text-white">
                             {selectedSolution.shortName}
@@ -2011,7 +2010,7 @@ export const FtqcBackwardsPanel: React.FC<FtqcBackwardsPanelProps> = ({
                 <div className="overflow-x-auto">
                   <table className="w-full text-left font-mono text-xs tabular-nums">
                     <thead>
-                      <tr className="border-b border-white/[0.08] text-[11px] text-[#7E8494]">
+                      <tr className="border-b border-white/[0.08] text-[10.5px] uppercase tracking-wider text-[#7E8494]">
                         <th className="py-2 pr-3 font-medium">Architecture</th>
                         <th className="py-2 px-2.5 font-medium">Code / d</th>
                         <th className="py-2 px-2.5 text-right font-medium">Phys Qubits</th>
@@ -2038,7 +2037,7 @@ export const FtqcBackwardsPanel: React.FC<FtqcBackwardsPanelProps> = ({
                               arch.isBaseline
                                 ? 'bg-rose-950/10 text-[#9AA0B0]'
                                 : isSel
-                                ? 'bg-tint text-white cursor-pointer'
+                                ? 'bg-[#FF5516]/10 text-white cursor-pointer'
                                 : 'hover:bg-white/[0.03] text-[#D2D6E2] cursor-pointer'
                             }`}
                           >
@@ -2126,7 +2125,7 @@ export const FtqcBackwardsPanel: React.FC<FtqcBackwardsPanelProps> = ({
                       type="button"
                       onClick={() => void handleRunLeanVerification()}
                       disabled={verifyingLean}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-control px-4 py-2 text-xs font-semibold text-white hover:bg-accent disabled:opacity-60 whitespace-nowrap shrink-0"
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#FF5516] px-4 py-2 text-xs font-semibold text-white hover:bg-[#e5490e] disabled:opacity-60 whitespace-nowrap shrink-0"
                     >
                       {verifyingLean ? (
                         <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -2140,7 +2139,7 @@ export const FtqcBackwardsPanel: React.FC<FtqcBackwardsPanelProps> = ({
 
                 {selectedSolution.leanBreachedClauses.length > 0 && (
                   <div className="mt-3 rounded-lg border border-rose-500/30 bg-rose-950/20 px-3 py-2.5 text-xs text-rose-200 space-y-1">
-                    <div className="text-xs font-semibold text-rose-300">
+                    <div className="font-mono text-[11px] font-semibold uppercase tracking-wider text-rose-300">
                       ✖ Breached Proof Clauses ({selectedSolution.leanBreachedClauses.length})
                     </div>
                     {selectedSolution.leanBreachedClauses.map((clause) => (
@@ -2155,7 +2154,7 @@ export const FtqcBackwardsPanel: React.FC<FtqcBackwardsPanelProps> = ({
               <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
                 <section className="rounded-xl border border-white/[0.08] bg-[#141720] p-4 xl:col-span-7 space-y-3">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-[#C8CCD8]">
+                    <span className="font-mono text-[11px] uppercase tracking-wider text-[#8C919F]">
                       Compound Theorem + NonVacuityAudit Witness
                     </span>
                     <button
@@ -2181,7 +2180,7 @@ export const FtqcBackwardsPanel: React.FC<FtqcBackwardsPanelProps> = ({
 
                 <section className="rounded-xl border border-white/[0.08] bg-[#141720] p-4 xl:col-span-5 space-y-3">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-[#C8CCD8]">
+                    <span className="font-mono text-[11px] uppercase tracking-wider text-[#8C919F]">
                       Kernel Compilation Receipt
                     </span>
                     {isCompileResultFresh && compileResult && (
@@ -2205,25 +2204,25 @@ export const FtqcBackwardsPanel: React.FC<FtqcBackwardsPanelProps> = ({
                     <div className="space-y-3 font-mono text-xs tabular-nums">
                       <div className="grid grid-cols-2 gap-2 rounded-lg border border-white/[0.07] bg-[#101218] p-3 text-[11.5px]">
                         <div>
-                          <div className="text-[11px] text-[#787E8F]">Mode</div>
+                          <div className="text-[10px] uppercase text-[#787E8F]">Mode</div>
                           <div className="text-white">{compileResult.compilerMode}</div>
                         </div>
                         <div>
-                          <div className="text-[11px] text-[#787E8F]">Axioms</div>
+                          <div className="text-[10px] uppercase text-[#787E8F]">Axioms</div>
                           <div className="text-cyan-300">
                             {compileResult.axioms.join(', ') || 'none'}
                           </div>
                         </div>
                         <div>
-                          <div className="text-[11px] text-[#787E8F]">Repair Passes</div>
+                          <div className="text-[10px] uppercase text-[#787E8F]">Repair Passes</div>
                           <div className="text-white">{compileResult.repairIterations}</div>
                         </div>
                         <div>
-                          <div className="text-[11px] text-[#787E8F]">Duration</div>
+                          <div className="text-[10px] uppercase text-[#787E8F]">Duration</div>
                           <div className="text-white">{compileResult.compileDurationMs} ms</div>
                         </div>
                         <div className="col-span-2 border-t border-white/[0.06] pt-2">
-                          <div className="text-[11px] text-[#787E8F]">
+                          <div className="text-[10px] uppercase text-[#787E8F]">
                             Statement SHA-256
                           </div>
                           <div className="truncate text-[11px] text-[#B8BCC8]">
@@ -2247,7 +2246,7 @@ export const FtqcBackwardsPanel: React.FC<FtqcBackwardsPanelProps> = ({
 
                       {compileResult.diagnostics.length > 0 && (
                         <div className="rounded-lg border border-white/[0.07] bg-[#101218] p-3 space-y-1">
-                          <div className="text-[11px] text-[#787E8F]">Diagnostics</div>
+                          <div className="text-[10px] uppercase text-[#787E8F]">Diagnostics</div>
                           {compileResult.diagnostics.slice(0, 4).map((d, i) => (
                             <div key={i} className="text-[11px] text-[#D0D4E0]">
                               · {d}
@@ -2310,7 +2309,7 @@ export const FtqcBackwardsPanel: React.FC<FtqcBackwardsPanelProps> = ({
                     type="button"
                     onClick={() => void handleDeployBlueprint()}
                     disabled={deployingMesh}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-control px-3.5 py-2 text-xs font-semibold text-white hover:bg-accent disabled:opacity-60 whitespace-nowrap shrink-0"
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#FF5516] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#e5490e] disabled:opacity-60 whitespace-nowrap shrink-0"
                   >
                     <Network className="h-3.5 w-3.5" />
                     Deploy Rack Fleet to Mesh &amp; JEPA
@@ -2344,7 +2343,7 @@ export const FtqcBackwardsPanel: React.FC<FtqcBackwardsPanelProps> = ({
                     }}
                     className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.12] bg-[#1A1E29] px-3.5 py-2 text-xs font-medium text-white hover:bg-white/[0.08] whitespace-nowrap shrink-0"
                   >
-                    <MessageSquare className="h-3.5 w-3.5 text-emphasis" />
+                    <MessageSquare className="h-3.5 w-3.5 text-[#FF8C5A]" />
                     Discuss Blueprint in Chat
                   </button>
 

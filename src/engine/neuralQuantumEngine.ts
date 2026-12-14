@@ -7,8 +7,7 @@ import {
   TileFrame4D,
   WgpuAdapterDiagnostics,
 } from '../types/workbench';
-import { clampQ15 } from './q15';
-import { sha256HexSync } from './formalMath';
+import { clampQ15, mixU32 } from './hybridEngine';
 import { parseQasmToGrid } from './transpiler';
 
 export type SimMethodId =
@@ -313,8 +312,11 @@ export function evaluateTile4dQ15(
 }
 
 export function computeZkWeightsDigest(weightsQ15: number[]): string {
-  const payload = `wbq-weights-q15-v1:${weightsQ15.map((w) => clampQ15(w)).join(',')}`;
-  return sha256HexSync(payload);
+  let h = 0x811c9dc5;
+  for (let i = 0; i < weightsQ15.length; i++) {
+    h = mixU32(h, (weightsQ15[i] ^ (i * 0x9e3779b1)) >>> 0);
+  }
+  return h.toString(16).padStart(8, '0');
 }
 
 export function computeZkCommitmentHex(
@@ -323,8 +325,11 @@ export function computeZkCommitmentHex(
   envelopeHash: string,
   weightsDigestHex: string,
 ): string {
-  const payload = `wbq-gating-attest-v1|t=${tick}|skip=${skippedCalls}|env=${envelopeHash}|w=${weightsDigestHex}`;
-  return sha256HexSync(payload);
+  const envSeed = parseInt(envelopeHash.slice(0, 8) || '51545345', 16) >>> 0;
+  const wSeed = parseInt(weightsDigestHex.slice(0, 8) || '811c9dc5', 16) >>> 0;
+  const h1 = mixU32((tick ^ (skippedCalls << 4)) >>> 0, envSeed);
+  const h2 = mixU32(h1 ^ wSeed, 0x9e3779b9);
+  return `${h1.toString(16).padStart(8, '0')}${h2.toString(16).padStart(8, '0')}${envelopeHash.slice(0, 16)}`;
 }
 
 export function verifyZkGatingReceipt(
@@ -369,7 +374,7 @@ export function verifyZkGatingReceipt(
     valid: true,
     recomputedHex,
     verifyMs,
-    reason: `SHA-256 commitment 0x${recomputedHex.slice(0, 16)}… matched envelope & ${weightsQ15.length} Q15 weights.`,
+    reason: `Verified commitment 0x${recomputedHex.slice(0, 12)} against envelope & ${weightsQ15.length} Q15 weights.`,
   };
 }
 

@@ -1,20 +1,15 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { readReleaseKernelScores } from '../engine/kernelTests.ts';
 import {
   Archive,
-  ArrowUpRight,
   Check,
   CheckCircle2,
-  ChevronDown,
-  ChevronLeft,
-  ChevronRight,
   Code2,
   Copy,
   Cpu,
   Download,
   FileText,
   GitCompare,
-  Layers,
+  Link2,
   Pause,
   Pencil,
   Pin,
@@ -49,19 +44,14 @@ import {
   STUDIO_MODULE_IDS,
 } from '../engine/jepaModuleRegistry';
 import { useJepaEvolutionSnapshot } from './JepaModuleShell';
-import {
-  StudioPanelExpandButton,
-  StudioQirTelemetryModal,
-} from './StudioQirTelemetryModal';
 
 export interface JepaReleasesViewProps {
   onInspectModule?: (moduleId: StudioModuleId) => void;
   onNavigateModule?: (moduleId: StudioModuleId) => void;
 }
 
-type ReleasesWorkspaceMode = 'snapshots' | 'fleet';
 type CategoryFilter = 'all' | JepaFixCategory | 'safety';
-type StageTab = 'changelist' | 'vs_live' | 'compare_pair' | 'modules' | 'json';
+type StageTab = 'changelist' | 'vs_live' | 'compare_pair' | 'json';
 
 const TRIGGER_LABELS: Record<JepaReleaseTrigger, string> = {
   auto_evolution: 'Auto Evolution',
@@ -124,11 +114,8 @@ function parsePolicyValue(
 
 export const JepaReleasesView: React.FC<JepaReleasesViewProps> = ({
   onInspectModule,
-  onNavigateModule,
 }) => {
   const snapshot = useJepaEvolutionSnapshot();
-  const [workspaceMode, setWorkspaceMode] = useState<ReleasesWorkspaceMode>('snapshots');
-  const [vaultMenuOpen, setVaultMenuOpen] = useState(false);
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>('all');
   const [moduleFilter, setModuleFilter] = useState<'all' | JepaAnyModuleId>('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -155,20 +142,7 @@ export const JepaReleasesView: React.FC<JepaReleasesViewProps> = ({
     | { kind: 'reset_baseline' }
   >(null);
   const [feedback, setFeedback] = useState<{ tone: 'ok' | 'err'; text: string } | null>(null);
-  const [qirModalTitle, setQirModalTitle] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const vaultMenuRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    if (!vaultMenuOpen) return;
-    const onPointerDown = (ev: MouseEvent) => {
-      if (vaultMenuRef.current && !vaultMenuRef.current.contains(ev.target as Node)) {
-        setVaultMenuOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', onPointerDown);
-    return () => document.removeEventListener('mousedown', onPointerDown);
-  }, [vaultMenuOpen]);
 
   const filteredReleases = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -365,363 +339,278 @@ export const JepaReleasesView: React.FC<JepaReleasesViewProps> = ({
     );
   };
 
-  // Kernel test pass rate per release, recorded on this device while each release was active.
-  const kernelScores = useMemo(() => readReleaseKernelScores(), [snapshot.activeReleaseId, snapshot.releases.length]);
   const storagePct = Math.min(100, Math.round((snapshot.storageBytesUsed / 524_288) * 100));
-  const selectedReleaseIdx = useMemo(
-    () => (selectedRelease ? snapshot.releases.findIndex((r) => r.id === selectedRelease.id) : -1),
-    [selectedRelease, snapshot.releases],
-  );
-  const newerRelease = selectedReleaseIdx > 0 ? snapshot.releases[selectedReleaseIdx - 1] : null;
-  const olderRelease =
-    selectedReleaseIdx >= 0 && selectedReleaseIdx < snapshot.releases.length - 1
-      ? snapshot.releases[selectedReleaseIdx + 1]
-      : null;
+  const lineageNodes = useMemo(() => snapshot.releases.slice(0, 10).reverse(), [snapshot.releases]);
 
   return (
-    <div className="space-y-3.5 sm:space-y-5">
-      <input
-        ref={fileInputRef}
-        type="file"
-        accept=".json,application/json"
-        onChange={handleImportFile}
-        className="hidden"
-      />
-
-      {/* Compact Studio Header + Single-Row Actions + 4-Metric Health Strip */}
-      <section className="wb-studio-panel rounded-xl border border-white/[0.085] bg-[#181A21]/92">
-        <div className="flex flex-col gap-3 border-b border-white/[0.07] px-3.5 py-3 sm:px-5 sm:py-3.5 xl:flex-row xl:items-center xl:justify-between">
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
-              <h1 className="font-display text-base sm:text-lg font-semibold tracking-tight text-white whitespace-nowrap">
-                Releases &amp; Backups
-              </h1>
-              <span className="font-mono text-[11px] tabular-nums text-[#8B91A2]">
-                {snapshot.releases.length} releases ({ledgerStats.pinned} pinned) ·{' '}
-                <span className={snapshot.chainValid ? 'text-emerald-400' : 'text-rose-400'}>
-                  {snapshot.chainValid ? 'SHA-256 Verified' : 'Integrity Warning'}
-                </span>
-              </span>
-            </div>
-            <p className="mt-0.5 text-xs text-[#9499A8]">
-              Hash-chained snapshots of every autonomous UI/UX, bottleneck, canary, and security policy update.
-            </p>
+    <div className="space-y-5">
+      {/* Header & Primary Controls */}
+      <header className="flex flex-col gap-4 border-b border-white/[0.08] pb-5 lg:flex-row lg:items-end lg:justify-between">
+        <div className="space-y-1.5">
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 font-mono text-[11px] tabular-nums text-[#8A90A0]">
+            <span>Transparent JEPA Evolution Ledger</span>
+            <span className="text-[#565C6E]">·</span>
+            <span className={snapshot.chainValid ? 'text-emerald-400' : 'text-rose-400'}>
+              {snapshot.chainValid ? 'SHA-256 Chain Verified' : 'Integrity Warning'}
+            </span>
+            <span className="text-[#565C6E]">·</span>
+            <span className="text-[#C8CDD8]">
+              {snapshot.releases.length} Releases ({ledgerStats.pinned} Pinned)
+            </span>
           </div>
+          <h1 className="font-display text-2xl font-semibold tracking-tight text-white [text-wrap:balance]">
+            Releases &amp; Backups
+          </h1>
+          <p className="max-w-2xl text-sm text-[#9DA3B2]">
+            Every autonomous UI/UX fix, bottleneck repair, canary auto-revert, and security guardrail change is sealed into a hash-chained release with a complete point-in-time workspace backup.
+          </p>
+        </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            {/* 2-Mode Workspace Switcher */}
-            <div
-              role="tablist"
-              aria-label="Releases and Fleet workspaces"
-              className="inline-flex items-center gap-0.5 rounded-lg border border-white/[0.09] bg-[#111319] p-0.5"
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => jepaModuleEvolution.setGlobalAutoEvolve(!snapshot.autoEvolveEnabled)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.11] bg-[#181A21] px-3 py-2 text-xs font-medium text-[#D8DCE6] transition-colors hover:border-white/[0.22] hover:text-white whitespace-nowrap"
+          >
+            {snapshot.autoEvolveEnabled ? (
+              <>
+                <Pause className="h-3.5 w-3.5 text-emerald-400" />
+                Auto-Evolve: Active
+              </>
+            ) : (
+              <>
+                <Play className="h-3.5 w-3.5 text-amber-400" />
+                Auto-Evolve: Paused
+              </>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              const res = jepaModuleEvolution.runManualEvolutionCycle();
+              if (res.release) {
+                setSelectedReleaseId(res.release.id);
+                setStageTab('changelist');
+                setFeedback({
+                  tone: 'ok',
+                  text: `Sealed atomic release ${res.release.versionLabel} with ${res.changesCount} verified Q15 policy calibrations.`,
+                });
+              } else {
+                setFeedback({
+                  tone: 'ok',
+                  text: 'Evaluated all 11 studio modules — already at optimal Q15 calibration.',
+                });
+              }
+            }}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.11] bg-[#181A21] px-3 py-2 text-xs font-medium text-[#D8DCE6] transition-colors hover:border-white/[0.22] hover:text-white whitespace-nowrap"
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+            Evolve All
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowBackupInput((v) => !v)}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#FF5516] px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#ff6a33] whitespace-nowrap"
+          >
+            <Archive className="h-3.5 w-3.5" />
+            Create Backup
+          </button>
+
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.11] bg-[#181A21] px-3 py-2 text-xs font-medium text-[#D8DCE6] transition-colors hover:border-white/[0.22] hover:text-white whitespace-nowrap"
+          >
+            <Upload className="h-3.5 w-3.5" />
+            Import JSON
+          </button>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".json,application/json"
+            onChange={handleImportFile}
+            className="hidden"
+          />
+
+          <button
+            type="button"
+            onClick={() => {
+              downloadJsonFile(
+                `workbenchq-jepa-ledger-${new Date().toISOString().slice(0, 10)}.json`,
+                jepaModuleEvolution.exportLedgerJson(),
+              );
+              setFeedback({ tone: 'ok', text: 'Exported complete hash-chained release ledger JSON.' });
+            }}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.11] bg-[#181A21] px-3 py-2 text-xs font-medium text-[#D8DCE6] transition-colors hover:border-white/[0.22] hover:text-white whitespace-nowrap"
+          >
+            <Download className="h-3.5 w-3.5" />
+            Export Ledger
+          </button>
+        </div>
+      </header>
+
+      {/* Executive Integrity, Vault & Fleet KPI Strip (Single-Elevation Hairline Grid) */}
+      <section
+        aria-label="Ledger Health and Vault Overview"
+        className="grid grid-cols-1 gap-px overflow-hidden rounded-xl border border-white/[0.08] bg-white/[0.06] sm:grid-cols-2 xl:grid-cols-4"
+      >
+        {/* KPI 1: Cryptographic Chain */}
+        <div className="flex flex-col justify-between gap-2 bg-[#161820] p-4">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-[#8E94A4]">Hash Chain Integrity</span>
+            <button
+              type="button"
+              onClick={handleRunAudit}
+              className="font-mono text-[11px] text-[#FF8654] transition-colors hover:text-[#FF5516]"
             >
-              <button
-                type="button"
-                role="tab"
-                aria-selected={workspaceMode === 'snapshots'}
-                onClick={() => setWorkspaceMode('snapshots')}
-                className={`rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
-                  workspaceMode === 'snapshots'
-                    ? 'bg-control text-white'
-                    : 'text-[#9BA1B0] hover:bg-white/[0.05] hover:text-white'
+              Verify All
+            </button>
+          </div>
+          <div className="flex items-baseline justify-between gap-2 font-mono tabular-nums">
+            <span className={`text-lg font-semibold ${snapshot.chainValid ? 'text-emerald-400' : 'text-rose-400'}`}>
+              {snapshot.chainValid ? 'Verified' : 'Warning'}
+            </span>
+            <span className="text-[11px] text-[#8E94A4]">
+              {snapshot.releases.filter((r) => r.hashVerified).length}/{snapshot.releases.length} intact
+            </span>
+          </div>
+        </div>
+
+        {/* KPI 2: Vault Capacity & Cloud Sync */}
+        <div className="flex flex-col justify-between gap-2 bg-[#161820] p-4">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-[#8E94A4]">Backup Vault Storage</span>
+            <span className="font-mono text-[11px] tabular-nums text-[#A5AAB8]">
+              {formatKb(snapshot.storageBytesUsed)} / 512 KB
+            </span>
+          </div>
+          <div className="space-y-1.5">
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/[0.08]">
+              <div
+                className={`h-full transition-[width] duration-300 ${
+                  storagePct > 85 ? 'bg-rose-400' : storagePct > 65 ? 'bg-amber-400' : 'bg-[#FF5516]'
                 }`}
-              >
-                Snapshots &amp; Restore
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={workspaceMode === 'fleet'}
-                onClick={() => setWorkspaceMode('fleet')}
-                className={`rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
-                  workspaceMode === 'fleet'
-                    ? 'bg-control text-white'
-                    : 'text-[#9BA1B0] hover:bg-white/[0.05] hover:text-white'
-                }`}
-              >
-                Live Fleet &amp; APIs
-              </button>
+                style={{ width: `${Math.max(3, storagePct)}%` }}
+              />
             </div>
-
-            <button
-              type="button"
-              onClick={() => {
-                setWorkspaceMode('snapshots');
-                setShowBackupInput((v) => !v);
-              }}
-              className="inline-flex h-[34px] items-center gap-1.5 rounded-lg bg-control px-3 text-xs font-semibold text-white transition-colors hover:bg-accent whitespace-nowrap shrink-0"
-            >
-              <Archive className="h-3.5 w-3.5" />
-              <span>Create Backup</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                const res = jepaModuleEvolution.runManualEvolutionCycle();
-                if (res.release) {
-                  setWorkspaceMode('snapshots');
-                  setSelectedReleaseId(res.release.id);
-                  setStageTab('changelist');
-                  setFeedback({
-                    tone: 'ok',
-                    text: `Sealed atomic release ${res.release.versionLabel} with ${res.changesCount} verified Q15 policy calibrations.`,
-                  });
-                } else {
-                  setFeedback({
-                    tone: 'ok',
-                    text: 'Evaluated all 11 studio modules — already at optimal Q15 calibration.',
-                  });
-                }
-              }}
-              className="inline-flex h-[34px] items-center gap-1.5 rounded-lg border border-white/[0.11] bg-[#111319] px-3 text-xs font-medium text-[#D8DCE6] transition-colors hover:border-white/[0.22] hover:text-white whitespace-nowrap shrink-0"
-            >
-              <RefreshCw className="h-3.5 w-3.5" />
-              <span>Evolve All</span>
-            </button>
-
-            <StudioPanelExpandButton
-              compact
-              onClick={() => setQirModalTitle('Releases & Backups')}
-            />
-
-            {/* Compact Vault Tools Popover (eliminates 5-button wrapping) */}
-            <div ref={vaultMenuRef} className="relative">
-              <button
-                type="button"
-                aria-expanded={vaultMenuOpen}
-                aria-haspopup="menu"
-                onClick={() => setVaultMenuOpen((v) => !v)}
-                className="inline-flex h-[34px] items-center gap-1.5 rounded-lg border border-white/[0.11] bg-[#111319] px-3 text-xs font-medium text-[#D8DCE6] transition-colors hover:border-white/[0.22] hover:text-white whitespace-nowrap shrink-0"
-              >
-                <span className={`h-1.5 w-1.5 rounded-full ${snapshot.autoEvolveEnabled ? 'bg-emerald-400' : 'bg-amber-400'}`} />
-                <span>Vault Tools</span>
-                <ChevronDown className="h-3.5 w-3.5 text-[#8E94A4]" />
-              </button>
-
-              {vaultMenuOpen && (
-                <div
-                  role="menu"
-                  className="absolute right-0 z-30 mt-1.5 w-56 rounded-xl border border-white/[0.12] bg-[#141720] p-1.5 shadow-2xl"
-                >
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      jepaModuleEvolution.setGlobalAutoEvolve(!snapshot.autoEvolveEnabled);
-                      setVaultMenuOpen(false);
-                    }}
-                    className="flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-xs text-[#DCE0EA] hover:bg-white/[0.06]"
-                  >
-                    <span className="inline-flex items-center gap-2">
-                      {snapshot.autoEvolveEnabled ? (
-                        <Pause className="h-3.5 w-3.5 text-emerald-400" />
-                      ) : (
-                        <Play className="h-3.5 w-3.5 text-amber-400" />
-                      )}
-                      <span>Auto-Evolve</span>
-                    </span>
-                    <span className={`font-mono text-[10.5px] ${snapshot.autoEvolveEnabled ? 'text-emerald-400' : 'text-amber-400'}`}>
-                      {snapshot.autoEvolveEnabled ? 'Active' : 'Paused'}
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      handleRunAudit();
-                      setVaultMenuOpen(false);
-                    }}
-                    className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs text-[#DCE0EA] hover:bg-white/[0.06]"
-                  >
-                    <ShieldCheck className="h-3.5 w-3.5 text-emphasis" />
-                    <span>Verify All SHA-256</span>
-                  </button>
-
-                  <div className="my-1 border-t border-white/[0.07]" />
-
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setVaultMenuOpen(false);
-                      fileInputRef.current?.click();
-                    }}
-                    className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs text-[#DCE0EA] hover:bg-white/[0.06]"
-                  >
-                    <Upload className="h-3.5 w-3.5 text-[#9BA1B0]" />
-                    <span>Import Backup JSON</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      downloadJsonFile(
-                        `workbenchq-jepa-ledger-${new Date().toISOString().slice(0, 10)}.json`,
-                        jepaModuleEvolution.exportLedgerJson(),
-                      );
-                      setFeedback({ tone: 'ok', text: 'Exported complete hash-chained release ledger JSON.' });
-                      setVaultMenuOpen(false);
-                    }}
-                    className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs text-[#DCE0EA] hover:bg-white/[0.06]"
-                  >
-                    <Download className="h-3.5 w-3.5 text-[#9BA1B0]" />
-                    <span>Export Full Ledger</span>
-                  </button>
-
-                  <div className="my-1 border-t border-white/[0.07]" />
-
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setConfirmAction({ kind: 'reset_baseline' });
-                      setVaultMenuOpen(false);
-                    }}
-                    className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs text-rose-300 hover:bg-rose-500/10"
-                  >
-                    <RotateCcw className="h-3.5 w-3.5" />
-                    <span>Reset All to Baseline</span>
-                  </button>
-                </div>
-              )}
+            <div className="truncate font-mono text-[10.5px] text-[#858B9C]">
+              {snapshot.cloudSyncNote ?? 'Local vault active'}
             </div>
           </div>
         </div>
 
-        {/* 4-Column Unboxed Hairline KPI Strip */}
-        <div
-          aria-label="Ledger Health and Vault Overview"
-          className="grid grid-cols-2 divide-y divide-white/[0.06] sm:divide-y-0 xl:grid-cols-4 xl:divide-x"
-        >
-          <div className="flex flex-col justify-between gap-1.5 px-3 py-2.5 sm:px-5 sm:py-3">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-medium text-[#8E94A4]">Hash Chain Integrity</span>
-              <button
-                type="button"
-                onClick={handleRunAudit}
-                className="font-mono text-[11px] text-emphasis transition-colors hover:text-accent"
-              >
-                Verify All
-              </button>
-            </div>
-            <div className="flex items-baseline justify-between gap-2 font-mono tabular-nums">
-              <span className={`text-sm font-semibold ${snapshot.chainValid ? 'text-emerald-400' : 'text-rose-400'}`}>
-                {snapshot.chainValid ? 'Verified' : 'Warning'}
-              </span>
-              <span className="text-[11px] text-[#8E94A4]">
-                {snapshot.releases.filter((r) => r.hashVerified).length}/{snapshot.releases.length} intact
-              </span>
-            </div>
+        {/* KPI 3: Autonomous Fix Breakdown */}
+        <div className="flex flex-col justify-between gap-2 bg-[#161820] p-4">
+          <span className="text-xs font-medium text-[#8E94A4]">Recorded Ledger Repairs</span>
+          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 font-mono text-xs tabular-nums">
+            <span className="text-cyan-300">{ledgerStats.uiUx} UI/UX</span>
+            <span className="text-[#565C6E]">·</span>
+            <span className="text-amber-300">{ledgerStats.bottlenecks} Perf</span>
+            <span className="text-[#565C6E]">·</span>
+            <span className="text-rose-300">{ledgerStats.security} Sec</span>
+            <span className="text-[#565C6E]">·</span>
+            <span className="text-[#B4BAC8]">{ledgerStats.safetyEvents} Safety</span>
           </div>
+        </div>
 
-          <div className="flex flex-col justify-between gap-1.5 px-4 py-3 sm:px-5">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-medium text-[#8E94A4]">Backup Vault</span>
-              <span
-                className="font-mono text-[11px] tabular-nums text-[#A5AAB8]"
-                title="Size of the genome and release history stored on this device. A backup file can be restored up to 512 KB."
-              >
-                {formatKb(snapshot.storageBytesUsed)} · 512 KB file limit
-              </span>
-            </div>
-            <div className="space-y-1">
-              <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/[0.08]">
-                <div
-                  className={`h-full transition-[width] duration-300 ${
-                    storagePct > 85 ? 'bg-rose-400' : storagePct > 65 ? 'bg-amber-400' : 'bg-accent-muted'
-                  }`}
-                  style={{ width: `${Math.max(3, storagePct)}%` }}
-                />
-              </div>
-              <div className="truncate font-mono text-[10.5px] text-[#858B9C]">
-                {snapshot.cloudSyncNote ?? 'Local vault active'}
-              </div>
-            </div>
+        {/* KPI 4: Live Fleet Generations & Canary Auto-Revert Timeout */}
+        <div className="flex flex-col justify-between gap-2.5 bg-[#161820] p-4">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-[#8E94A4]">Canary Auto-Revert Timeout</span>
+            <span className="font-mono text-xs font-semibold tabular-nums text-[#FF8654]">
+              {snapshot.canaryWindowSec}s
+            </span>
           </div>
-
-          <div className="flex flex-col justify-between gap-1.5 px-4 py-3 sm:px-5">
-            <span className="text-[11px] font-medium text-[#8E94A4]">Recorded Ledger Repairs</span>
-            <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 font-mono text-xs tabular-nums">
-              <span className="text-cyan-300">{ledgerStats.uiUx} UI</span>
-              <span className="text-[#565C6E]">·</span>
-              <span className="text-amber-300">{ledgerStats.bottlenecks} Perf</span>
-              <span className="text-[#565C6E]">·</span>
-              <span className="text-rose-300">{ledgerStats.security} Sec</span>
-              <span className="text-[#565C6E]">·</span>
-              <span className="text-[#B4BAC8]">{ledgerStats.safetyEvents} Safety</span>
-            </div>
-          </div>
-
-          <div className="flex flex-col justify-between gap-1.5 px-4 py-3 sm:px-5">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-medium text-[#8E94A4]">Canary Auto-Revert</span>
-              <span className="font-mono text-xs font-semibold tabular-nums text-emphasis">
-                {snapshot.canaryWindowSec}s
+          <div className="space-y-1.5">
+            <input
+              type="range"
+              aria-label="Canary auto-revert timeout in seconds"
+              min={MIN_CANARY_WINDOW_SEC}
+              max={MAX_CANARY_WINDOW_SEC}
+              step={1}
+              value={snapshot.canaryWindowSec}
+              onChange={(e) => {
+                jepaModuleEvolution.setCanaryWindowSec(Number(e.target.value));
+              }}
+              className="h-1.5 w-full cursor-pointer accent-[#FF5516]"
+            />
+            <div className="flex items-center justify-between font-mono text-[10.5px] tabular-nums text-[#7E8494]">
+              <span>{MIN_CANARY_WINDOW_SEC}s</span>
+              <span className="text-[#A5AAB8]">
+                {snapshot.totalGenerations} gens ·{' '}
+                {ledgerStats.activeCanaries > 0
+                  ? `${ledgerStats.activeCanaries} canary active`
+                  : `${ledgerStats.serverGens} API gens`}
               </span>
-            </div>
-            <div className="space-y-1">
-              <input
-                type="range"
-                aria-label="Canary auto-revert timeout in seconds"
-                min={MIN_CANARY_WINDOW_SEC}
-                max={MAX_CANARY_WINDOW_SEC}
-                step={1}
-                value={snapshot.canaryWindowSec}
-                onChange={(e) => {
-                  jepaModuleEvolution.setCanaryWindowSec(Number(e.target.value));
-                }}
-                className="h-1.5 w-full cursor-pointer accent-accent-muted"
-              />
-              <div className="flex items-center justify-between font-mono text-[10.5px] tabular-nums text-[#7E8494]">
-                <span>{MIN_CANARY_WINDOW_SEC}s</span>
-                <span className="text-[#A5AAB8]">
-                  {snapshot.totalGenerations} gens ·{' '}
-                  {ledgerStats.activeCanaries > 0
-                    ? `${ledgerStats.activeCanaries} canary`
-                    : `${ledgerStats.serverGens} API gens`}
-                </span>
-                <span>{MAX_CANARY_WINDOW_SEC}s</span>
-              </div>
+              <span>{MAX_CANARY_WINDOW_SEC}s</span>
             </div>
           </div>
         </div>
       </section>
 
-      {/* Inline Baseline Reset Confirmation Banner */}
-      {confirmAction?.kind === 'reset_baseline' && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-500/40 bg-rose-500/[0.08] px-4 py-3 text-xs text-rose-200">
-          <span>
-            Reset all 11 studio modules to baseline defaults? A safety backup of your current state is automatically sealed first.
-          </span>
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => {
-                const rel = jepaModuleEvolution.resetAllModulesToBaseline();
-                setSelectedReleaseId(rel.id);
-                setWorkspaceMode('snapshots');
-                setConfirmAction(null);
-                setFeedback({
-                  tone: 'ok',
-                  text: `Reset all 11 modules to baseline defaults (${rel.versionLabel}). A safety backup was saved automatically.`,
-                });
-              }}
-              className="rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-500"
-            >
-              Confirm Baseline Reset
-            </button>
-            <button
-              type="button"
-              onClick={() => setConfirmAction(null)}
-              className="rounded-lg border border-white/[0.12] px-3 py-1.5 text-xs text-[#D6DAE4] hover:text-white"
-            >
-              Cancel
-            </button>
+      {/* Interactive Cryptographic Lineage Strip */}
+      {lineageNodes.length > 0 && (
+        <section
+          aria-label="Hash-Chained Release Lineage"
+          className="rounded-xl border border-white/[0.08] bg-[#161820] px-4 py-3"
+        >
+          <div className="flex items-center justify-between gap-2 mb-2.5">
+            <div className="flex items-center gap-2 text-xs font-medium text-[#C8CDD8]">
+              <Link2 className="h-3.5 w-3.5 text-[#FF8654]" />
+              <span>Cryptographic Parent-Child Lineage</span>
+              <span className="font-mono text-[11px] text-[#787E8F]">
+                (latest {lineageNodes.length} sealed snapshots)
+              </span>
+            </div>
+            <span className="font-mono text-[10.5px] text-[#757B8C] hidden sm:inline">
+              Click any node to jump directly to its snapshot
+            </span>
           </div>
-        </div>
+
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+            {lineageNodes.map((node, idx) => {
+              const isSelected = selectedRelease?.id === node.id;
+              const isActive = snapshot.activeReleaseId === node.id;
+              const toneBorder = isSelected
+                ? 'border-[#FF5516] bg-[#FF5516]/15 text-white'
+                : node.status === 'auto_reverted'
+                ? 'border-rose-500/35 bg-rose-500/[0.07] text-rose-200 hover:border-rose-400/60'
+                : isActive
+                ? 'border-emerald-500/35 bg-emerald-500/[0.07] text-emerald-200 hover:border-emerald-400/60'
+                : node.pinned
+                ? 'border-amber-500/30 bg-amber-500/[0.06] text-amber-200 hover:border-amber-400/60'
+                : 'border-white/[0.1] bg-[#111318] text-[#B8BECB] hover:border-white/[0.24] hover:text-white';
+
+              return (
+                <React.Fragment key={node.id}>
+                  {idx > 0 && (
+                    <span className="shrink-0 font-mono text-[11px] text-[#555B6B]" aria-hidden="true">
+                      →
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedReleaseId(node.id);
+                      setConfirmAction(null);
+                    }}
+                    className={`shrink-0 rounded-lg border px-2.5 py-1.5 text-left font-mono text-[11px] tabular-nums transition-colors ${toneBorder}`}
+                  >
+                    <div className="flex items-center gap-1.5 font-semibold">
+                      <span>{node.versionLabel}</span>
+                      {node.pinned && <Pin className="h-2.5 w-2.5 text-amber-400" />}
+                    </div>
+                    <div className="text-[9.5px] opacity-75">
+                      {node.integritySha256.slice(0, 7)}
+                    </div>
+                  </button>
+                </React.Fragment>
+              );
+            })}
+          </div>
+        </section>
       )}
 
       {/* Inline Create Backup Form */}
@@ -736,12 +625,12 @@ export const JepaReleasesView: React.FC<JepaReleasesViewProps> = ({
             onChange={(e) => setBackupLabel(e.target.value)}
             maxLength={140}
             placeholder="Optional milestone label (e.g., Pre-QAOA sweep calibrated snapshot)"
-            className="flex-1 rounded-lg border border-white/[0.1] bg-[#111318] px-3 py-2 text-xs text-white placeholder-[#6D7384] focus:border-accent focus:outline-none"
+            className="flex-1 rounded-lg border border-white/[0.1] bg-[#111318] px-3 py-2 text-xs text-white placeholder-[#6D7384] focus:border-[#FF5516] focus:outline-none"
           />
           <div className="flex items-center gap-2">
             <button
               type="submit"
-              className="rounded-lg bg-control px-3.5 py-2 text-xs font-semibold text-white hover:bg-accent whitespace-nowrap"
+              className="rounded-lg bg-[#FF5516] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#ff6a33]"
             >
               Seal Pinned Backup
             </button>
@@ -778,95 +667,118 @@ export const JepaReleasesView: React.FC<JepaReleasesViewProps> = ({
         </div>
       )}
 
-      {/* ===================================================================== */}
-      {/* WORKSPACE 1: SNAPSHOTS & RESTORE                                      */}
-      {/* ===================================================================== */}
-      {workspaceMode === 'snapshots' && (
-        <div className="space-y-4">
-          {/* Compact Filter & Search Bar */}
-          <div className="flex flex-col gap-2.5 rounded-xl border border-white/[0.08] bg-[#161820] px-3 py-2.5 md:flex-row md:items-center md:justify-between">
-            <div className="no-scrollbar flex flex-nowrap items-center gap-1 overflow-x-auto font-mono text-xs">
-              {(
-                [
-                  { id: 'all', label: 'All' },
-                  { id: 'ui_ux', label: 'UI / UX' },
-                  { id: 'bottleneck', label: 'Bottlenecks' },
-                  { id: 'vulnerability', label: 'Security' },
-                  { id: 'safety', label: 'Safety' },
-                ] as Array<{ id: CategoryFilter; label: string }>
-              ).map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setCategoryFilter(tab.id)}
-                  className={`rounded-md px-2.5 py-1.5 transition-colors whitespace-nowrap shrink-0 ${
-                    categoryFilter === tab.id
-                      ? 'bg-white/[0.12] text-white'
-                      : 'text-[#8D93A3] hover:bg-white/[0.05] hover:text-white'
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              ))}
-            </div>
+      {/* Filter & Search Bar */}
+      <div className="flex flex-col gap-3 rounded-xl border border-white/[0.08] bg-[#161820] p-3 md:flex-row md:items-center md:justify-between">
+        <div className="flex flex-wrap items-center gap-1 font-mono text-xs">
+          {(
+            [
+              { id: 'all', label: 'All' },
+              { id: 'ui_ux', label: 'UI / UX' },
+              { id: 'bottleneck', label: 'Bottlenecks' },
+              { id: 'vulnerability', label: 'Security' },
+              { id: 'safety', label: 'Safety & Reverts' },
+            ] as Array<{ id: CategoryFilter; label: string }>
+          ).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setCategoryFilter(tab.id)}
+              className={`rounded-md px-2.5 py-1.5 transition-colors whitespace-nowrap ${
+                categoryFilter === tab.id
+                  ? 'bg-white/[0.12] text-white'
+                  : 'text-[#8D93A3] hover:bg-white/[0.05] hover:text-white'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
 
-            <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2">
-              <select
-                aria-label="Filter releases by module"
-                value={moduleFilter}
-                onChange={(e) => setModuleFilter(e.target.value as 'all' | JepaAnyModuleId)}
-                className="min-h-[38px] sm:min-h-0 w-full sm:w-auto rounded-lg border border-white/[0.1] bg-[#111318] px-2.5 py-1.5 text-xs text-[#DCE0EA] focus:border-accent focus:outline-none"
-              >
-                <option value="all">All Modules &amp; APIs</option>
-                {STUDIO_MODULE_IDS.map((id) => (
-                  <option key={id} value={id}>
-                    {MODULE_DISPLAY_NAMES[id]}
-                  </option>
-                ))}
-                {BACKEND_API_DOMAIN_IDS.map((id) => (
-                  <option key={id} value={id}>
-                    {MODULE_DISPLAY_NAMES[id]}
-                  </option>
-                ))}
-              </select>
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            aria-label="Filter releases by module"
+            value={moduleFilter}
+            onChange={(e) => setModuleFilter(e.target.value as 'all' | JepaAnyModuleId)}
+            className="rounded-lg border border-white/[0.1] bg-[#111318] px-2.5 py-1.5 text-xs text-[#DCE0EA] focus:border-[#FF5516] focus:outline-none"
+          >
+            <option value="all">All Modules &amp; APIs</option>
+            {STUDIO_MODULE_IDS.map((id) => (
+              <option key={id} value={id}>
+                {MODULE_DISPLAY_NAMES[id]}
+              </option>
+            ))}
+            {BACKEND_API_DOMAIN_IDS.map((id) => (
+              <option key={id} value={id}>
+                {MODULE_DISPLAY_NAMES[id]}
+              </option>
+            ))}
+          </select>
 
-              <div className="relative w-full sm:w-auto">
-                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#6F7586]" />
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search version, hash, param..."
-                  className="min-h-[38px] sm:min-h-0 w-full sm:w-52 rounded-lg border border-white/[0.1] bg-[#111318] py-1.5 pl-8 pr-3 text-xs text-white placeholder-[#6D7384] focus:border-accent focus:outline-none"
-                />
-              </div>
-            </div>
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#6F7586]" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search version, hash, param..."
+              className="w-52 rounded-lg border border-white/[0.1] bg-[#111318] py-1.5 pl-8 pr-3 text-xs text-white placeholder-[#6D7384] focus:border-[#FF5516] focus:outline-none"
+            />
           </div>
 
-          {/* Asymmetric Two-Column Precision Workspace */}
-          <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-            {/* Left Column: Automatic Release & Backup Timeline */}
-            <section
-              aria-label="Automatic Release Timeline"
-              className="wb-studio-panel lg:col-span-5 flex flex-col rounded-xl border border-white/[0.085] bg-[#181A21]/92"
+          {confirmAction?.kind === 'reset_baseline' ? (
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  const rel = jepaModuleEvolution.resetAllModulesToBaseline();
+                  setSelectedReleaseId(rel.id);
+                  setConfirmAction(null);
+                  setFeedback({
+                    tone: 'ok',
+                    text: `Reset all 11 modules to baseline defaults (${rel.versionLabel}). A safety backup was saved automatically.`,
+                  });
+                }}
+                className="rounded-lg bg-rose-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-rose-500"
+              >
+                Confirm Reset
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmAction(null)}
+                className="rounded-lg border border-white/[0.1] px-2 py-1.5 text-xs text-[#A5AAB8] hover:text-white"
+              >
+                Cancel
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setConfirmAction({ kind: 'reset_baseline' })}
+              className="rounded-lg border border-white/[0.09] px-2.5 py-1.5 text-xs text-[#9EA4B3] transition-colors hover:border-white/[0.2] hover:text-white whitespace-nowrap"
             >
+              Reset Baseline
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Asymmetric Two-Column Precision Workspace */}
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+        {/* Left Column: Automatic Release & Backup Timeline */}
+        <section
+          aria-label="Automatic Release Timeline"
+          className="lg:col-span-5 flex flex-col rounded-xl border border-white/[0.08] bg-[#161820]"
+        >
           <div className="flex items-center justify-between border-b border-white/[0.08] px-4 py-3">
             <h2 className="text-xs font-semibold text-[#D6DAE4]">
               Release &amp; Backup Timeline
             </h2>
-            <div className="flex items-center gap-2">
-              <span className="font-mono text-[11px] tabular-nums text-[#7E8494]">
-                {filteredReleases.length} shown
-              </span>
-              <StudioPanelExpandButton
-                compact
-                label="QIR"
-                onClick={() => setQirModalTitle('Release & Backup Timeline')}
-              />
-            </div>
+            <span className="font-mono text-[11px] tabular-nums text-[#7E8494]">
+              {filteredReleases.length} shown
+            </span>
           </div>
 
-          <div className="max-h-[300px] lg:max-h-[720px] divide-y divide-white/[0.06] overflow-y-auto">
+          <div className="max-h-[720px] divide-y divide-white/[0.06] overflow-y-auto">
             {filteredReleases.length === 0 ? (
               <div className="px-4 py-12 text-center space-y-2">
                 <p className="text-xs text-[#888E9F]">No releases match the current filter.</p>
@@ -877,7 +789,7 @@ export const JepaReleasesView: React.FC<JepaReleasesViewProps> = ({
                     setModuleFilter('all');
                     setSearchQuery('');
                   }}
-                  className="font-mono text-[11px] text-emphasis hover:text-accent"
+                  className="font-mono text-[11px] text-[#FF8654] hover:text-[#FF5516]"
                 >
                   Clear all filters
                 </button>
@@ -896,7 +808,7 @@ export const JepaReleasesView: React.FC<JepaReleasesViewProps> = ({
                     }}
                     className={`w-full px-4 py-3.5 text-left transition-colors ${
                       isSelected
-                        ? 'bg-white/[0.07] ring-1 ring-inset ring-line-strong'
+                        ? 'bg-white/[0.07] ring-1 ring-inset ring-[#FF5516]/45'
                         : 'hover:bg-white/[0.03]'
                     }`}
                   >
@@ -924,14 +836,6 @@ export const JepaReleasesView: React.FC<JepaReleasesViewProps> = ({
                     <div className="mt-2 flex flex-wrap items-center justify-between gap-2 font-mono text-[10.5px] tabular-nums text-[#757B8C]">
                       <span>{formatTimestamp(rel.createdAtMs)}</span>
                       <span>
-                        {kernelScores[rel.id] && (
-                          <span
-                            className="mr-1.5 text-[#A5AAB8]"
-                            title="Solved kernels this release's live model reproduced when it was active (Neural Engine › Guardrails › Kernel tests)"
-                          >
-                            {kernelScores[rel.id].passed}/{kernelScores[rel.id].total} kernels ·
-                          </span>
-                        )}
                         {rel.changeCount} {rel.changeCount === 1 ? 'change' : 'changes'} ·{' '}
                         {rel.integritySha256.slice(0, 8)}
                       </span>
@@ -946,7 +850,7 @@ export const JepaReleasesView: React.FC<JepaReleasesViewProps> = ({
         {/* Right Column: Transparent Diff, Comparison & Restore Stage */}
         <section
           aria-label="Release Diff and Restore Stage"
-          className="wb-studio-panel lg:col-span-7 flex flex-col rounded-xl border border-white/[0.085] bg-[#181A21]/92"
+          className="lg:col-span-7 flex flex-col rounded-xl border border-white/[0.08] bg-[#161820]"
         >
           {!selectedRelease ? (
             <div className="flex flex-1 items-center justify-center p-10 text-sm text-[#8E94A4]">
@@ -955,7 +859,7 @@ export const JepaReleasesView: React.FC<JepaReleasesViewProps> = ({
           ) : (
             <div className="flex flex-col divide-y divide-white/[0.08]">
               {/* Selected Release Header & Actions */}
-              <div className="p-3.5 sm:p-5 space-y-3.5 sm:space-y-4">
+              <div className="p-5 space-y-4">
                 <div className="space-y-2">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-2 font-mono text-xs tabular-nums">
@@ -971,41 +875,6 @@ export const JepaReleasesView: React.FC<JepaReleasesViewProps> = ({
                     </div>
 
                     <div className="flex items-center gap-1.5">
-                      {/* Compact Parent-Child Lineage Stepper */}
-                      <div className="inline-flex items-center rounded-md border border-white/[0.09] bg-[#111318] font-mono text-[10.5px]">
-                        <button
-                          type="button"
-                          disabled={!olderRelease}
-                          onClick={() => {
-                            if (olderRelease) {
-                              setSelectedReleaseId(olderRelease.id);
-                              setConfirmAction(null);
-                            }
-                          }}
-                          title={olderRelease ? `Jump to parent ${olderRelease.versionLabel}` : 'Oldest snapshot'}
-                          className="inline-flex items-center gap-0.5 px-2 py-1 text-[#AEB4C2] hover:text-white disabled:opacity-30"
-                        >
-                          <ChevronLeft className="h-3 w-3" />
-                          <span>Parent</span>
-                        </button>
-                        <span className="h-3.5 w-px bg-white/[0.08]" aria-hidden="true" />
-                        <button
-                          type="button"
-                          disabled={!newerRelease}
-                          onClick={() => {
-                            if (newerRelease) {
-                              setSelectedReleaseId(newerRelease.id);
-                              setConfirmAction(null);
-                            }
-                          }}
-                          title={newerRelease ? `Jump to child ${newerRelease.versionLabel}` : 'Latest snapshot'}
-                          className="inline-flex items-center gap-0.5 px-2 py-1 text-[#AEB4C2] hover:text-white disabled:opacity-30"
-                        >
-                          <span>Next</span>
-                          <ChevronRight className="h-3 w-3" />
-                        </button>
-                      </div>
-
                       <button
                         type="button"
                         onClick={() =>
@@ -1020,11 +889,6 @@ export const JepaReleasesView: React.FC<JepaReleasesViewProps> = ({
                         {copiedFlag === 'sha' ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
                         SHA
                       </button>
-                      <StudioPanelExpandButton
-                        compact
-                        label="QIR"
-                        onClick={() => setQirModalTitle(`Release ${selectedRelease.versionLabel}`)}
-                      />
                       <button
                         type="button"
                         onClick={() =>
@@ -1060,11 +924,11 @@ export const JepaReleasesView: React.FC<JepaReleasesViewProps> = ({
                         onChange={(e) => setSummaryDraft(e.target.value)}
                         maxLength={180}
                         autoFocus
-                        className="flex-1 rounded-lg border border-line-strong bg-[#111318] px-2.5 py-1.5 text-xs text-white focus:outline-none"
+                        className="flex-1 rounded-lg border border-[#FF5516]/60 bg-[#111318] px-2.5 py-1.5 text-xs text-white focus:outline-none"
                       />
                       <button
                         type="submit"
-                        className="rounded-md bg-control px-2.5 py-1.5 text-xs font-semibold text-white"
+                        className="rounded-md bg-[#FF5516] px-2.5 py-1.5 text-xs font-semibold text-white"
                       >
                         Save
                       </button>
@@ -1113,8 +977,8 @@ export const JepaReleasesView: React.FC<JepaReleasesViewProps> = ({
                 <div className="flex flex-wrap items-center gap-2">
                   {confirmAction?.kind === 'restore_full' &&
                   confirmAction.releaseId === selectedRelease.id ? (
-                    <div className="flex flex-wrap items-center gap-2 rounded-lg border border-line-strong bg-tint px-3 py-2">
-                      <span className="text-xs text-[#F1C7B0]">
+                    <div className="flex flex-wrap items-center gap-2 rounded-lg border border-[#FF5516]/40 bg-[#FF5516]/10 px-3 py-2">
+                      <span className="text-xs text-[#FFD1BF]">
                         Saves a pre-restore safety backup, then updates{' '}
                         <strong>{liveDiffRows.length}</strong> differing{' '}
                         {liveDiffRows.length === 1 ? 'policy' : 'policies'} across all 11 modules:
@@ -1134,7 +998,7 @@ export const JepaReleasesView: React.FC<JepaReleasesViewProps> = ({
                             setFeedback({ tone: 'err', text: res.error ?? 'Restore failed.' });
                           }
                         }}
-                        className="rounded-md bg-control px-2.5 py-1 text-xs font-semibold text-white hover:bg-accent"
+                        className="rounded-md bg-[#FF5516] px-2.5 py-1 text-xs font-semibold text-white hover:bg-[#ff6a33]"
                       >
                         Confirm Restore
                       </button>
@@ -1153,7 +1017,7 @@ export const JepaReleasesView: React.FC<JepaReleasesViewProps> = ({
                       onClick={() =>
                         setConfirmAction({ kind: 'restore_full', releaseId: selectedRelease.id })
                       }
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-control px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-accent disabled:cursor-not-allowed disabled:opacity-40 whitespace-nowrap"
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#FF5516] px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#ff6a33] disabled:cursor-not-allowed disabled:opacity-40 whitespace-nowrap"
                     >
                       <RotateCcw className="h-3.5 w-3.5" />
                       Restore Full Release
@@ -1244,16 +1108,16 @@ export const JepaReleasesView: React.FC<JepaReleasesViewProps> = ({
                 </div>
               </div>
 
-              {/* 5-Mode Inspection & Selective Restore Stage */}
+              {/* 4-Mode Inspection Stage */}
               <div className="p-5 space-y-3.5">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] pb-2">
-                  <div className="no-scrollbar flex flex-nowrap items-center gap-4 overflow-x-auto text-xs font-medium">
+                  <div className="flex flex-wrap items-center gap-4 text-xs font-medium">
                     <button
                       type="button"
                       onClick={() => setStageTab('changelist')}
-                      className={`border-b-2 pb-1.5 transition-colors whitespace-nowrap shrink-0 ${
+                      className={`border-b-2 pb-1.5 transition-colors whitespace-nowrap ${
                         stageTab === 'changelist'
-                          ? 'border-line-strong text-white'
+                          ? 'border-[#FF5516] text-white'
                           : 'border-transparent text-[#8D93A3] hover:text-white'
                       }`}
                     >
@@ -1262,9 +1126,9 @@ export const JepaReleasesView: React.FC<JepaReleasesViewProps> = ({
                     <button
                       type="button"
                       onClick={() => setStageTab('vs_live')}
-                      className={`inline-flex items-center gap-1.5 border-b-2 pb-1.5 transition-colors whitespace-nowrap shrink-0 ${
+                      className={`inline-flex items-center gap-1.5 border-b-2 pb-1.5 transition-colors whitespace-nowrap ${
                         stageTab === 'vs_live'
-                          ? 'border-line-strong text-white'
+                          ? 'border-[#FF5516] text-white'
                           : 'border-transparent text-[#8D93A3] hover:text-white'
                       }`}
                     >
@@ -1274,37 +1138,25 @@ export const JepaReleasesView: React.FC<JepaReleasesViewProps> = ({
                     <button
                       type="button"
                       onClick={() => setStageTab('compare_pair')}
-                      className={`border-b-2 pb-1.5 transition-colors whitespace-nowrap shrink-0 ${
+                      className={`border-b-2 pb-1.5 transition-colors whitespace-nowrap ${
                         stageTab === 'compare_pair'
-                          ? 'border-line-strong text-white'
+                          ? 'border-[#FF5516] text-white'
                           : 'border-transparent text-[#8D93A3] hover:text-white'
                       }`}
                     >
-                      Compare
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setStageTab('modules')}
-                      className={`inline-flex items-center gap-1 border-b-2 pb-1.5 transition-colors whitespace-nowrap shrink-0 ${
-                        stageTab === 'modules'
-                          ? 'border-line-strong text-white'
-                          : 'border-transparent text-[#8D93A3] hover:text-white'
-                      }`}
-                    >
-                      <Layers className="h-3.5 w-3.5" />
-                      Restore Modules ({STUDIO_MODULE_IDS.length})
+                      Release Diff
                     </button>
                     <button
                       type="button"
                       onClick={() => setStageTab('json')}
-                      className={`inline-flex items-center gap-1 border-b-2 pb-1.5 transition-colors whitespace-nowrap shrink-0 ${
+                      className={`inline-flex items-center gap-1 border-b-2 pb-1.5 transition-colors whitespace-nowrap ${
                         stageTab === 'json'
-                          ? 'border-line-strong text-white'
+                          ? 'border-[#FF5516] text-white'
                           : 'border-transparent text-[#8D93A3] hover:text-white'
                       }`}
                     >
                       <Code2 className="h-3.5 w-3.5" />
-                      JSON
+                      Payload
                     </button>
                   </div>
 
@@ -1344,7 +1196,7 @@ export const JepaReleasesView: React.FC<JepaReleasesViewProps> = ({
                                   <button
                                     type="button"
                                     onClick={() => onInspectModule(c.moduleId as StudioModuleId)}
-                                    className="font-medium text-white underline-offset-2 hover:text-accent hover:underline"
+                                    className="font-medium text-white underline-offset-2 hover:text-[#FF8654] hover:underline"
                                   >
                                     {MODULE_DISPLAY_NAMES[c.moduleId]}
                                   </button>
@@ -1375,7 +1227,7 @@ export const JepaReleasesView: React.FC<JepaReleasesViewProps> = ({
                               </td>
                               <td className="px-3 py-2.5 font-mono text-[11px] tabular-nums whitespace-nowrap">
                                 <span className="text-[#8E94A4]">{c.beforeValue}</span>
-                                <span className="mx-1.5 text-emphasis">→</span>
+                                <span className="mx-1.5 text-[#FF8654]">→</span>
                                 <span className="text-white">{c.afterValue}</span>
                               </td>
                               <td className="px-3 py-2.5 font-mono text-[11px] tabular-nums text-[#9FA5B4] whitespace-nowrap">
@@ -1416,7 +1268,7 @@ export const JepaReleasesView: React.FC<JepaReleasesViewProps> = ({
                               <td className="px-3 py-2 text-[#A7ADBC] whitespace-nowrap">{row.parameter}</td>
                               <td className="px-3 py-2 whitespace-nowrap">
                                 <span className="text-amber-300">{row.liveValue}</span>
-                                <span className="mx-1.5 text-emphasis">→</span>
+                                <span className="mx-1.5 text-[#FF8654]">→</span>
                                 <span className="text-emerald-300">{row.releaseValue}</span>
                               </td>
                               <td className="px-3 py-2 text-right whitespace-nowrap">
@@ -1437,7 +1289,7 @@ export const JepaReleasesView: React.FC<JepaReleasesViewProps> = ({
                                       });
                                     }
                                   }}
-                                  className="text-[11px] text-emphasis transition-colors hover:text-accent disabled:opacity-40"
+                                  className="text-[11px] text-[#FF8654] transition-colors hover:text-[#FF5516] disabled:opacity-40"
                                 >
                                   Apply Value
                                 </button>
@@ -1461,7 +1313,7 @@ export const JepaReleasesView: React.FC<JepaReleasesViewProps> = ({
                         aria-label="Choose comparison baseline release"
                         value={resolvedCompareTarget?.id ?? ''}
                         onChange={(e) => setCompareTargetId(e.target.value)}
-                        className="rounded-md border border-white/[0.12] bg-[#181A21] px-2.5 py-1 font-mono text-[11px] text-white focus:border-accent focus:outline-none"
+                        className="rounded-md border border-white/[0.12] bg-[#181A21] px-2.5 py-1 font-mono text-[11px] text-white focus:border-[#FF5516] focus:outline-none"
                       >
                         {snapshot.releases.map((r) => (
                           <option key={r.id} value={r.id}>
@@ -1500,7 +1352,7 @@ export const JepaReleasesView: React.FC<JepaReleasesViewProps> = ({
                                     <td className="px-3 py-2 text-[#A7ADBC]">{d.parameter}</td>
                                     <td className="px-3 py-2">
                                       <span className="text-[#8E94A4]">{d.valueA}</span>
-                                      <span className="mx-1.5 text-emphasis">→</span>
+                                      <span className="mx-1.5 text-[#FF8654]">→</span>
                                       <span className="text-white">{d.valueB}</span>
                                     </td>
                                   </tr>
@@ -1561,7 +1413,7 @@ export const JepaReleasesView: React.FC<JepaReleasesViewProps> = ({
                             `Copied JSON payload for ${selectedRelease.versionLabel}.`,
                           )
                         }
-                        className="inline-flex items-center gap-1 text-emphasis hover:text-accent"
+                        className="inline-flex items-center gap-1 text-[#FF8654] hover:text-[#FF5516]"
                       >
                         {copiedFlag === 'json' ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
                         Copy JSON
@@ -1584,325 +1436,231 @@ export const JepaReleasesView: React.FC<JepaReleasesViewProps> = ({
                     </pre>
                   </div>
                 )}
-                {/* Tab 4: Multi-Select Cherry-Pick Module Backup Matrix */}
-                {stageTab === 'modules' && (
-                  <div className="space-y-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <p className="text-xs text-[#8E94A4]">
-                        Select modules to cherry-pick from {selectedRelease.versionLabel} (seals a safety backup first).
-                      </p>
+              </div>
 
-                      <div className="flex flex-wrap items-center gap-2">
-                        {liveDiffRows.length > 0 && (
-                          <button
-                            type="button"
-                            onClick={() => setSelectedCherryModules(Array.from(diffsByModule.keys()))}
-                            className="font-mono text-[11px] text-[#AEB4C2] transition-colors hover:text-white"
-                          >
-                            Select Changed ({diffsByModule.size})
-                          </button>
-                        )}
-                        {selectedCherryModules.length > 0 && (
-                          <>
+              {/* Multi-Select Cherry-Pick Module Backup Matrix */}
+              <div className="p-5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-xs font-semibold text-[#D6DAE4]">
+                      Frozen Module Backup Snapshot (11 Modules)
+                    </h3>
+                    <p className="text-[11px] text-[#7E8494]">
+                      Select one or multiple modules for selective cherry-pick restore (always seals a safety backup first).
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    {liveDiffRows.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedCherryModules(Array.from(diffsByModule.keys()))}
+                        className="font-mono text-[11px] text-[#AEB4C2] transition-colors hover:text-white"
+                      >
+                        Select Changed ({diffsByModule.size})
+                      </button>
+                    )}
+                    {selectedCherryModules.length > 0 && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedCherryModules([])}
+                          className="font-mono text-[11px] text-[#7E8494] hover:text-white"
+                        >
+                          Clear
+                        </button>
+                        {confirmAction?.kind === 'restore_selected' &&
+                        confirmAction.releaseId === selectedRelease.id ? (
+                          <div className="flex items-center gap-1.5">
                             <button
                               type="button"
-                              onClick={() => setSelectedCherryModules([])}
-                              className="font-mono text-[11px] text-[#7E8494] hover:text-white"
-                            >
-                              Clear
-                            </button>
-                            {confirmAction?.kind === 'restore_selected' &&
-                            confirmAction.releaseId === selectedRelease.id ? (
-                              <div className="flex items-center gap-1.5">
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    const res = jepaModuleEvolution.restoreModulesFromRelease(
-                                      selectedRelease.id,
-                                      selectedCherryModules,
-                                    );
-                                    setConfirmAction(null);
-                                    setSelectedCherryModules([]);
-                                    if (res.ok && res.restoredRelease) {
-                                      setSelectedReleaseId(res.restoredRelease.id);
-                                      setFeedback({
-                                        tone: 'ok',
-                                        text: `Cherry-picked ${selectedCherryModules.length} modules from ${selectedRelease.versionLabel}.`,
-                                      });
-                                    } else {
-                                      setFeedback({ tone: 'err', text: res.error ?? 'Selective restore failed.' });
-                                    }
-                                  }}
-                                  className="rounded-md bg-control px-2.5 py-1 text-[11px] font-semibold text-white"
-                                >
-                                  Confirm ({selectedCherryModules.length})
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setConfirmAction(null)}
-                                  className="rounded-md border border-white/[0.12] px-2 py-1 text-[11px] text-[#9EA4B3]"
-                                >
-                                  Cancel
-                                </button>
-                              </div>
-                            ) : (
-                              <button
-                                type="button"
-                                disabled={!selectedRelease.hashVerified}
-                                onClick={() =>
-                                  setConfirmAction({
-                                    kind: 'restore_selected',
-                                    releaseId: selectedRelease.id,
-                                  })
+                              onClick={() => {
+                                const res = jepaModuleEvolution.restoreModulesFromRelease(
+                                  selectedRelease.id,
+                                  selectedCherryModules,
+                                );
+                                setConfirmAction(null);
+                                setSelectedCherryModules([]);
+                                if (res.ok && res.restoredRelease) {
+                                  setSelectedReleaseId(res.restoredRelease.id);
+                                  setFeedback({
+                                    tone: 'ok',
+                                    text: `Cherry-picked ${selectedCherryModules.length} modules from ${selectedRelease.versionLabel}.`,
+                                  });
+                                } else {
+                                  setFeedback({ tone: 'err', text: res.error ?? 'Selective restore failed.' });
                                 }
-                                className="rounded-md bg-control px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-accent disabled:opacity-40"
-                              >
-                                Restore Selected ({selectedCherryModules.length})
-                              </button>
-                            )}
-                          </>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                      {STUDIO_MODULE_IDS.map((modId) => {
-                        const entry = selectedRelease.backupSnapshot[modId];
-                        if (!entry) return null;
-                        const modDiffCount = diffsByModule.get(modId) ?? 0;
-                        const checked = selectedCherryModules.includes(modId);
-                        const confirmingThis =
-                          confirmAction?.kind === 'restore_module' &&
-                          confirmAction.releaseId === selectedRelease.id &&
-                          confirmAction.moduleId === modId;
-
-                        return (
-                          <div
-                            key={modId}
-                            className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 transition-colors ${
-                              checked
-                                ? 'border-line-strong bg-tint'
-                                : 'border-white/[0.07] bg-[#111318]'
-                            }`}
+                              }}
+                              className="rounded-md bg-[#FF5516] px-2.5 py-1 text-[11px] font-semibold text-white"
+                            >
+                              Confirm ({selectedCherryModules.length})
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmAction(null)}
+                              className="rounded-md border border-white/[0.12] px-2 py-1 text-[11px] text-[#9EA4B3]"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={!selectedRelease.hashVerified}
+                            onClick={() =>
+                              setConfirmAction({
+                                kind: 'restore_selected',
+                                releaseId: selectedRelease.id,
+                              })
+                            }
+                            className="rounded-md bg-[#FF5516] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#ff6a33] disabled:opacity-40"
                           >
-                            <div className="flex min-w-0 items-start gap-2.5">
-                              <input
-                                type="checkbox"
-                                aria-label={`Select ${MODULE_DISPLAY_NAMES[modId]} for cherry-pick restore`}
-                                checked={checked}
-                                onChange={() => toggleCherryModule(modId)}
-                                className="mt-1 h-3.5 w-3.5 shrink-0 cursor-pointer accent-accent-muted"
-                              />
-                              <div className="min-w-0">
-                                <div className="flex items-center gap-2">
-                                  <span className="truncate text-xs font-medium text-white">
-                                    {MODULE_DISPLAY_NAMES[modId]}
-                                  </span>
-                                  {modDiffCount > 0 && (
-                                    <span className="shrink-0 font-mono text-[10px] text-amber-300">
-                                      {modDiffCount} Δ
-                                    </span>
-                                  )}
-                                </div>
-                                <div className="font-mono text-[10.5px] tabular-nums text-[#7E8494]">
-                                  Gen {entry.generation} · {entry.policy.density} · {entry.policy.tickThrottleMs}ms
-                                </div>
-                              </div>
+                            Restore Selected ({selectedCherryModules.length})
+                          </button>
+                        )}
+                      </>
+                    )}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  {STUDIO_MODULE_IDS.map((modId) => {
+                    const entry = selectedRelease.backupSnapshot[modId];
+                    if (!entry) return null;
+                    const modDiffCount = diffsByModule.get(modId) ?? 0;
+                    const checked = selectedCherryModules.includes(modId);
+                    const confirmingThis =
+                      confirmAction?.kind === 'restore_module' &&
+                      confirmAction.releaseId === selectedRelease.id &&
+                      confirmAction.moduleId === modId;
+
+                    return (
+                      <div
+                        key={modId}
+                        className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 transition-colors ${
+                          checked
+                            ? 'border-[#FF5516]/50 bg-[#FF5516]/[0.07]'
+                            : 'border-white/[0.07] bg-[#111318]'
+                        }`}
+                      >
+                        <div className="flex min-w-0 items-start gap-2.5">
+                          <input
+                            type="checkbox"
+                            aria-label={`Select ${MODULE_DISPLAY_NAMES[modId]} for cherry-pick restore`}
+                            checked={checked}
+                            onChange={() => toggleCherryModule(modId)}
+                            className="mt-1 h-3.5 w-3.5 shrink-0 cursor-pointer accent-[#FF5516]"
+                          />
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                              <span className="truncate text-xs font-medium text-white">
+                                {MODULE_DISPLAY_NAMES[modId]}
+                              </span>
+                              {modDiffCount > 0 && (
+                                <span className="shrink-0 font-mono text-[10px] text-amber-300">
+                                  {modDiffCount} Δ
+                                </span>
+                              )}
                             </div>
-
-                            <div className="flex shrink-0 items-center gap-1">
-                              {onNavigateModule && (
-                                <button
-                                  type="button"
-                                  onClick={() => onNavigateModule(modId)}
-                                  title={`Open ${MODULE_DISPLAY_NAMES[modId]}`}
-                                  aria-label={`Open ${MODULE_DISPLAY_NAMES[modId]}`}
-                                  className="flex h-6 w-6 items-center justify-center rounded text-[#7E8494] transition-colors hover:bg-white/[0.06] hover:text-white"
-                                >
-                                  <ArrowUpRight className="h-3.5 w-3.5" />
-                                </button>
-                              )}
-
-                              {onInspectModule && (
-                                <button
-                                  type="button"
-                                  onClick={() => onInspectModule(modId)}
-                                  title={`Inspect ${MODULE_DISPLAY_NAMES[modId]} in JEPA slideout`}
-                                  aria-label={`Inspect ${MODULE_DISPLAY_NAMES[modId]}`}
-                                  className="flex h-6 w-6 items-center justify-center rounded text-[#7E8494] transition-colors hover:bg-white/[0.06] hover:text-white"
-                                >
-                                  <Sliders className="h-3 w-3" />
-                                </button>
-                              )}
-
-                              {confirmingThis ? (
-                                <div className="flex items-center gap-1">
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      const res = jepaModuleEvolution.restoreModuleFromRelease(
-                                        selectedRelease.id,
-                                        modId,
-                                      );
-                                      setConfirmAction(null);
-                                      if (res.ok && res.restoredRelease) {
-                                        setSelectedReleaseId(res.restoredRelease.id);
-                                        setFeedback({
-                                          tone: 'ok',
-                                          text: `Restored ${MODULE_DISPLAY_NAMES[modId]} from ${selectedRelease.versionLabel}.`,
-                                        });
-                                      } else {
-                                        setFeedback({ tone: 'err', text: res.error ?? 'Module restore failed.' });
-                                      }
-                                    }}
-                                    className="rounded bg-control px-2 py-1 text-[10.5px] font-semibold text-white"
-                                  >
-                                    Confirm
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => setConfirmAction(null)}
-                                    className="rounded border border-white/[0.12] px-1.5 py-1 text-[10.5px] text-[#9EA4B3]"
-                                  >
-                                    No
-                                  </button>
-                                </div>
-                              ) : (
-                                <button
-                                  type="button"
-                                  disabled={!selectedRelease.hashVerified}
-                                  onClick={() =>
-                                    setConfirmAction({
-                                      kind: 'restore_module',
-                                      releaseId: selectedRelease.id,
-                                      moduleId: modId,
-                                    })
-                                  }
-                                  className="pl-1 font-mono text-[11px] text-[#A2A8B7] transition-colors hover:text-accent disabled:opacity-35"
-                                >
-                                  Restore
-                                </button>
-                              )}
+                            <div className="font-mono text-[10.5px] tabular-nums text-[#7E8494]">
+                              Gen {entry.generation} · {entry.policy.density} · {entry.policy.tickThrottleMs}ms · w{entry.policy.renderWindowSize}
                             </div>
                           </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
+                        </div>
+
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          {onInspectModule && (
+                            <button
+                              type="button"
+                              onClick={() => onInspectModule(modId)}
+                              title={`Inspect ${MODULE_DISPLAY_NAMES[modId]} in JEPA slideout`}
+                              aria-label={`Inspect ${MODULE_DISPLAY_NAMES[modId]}`}
+                              className="flex h-6 w-6 items-center justify-center rounded text-[#7E8494] transition-colors hover:bg-white/[0.06] hover:text-white"
+                            >
+                              <Sliders className="h-3 w-3" />
+                            </button>
+                          )}
+
+                          {confirmingThis ? (
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const res = jepaModuleEvolution.restoreModuleFromRelease(
+                                    selectedRelease.id,
+                                    modId,
+                                  );
+                                  setConfirmAction(null);
+                                  if (res.ok && res.restoredRelease) {
+                                    setSelectedReleaseId(res.restoredRelease.id);
+                                    setFeedback({
+                                      tone: 'ok',
+                                      text: `Restored ${MODULE_DISPLAY_NAMES[modId]} from ${selectedRelease.versionLabel}.`,
+                                    });
+                                  } else {
+                                    setFeedback({ tone: 'err', text: res.error ?? 'Module restore failed.' });
+                                  }
+                                }}
+                                className="rounded bg-[#FF5516] px-2 py-1 text-[10.5px] font-semibold text-white"
+                              >
+                                Confirm
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmAction(null)}
+                                className="rounded border border-white/[0.12] px-1.5 py-1 text-[10.5px] text-[#9EA4B3]"
+                              >
+                                No
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={!selectedRelease.hashVerified}
+                              onClick={() =>
+                                setConfirmAction({
+                                  kind: 'restore_module',
+                                  releaseId: selectedRelease.id,
+                                  moduleId: modId,
+                                })
+                              }
+                              className="font-mono text-[11px] text-[#A2A8B7] transition-colors hover:text-[#FF8654] disabled:opacity-35"
+                            >
+                              Restore
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
             </div>
           )}
         </section>
       </div>
+
+      {/* Unified Backend Express API Evolution & Immutable Security Floor Panel */}
+      <section className="rounded-xl border border-white/[0.08] bg-[#161820] p-5 space-y-4">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2 className="font-display text-base font-semibold text-white">
+              Backend Express API Telemetry &amp; Server Changelist
+            </h2>
+            <p className="text-xs text-[#959BA9]">
+              Server-side Q15 JEPA profiles TTFB on SSE streams and completion latency on JSON routes while enforcing immutable rate limits and sandbox floors.
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={serverCyclePending}
+            onClick={() => void handleServerCycle()}
+            className="inline-flex items-center gap-1.5 self-start rounded-lg border border-white/[0.11] bg-[#111318] px-3 py-1.5 text-xs font-medium text-[#D6DAE4] transition-colors hover:border-white/[0.22] hover:text-white disabled:opacity-50 whitespace-nowrap"
+          >
+            <Cpu className={`h-3.5 w-3.5 text-[#FF8654] ${serverCyclePending ? 'animate-spin' : ''}`} />
+            {serverCyclePending ? 'Evaluating...' : 'Run Server Cycle'}
+          </button>
         </div>
-      )}
-
-      {/* ===================================================================== */}
-      {/* WORKSPACE 2: LIVE FLEET POLICIES & BACKEND EXPRESS APIs               */}
-      {/* ===================================================================== */}
-      {workspaceMode === 'fleet' && (
-        <div className="space-y-5">
-          {/* Live 11-Module Policy Matrix (with wired Open & Inspect JEPA controls) */}
-          <section className="wb-studio-panel rounded-xl border border-white/[0.085] bg-[#181A21]/92 p-5 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h2 className="font-display text-base font-semibold text-white">
-                  Live Studio Module Policies ({STUDIO_MODULE_IDS.length} Modules)
-                </h2>
-                <p className="mt-0.5 text-xs text-[#959BA9]">
-                  Inspect live Q15 JEPA policies, canary watchers, or jump directly to any module workspace.
-                </p>
-              </div>
-              <div className="flex items-center gap-3">
-                <span className="font-mono text-[11px] tabular-nums text-[#8E94A4]">
-                  {snapshot.totalGenerations} total gens · {ledgerStats.activeCanaries} active {ledgerStats.activeCanaries === 1 ? 'canary' : 'canaries'}
-                </span>
-                <StudioPanelExpandButton
-                  compact
-                  onClick={() => setQirModalTitle('Live Studio Module Policies')}
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-3">
-              {STUDIO_MODULE_IDS.map((modId) => {
-                const modState = snapshot.modules[modId];
-                const canaryActive = Boolean(modState.canary?.active);
-                return (
-                  <div
-                    key={modId}
-                    className="flex items-center justify-between gap-3 rounded-lg border border-white/[0.07] bg-[#111318] px-3.5 py-2.5"
-                  >
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <span className="truncate text-xs font-medium text-white">
-                          {MODULE_DISPLAY_NAMES[modId]}
-                        </span>
-                        {canaryActive && (
-                          <span className="font-mono text-[10px] text-amber-300">Canary</span>
-                        )}
-                      </div>
-                      <div className="mt-0.5 font-mono text-[10.5px] tabular-nums text-[#858B9C]">
-                        Gen {modState.generation} · {modState.policy.density} · {modState.policy.tickThrottleMs}ms · w{modState.policy.renderWindowSize}
-                      </div>
-                    </div>
-
-                    <div className="flex shrink-0 items-center gap-1.5">
-                      {onInspectModule && (
-                        <button
-                          type="button"
-                          onClick={() => onInspectModule(modId)}
-                          className="inline-flex items-center gap-1 rounded-md border border-white/[0.09] bg-[#161922] px-2 py-1 text-[11px] text-[#C8CDD8] hover:border-accent/60 hover:text-white"
-                        >
-                          <Sliders className="h-3 w-3" />
-                          <span>JEPA</span>
-                        </button>
-                      )}
-                      {onNavigateModule && (
-                        <button
-                          type="button"
-                          onClick={() => onNavigateModule(modId)}
-                          className="inline-flex items-center gap-0.5 rounded-md border border-white/[0.09] bg-[#161922] px-2 py-1 text-[11px] text-emphasis hover:border-accent/60 hover:text-white"
-                        >
-                          <span>Open</span>
-                          <ArrowUpRight className="h-3 w-3" />
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </section>
-
-          {/* Unified Backend Express API Evolution & Immutable Security Floor Panel */}
-          <section className="wb-studio-panel rounded-xl border border-white/[0.085] bg-[#181A21]/92 p-5 space-y-4">
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-              <div>
-                <h2 className="font-display text-base font-semibold text-white">
-                  Backend Express API Telemetry &amp; Server Changelist
-                </h2>
-                <p className="text-xs text-[#959BA9]">
-                  Server-side Q15 JEPA profiles TTFB on SSE streams and completion latency on JSON routes while enforcing immutable rate limits and sandbox floors.
-                </p>
-              </div>
-              <div className="flex items-center gap-2 self-start">
-                <button
-                  type="button"
-                  disabled={serverCyclePending}
-                  onClick={() => void handleServerCycle()}
-                  className="inline-flex h-[34px] items-center gap-1.5 rounded-lg border border-white/[0.11] bg-[#111318] px-3 text-xs font-medium text-[#D6DAE4] transition-colors hover:border-white/[0.22] hover:text-white disabled:opacity-50 whitespace-nowrap"
-                >
-                  <Cpu className={`h-3.5 w-3.5 text-emphasis ${serverCyclePending ? 'animate-spin' : ''}`} />
-                  {serverCyclePending ? 'Evaluating...' : 'Run Server Cycle'}
-                </button>
-                <StudioPanelExpandButton
-                  compact
-                  onClick={() => setQirModalTitle('Backend Express API Telemetry')}
-                />
-              </div>
-            </div>
 
         {snapshot.backendTelemetry ? (
           <>
@@ -1990,7 +1748,7 @@ export const JepaReleasesView: React.FC<JepaReleasesViewProps> = ({
                       className="flex flex-col gap-1 px-3 py-2 text-xs sm:flex-row sm:items-center sm:justify-between"
                     >
                       <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
-                        <span className="text-emphasis">{entry.versionLabel}</span>
+                        <span className="text-[#FF8654]">{entry.versionLabel}</span>
                         <span className="text-white">{MODULE_DISPLAY_NAMES[entry.domainId]}</span>
                         <span className="text-[#8E94A4]">
                           {entry.parameter}: {entry.beforeValue} → {entry.afterValue}
@@ -2012,15 +1770,6 @@ export const JepaReleasesView: React.FC<JepaReleasesViewProps> = ({
           </div>
         )}
       </section>
-        </div>
-      )}
-
-      <StudioQirTelemetryModal
-        open={qirModalTitle !== null}
-        onClose={() => setQirModalTitle(null)}
-        panelTitle={qirModalTitle ?? 'Releases & Backups'}
-        onOpenCompiler={onNavigateModule ? () => onNavigateModule('compiler') : undefined}
-      />
     </div>
   );
 };

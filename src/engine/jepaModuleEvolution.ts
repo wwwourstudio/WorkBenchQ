@@ -1,4 +1,3 @@
-import { buildApiHeaders } from '../lib/authHeaders';
 import type {
   BackendEvolutionSnapshot,
   FrozenWorkspaceBackupMap,
@@ -1908,7 +1907,10 @@ class JepaModuleEvolutionController {
       const prevCount = this.backendTelemetry?.recentChanges.length ?? 0;
       const res = await fetch('/api/evolution/cycle', {
         method: 'POST',
-        headers: await buildApiHeaders(),
+        headers: {
+          'Content-Type': 'application/json',
+          'x-wb-session-id': getWorkbenchSessionId(),
+        },
         body: JSON.stringify({}),
       });
       if (!res.ok) {
@@ -2208,20 +2210,15 @@ class JepaModuleEvolutionController {
       };
     }
 
-    // Measure what the vault holds now (UTF-16 length of what persistLocal writes), not what
-    // localStorage held before the first save: the old read showed 0 B on a fresh device.
     let storageBytesUsed = 0;
-    try {
-      storageBytesUsed =
-        JSON.stringify({
-          autoEvolveEnabled: this.autoEvolveEnabled,
-          canaryWindowSec: this.canaryWindowSec,
-          activeReleaseId: this.activeReleaseId,
-          latestSequence: this.latestSequence,
-          modules: this.modules,
-        }).length + JSON.stringify(this.releases).length;
-    } catch {
-      storageBytesUsed = 0;
+    if (typeof window !== 'undefined') {
+      try {
+        storageBytesUsed =
+          (window.localStorage.getItem(LOCAL_GENOME_KEY)?.length ?? 0) +
+          (window.localStorage.getItem(LOCAL_RELEASES_KEY)?.length ?? 0);
+      } catch {
+        storageBytesUsed = 0;
+      }
     }
 
     this.cachedSnapshot = {
