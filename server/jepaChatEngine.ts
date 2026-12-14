@@ -8,6 +8,12 @@ import {
   DEFAULT_QIR_PASS_PIPELINE,
 } from '../src/engine/qirCompiler.ts';
 import { runQuantumCircuitSolver } from '../src/engine/quantumSolver.ts';
+import { clampQ15, clampStepQ15, mulQ15 } from '../src/engine/q15.ts';
+import {
+  QUANTUM_MASTERY_DOMAIN_MAP,
+  buildCapabilityQasm,
+  matchQuantumMasteryCapabilities,
+} from '../src/engine/quantumMasteryCatalog.ts';
 import type { ModalityKind } from '../src/types/workbench.ts';
 
 export interface JepaChatLinkedQpu {
@@ -120,23 +126,6 @@ export interface ClosedLoopJepaRolloutMetrics {
   freivaldsRounds: number;
 }
 
-function clampQ15Int(x: number): number {
-  const r = Math.trunc(x);
-  if (r < -32768) return -32768;
-  if (r > 32767) return 32767;
-  return r;
-}
-
-function mulQ15Int(a: number, b: number): number {
-  const ca = clampQ15Int(a);
-  const cb = clampQ15Int(b);
-  return clampQ15Int(Math.floor((ca * cb) / 32768));
-}
-
-function clampStepQ15Int(pred: number, target: number, alphaQ15: number): number {
-  const diff = clampQ15Int(target) - clampQ15Int(pred);
-  return clampQ15Int(clampQ15Int(pred) + mulQ15Int(alphaQ15, diff));
-}
 
 /**
  * Exact 64-round Freivalds verification for Q15 integer matrix multiplication W * X = Y.
@@ -244,10 +233,10 @@ export function evaluateClosedLoopJepaRollout(opts: {
       const harmonic = Math.round(ampQ15 * Math.sin(((t + basePhase) * Math.PI) / 11));
       const burstFlag = (digest[(t + 4) % digest.length] & 7) === 0 ? 1 : 0;
       const oodShock = burstFlag ? Math.round(((digest[t % digest.length] - 128) / 128) * 960) : 0;
-      const target = clampQ15Int(harmonic + oodShock);
+      const target = clampQ15(harmonic + oodShock);
 
       // JEPA predictor step
-      const pred = clampStepQ15Int(z, target, clampAlphaQ15);
+      const pred = clampStepQ15(z, target, clampAlphaQ15);
       const residual = target - pred;
       const absRes = Math.abs(residual);
 
@@ -263,7 +252,7 @@ export function evaluateClosedLoopJepaRollout(opts: {
         sinceResync = 0;
       } else {
         z = pred;
-        cumDrift = clampQ15Int(cumDrift + residual);
+        cumDrift = clampQ15(cumDrift + residual);
         sinceResync += 1;
       }
 
@@ -750,7 +739,7 @@ function buildSuperAgentNarrative(params: {
       `To solve **${title}** rigorously without external AI heuristics:`,
       `1. **JEPA World Model (Gen-${jepaGen}):** Maps causal state transitions into fixed-point Q15 space (**${oodBefore} → ${oodAfter} Q15** closed-loop OOD MSE, ${rollout.shotSuppressionPct}% shot suppression).`,
       `2. **Quantum Mesh Acceleration:** Dispatches hard combinatorial or correlated sub-problems across ${meshSummary} via QIR compilation + DD+ZNE.`,
-      `3. **Formal Lean 4 Guarantees:** All critical bounds are machine-checked under \`${axiomReport.theoremName}\` (${rollout.freivaldsRounds}-round Freivalds ${rollout.freivaldsPassed ? 'PASS' : 'FAIL'}).`,
+      `3. **Formal Lean 4 Guarantees:** All critical bounds are ${axiomReport.compilerMode === 'lean4_kernel' ? 'checked by the Lean 4 kernel' : 'AST-checked (not run through the Lean kernel)'} under \`${axiomReport.theoremName}\` (${rollout.freivaldsRounds}-round Freivalds ${rollout.freivaldsPassed ? 'PASS' : 'FAIL'}).`,
     );
   }
 
@@ -942,8 +931,12 @@ export async function runJepaChatSynthesis(input: JepaChatSynthesisInput): Promi
     (f) => /\.lean$/i.test(f.name) || /\btheorem\s+[A-Za-z0-9_]+/.test(f.content),
   );
 
+  const masteryMatches = matchQuantumMasteryCapabilities(question, 3);
+  const topMastery = masteryMatches[0]?.capability ?? null;
+
   const wantsCircuit =
     Boolean(attachedQasmFile) ||
+    Boolean(topMastery) ||
     /\b(qaoa|vqe|ghz|grover|surface|circuit|openqasm|qasm|entangl|qubit|ansatz|stabilizer|transpil|compile|simulate)\b/.test(
       q,
     );
@@ -955,6 +948,35 @@ export async function runJepaChatSynthesis(input: JepaChatSynthesisInput): Promi
   let wbActionDirective = '';
 
   const meshPlan = selectJepaMeshHardwarePlan(q, linkedQpus);
+  if (topMastery) {
+    const domainMeta = QUANTUM_MASTERY_DOMAIN_MAP[topMastery.domainId];
+    const linkedQubitSum = linkedQpus.reduce((sum, n) => sum + (n.qubitCapacity || 0), 0);
+    const modQubits =
+      topMastery.modality === 'neutral_atom_64q'
+        ? 64
+        : topMastery.modality === 'superconducting_50q'
+        ? 50
+        : 32;
+    meshPlan.modality = topMastery.modality;
+    meshPlan.hardwareLabel = topMastery.hardwareLabel;
+    meshPlan.nodeQubits = Math.max(modQubits, linkedQubitSum);
+    meshPlan.activeTiles = topMastery.tileCount;
+    meshPlan.effectiveQubits = meshPlan.nodeQubits * meshPlan.activeTiles;
+    meshPlan.regime = topMastery.regime;
+    meshPlan.epsQ15 = topMastery.epsQ15;
+    meshPlan.maxDeltaQ15 = topMastery.maxDeltaQ15;
+    meshPlan.maxResyncTicks = topMastery.maxResyncTicks;
+    meshPlan.rationale = `Matched Quantum Mastery #${topMastery.number} (${topMastery.title} · ${domainMeta.shortLabel}) using ${topMastery.algorithm}.`;
+    emitSse({
+      toolEvent: {
+        id: `jepa_mastery_${Date.now().toString(36)}`,
+        tool: 'quantum_mastery_match',
+        status: 'done',
+        title: `Mastery #${String(topMastery.number).padStart(2, '0')} · ${topMastery.title}`,
+        detail: `${domainMeta.shortLabel} · ${topMastery.algorithm} · ${topMastery.era === 'ftqc_2050' ? '2050 FTQC Horizon' : 'Near-Term Hybrid'}`,
+      },
+    });
+  }
 
   const epsSetMatch = q.match(/(?:eps_q15|epsq15|eps)\s*(?:to|=|:)?\s*(\d{2,4})/);
   if (epsSetMatch && /\b(set|tighten|tune|update|change|lower|raise)\b/.test(q)) {
@@ -1189,6 +1211,12 @@ export async function runJepaChatSynthesis(input: JepaChatSynthesisInput): Promi
           modality: meshPlan.modality,
           qasm: customQasm,
         }
+      : topMastery
+      ? {
+          label: `#${String(topMastery.number).padStart(2, '0')} ${topMastery.title} (${topMastery.algorithm})`,
+          modality: topMastery.modality,
+          qasm: buildCapabilityQasm(topMastery, meshPlan.hintedQubits),
+        }
       : buildParameterizedQasm(kind, meshPlan.hintedQubits);
 
     emittedQasm = chosen.qasm;
@@ -1274,7 +1302,7 @@ export async function runJepaChatSynthesis(input: JepaChatSynthesisInput): Promi
       `| Qubits / Modality | \`${sim.numQubits}Q\` · \`${chosen.modality}\` | Q15 bounded |`,
       `| Gate Reduction | \`${totalGates} → ${optimizedGateCount}\` gates (\`-${latencyReductionPct}%\` latency) | Unrolled QIR |`,
       `| Mitigated Fidelity (DD+ZNE) | \`${fidelityPct}%\` | ${guardrailPassed ? 'PASS' : 'GUARD'} |`,
-      `| Expectation ⟨Z⟩ & Top State | \`⟨Z⟩ = ${sim.expectationZ}\` · \`\\|${topBitstring}⟩\` (${topProbPct}%) | Exact statevector |`,
+      `| Expectation ⟨Z⟩ & Top State | \`⟨Z⟩ = ${sim.expectationZ}\` · \`∣${topBitstring}⟩\` (${topProbPct}%) | Exact statevector |`,
       '',
       '```qasm',
       emittedQasm,
@@ -1337,6 +1365,38 @@ export async function runJepaChatSynthesis(input: JepaChatSynthesisInput): Promi
     simSummaryBlock,
     rollout,
   });
+
+  if (topMastery) {
+    const domainMeta = QUANTUM_MASTERY_DOMAIN_MAP[topMastery.domainId];
+    const eraText =
+      topMastery.era === 'ftqc_2050'
+        ? '25-Year Mature FTQC Horizon (~2050 Era)'
+        : 'Near-Term & Hybrid Quantum Era';
+    const relatedLines =
+      masteryMatches.length > 1
+        ? [
+            '',
+            `**Adjacent Mastery Capabilities:** ${masteryMatches
+              .slice(1)
+              .map((m) => `#${String(m.capability.number).padStart(2, '0')} ${m.capability.title}`)
+              .join(' · ')}`,
+          ]
+        : [];
+    sections.push(
+      '',
+      `### Quantum Mastery Capability #${String(topMastery.number).padStart(2, '0')}: ${topMastery.title}`,
+      `${topMastery.summary}`,
+      '',
+      `| Specification | Certified Configuration |`,
+      `| :--- | :--- |`,
+      `| Domain & Era | **${domainMeta.label}** · ${eraText} |`,
+      `| Core Algorithm / Ansatz | \`${topMastery.algorithm}\` |`,
+      `| Mathematical Formulation | \`${topMastery.formulation}\` |`,
+      `| Qubit & Gate Scaling | ${topMastery.resourceScaling} |`,
+      `| Optimal Hardware Mesh | **${topMastery.hardwareLabel}** (${topMastery.tileCount} 4D tiles · \`${topMastery.regime}\` · \`eps=${topMastery.epsQ15}\`) |`,
+      ...relatedLines,
+    );
+  }
 
   sections.push(
     '',
