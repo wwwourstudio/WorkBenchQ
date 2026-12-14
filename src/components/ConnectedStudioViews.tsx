@@ -408,6 +408,7 @@ export const ConnectedViewportTab: React.FC<{
       universeGymProgress: s.universeGymProgress,
       surpriseFrames: s.surpriseFrames,
       surpriseHistory: s.surpriseHistory,
+      dynamicsPredictor: s.dynamicsPredictor,
       localFleetNodes: s.localFleetNodes,
     }),
     shallowEqualObject,
@@ -484,6 +485,8 @@ export const ConnectedViewportTab: React.FC<{
           gymProgress: slice.universeGymProgress,
           surpriseFrames: slice.surpriseFrames,
           surpriseHistory: slice.surpriseHistory,
+          dynamicsPredictor: slice.dynamicsPredictor,
+          onToggleDynamics: simulationStore.setDynamicsPredictorEnabled,
           onLoadUniverse: (seed) => simulationStore.loadUniverse(seed),
           onRunGym: (opts) => void simulationStore.runUniverseGym(opts),
         }}

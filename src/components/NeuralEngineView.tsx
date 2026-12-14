@@ -57,6 +57,7 @@ import {
 } from '../engine/agentJepaFabric';
 import { AgentJepaCommandCenter } from './AgentJepaCommandCenter';
 import { OpenAiMathJepaPanel } from './OpenAiMathJepaPanel';
+import { SimRouterPanel } from './neural/SimRouterPanel';
 import type { OpenAiMathCorpusState } from '../store/simulationStore';
 import {
   Button,
@@ -925,13 +926,14 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
         {/* ================================================================= */}
         {activeWorkspace === 'simulate' && (
           <div className="space-y-5">
+            <SimRouterPanel composerQasm={qasmSource} />
             <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-12">
               {/* SimSelect */}
               <Panel className="xl:col-span-7">
                 <PanelHeader
                   step={1}
                   title="Pick a simulator"
-                  description="The router scores every strategy for your circuit. Click a row to pin one, or let it choose."
+                  description="Estimates for every strategy at any width. Click a row to pin one, or let it choose."
                 />
 
                 {recommendedSim && (

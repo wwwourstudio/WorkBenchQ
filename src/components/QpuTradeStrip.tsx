@@ -9,6 +9,7 @@ import {
   type MarketListing,
 } from '../engine/qpuMarket';
 import { FeeBreakdown, money, PaymentMethod, ReceiptDialog, SecureNote } from './payments/PaymentUi';
+import { CardCheckout } from './payments/PayPalCardFields';
 import { receiptFromFill } from './payments/marketReceipts';
 import { qpuMarketStore, useQpuMarket } from '../store/qpuMarketStore';
 import type { QpuCatalogSystem, TokenPurchaseSettlementReceipt } from '../types/workbench';
@@ -62,7 +63,7 @@ export const QpuTradeStrip: React.FC<QpuTradeStripProps> = ({
   onRedeemTokens,
   onAfterTrade,
 }) => {
-  const { market, books } = useQpuMarket();
+  const { market, books, paid } = useQpuMarket();
   const [mode, setMode] = useState<Mode>('idle');
   const [sellMode, setSellMode] = useState<SellMode>('now');
   const [shots, setShots] = useState(1000);
@@ -94,8 +95,12 @@ export const QpuTradeStrip: React.FC<QpuTradeStripProps> = ({
 
   // Venues that can fill the chosen size, cheapest first (provider spot always can).
   const venues = useMemo(
-    () => book.asks.filter((a) => a.seller !== 'you' && a.shots >= Math.min(shots, 1000)).slice(0, 3),
-    [book.asks, shots],
+    () =>
+      book.asks
+        // Real money only buys real shots: the provider (spot) or another holder's paid listing.
+        .filter((a) => a.seller !== 'you' && (!paid || a.seller === 'provider' || a.seller === 'peer') && a.shots >= Math.min(shots, 1000))
+        .slice(0, 3),
+    [book.asks, shots, paid],
   );
   const venue: MarketListing | undefined = venues.find((v) => v.id === venueId) ?? venues[0];
   const fillShots = venue ? Math.min(shots, venue.shots) : shots;
@@ -143,6 +148,8 @@ export const QpuTradeStrip: React.FC<QpuTradeStripProps> = ({
       onAfterTrade?.();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Trade failed. Try again.');
+      // Prices may have moved (or a listing sold out): show the fresh book behind the error.
+      void qpuMarketStore.refreshBook(system.id);
     } finally {
       setBusy(false);
     }
@@ -339,8 +346,31 @@ export const QpuTradeStrip: React.FC<QpuTradeStripProps> = ({
                     }
                     totalLabel="Total due"
                   />
-                  <PaymentMethod creditCents={market.creditCents} dueCents={buyTotal} compact />
+                  {paid && isSignedIn && !lockedByPlan ? (
+                    <CardCheckout
+                      key={`${venue.id}:${fillShots}`}
+                      purpose={venue.seller === 'provider' ? 'qpu_spot' : 'qpu_resale'}
+                      params={venue.seller === 'provider' ? { systemId: system.id, shots: fillShots } : { listingId: venue.id, shots: fillShots }}
+                      amountCents={buyTotal}
+                      onBusyChange={setBusy}
+                      onPaid={(receipt) => {
+                        void qpuMarketStore
+                          .recordPaidBuy(system, fillShots, venue.seller === 'provider' ? 'spot' : 'resale', receipt, venue.sellerTag)
+                          .then((fill) => {
+                            setLastFill(fill);
+                            setDone(`Bought ${k(fill.shots)} · ${formatUsd(fill.grossCents)} · paid by card`);
+                            setMode('idle');
+                            onAfterTrade?.();
+                          });
+                      }}
+                    />
+                  ) : (
+                    <PaymentMethod creditCents={market.creditCents} dueCents={buyTotal} compact />
+                  )}
                 </>
+              )}
+              {paid && mode === 'sell' && sellMode === 'now' && (
+                <p className="font-mono text-[10px] text-[#9BA1B0]">Instant sell-back is not available with card payments yet. List your shots for resale instead.</p>
               )}
               {mode === 'sell' && sellMode === 'now' && bestBid && (
                 <FeeBreakdown
@@ -364,13 +394,13 @@ export const QpuTradeStrip: React.FC<QpuTradeStripProps> = ({
               {error && <p className="font-mono text-[10px] text-amber-300">{error}</p>}
 
               <div className="grid grid-cols-2 gap-2">
-                <button type="button" className={ghostBtn} disabled={busy} onClick={() => setMode('idle')}>
+                <button type="button" className={`${ghostBtn} ${paid && mode === 'buy' && isSignedIn && !lockedByPlan ? 'col-span-2' : ''}`} disabled={busy} onClick={() => setMode('idle')}>
                   Cancel
                 </button>
-                <button
+                {!(paid && mode === 'buy' && isSignedIn && !lockedByPlan) && <button
                   type="button"
                   className={primaryBtn}
-                  disabled={busy}
+                  disabled={busy || (paid && mode === 'sell' && sellMode === 'now')}
                   onClick={() => void (mode === 'buy' ? confirmBuy() : confirmSell())}
                 >
                   {busy ? (
@@ -390,9 +420,9 @@ export const QpuTradeStrip: React.FC<QpuTradeStripProps> = ({
                   ) : (
                     `List ${k(shots)}`
                   )}
-                </button>
+                </button>}
               </div>
-              <SecureNote />
+              {!paid && <SecureNote />}
             </>
           )}
         </div>

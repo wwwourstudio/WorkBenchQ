@@ -66,6 +66,8 @@ export interface UniverseModelProps {
   gymProgress: number;
   surpriseFrames: FreeWillFrame[];
   surpriseHistory: number[];
+  dynamicsPredictor?: { enabled: boolean; samples: number; periodTicks: number | null };
+  onToggleDynamics?: (enabled: boolean) => void;
   onLoadUniverse: (seed: number | null) => void;
   onRunGym: (opts: { count: number; ticks: number; baseSeed: number }) => void;
 }
@@ -2007,6 +2009,8 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
                 estimatedCycleNs={estimatedCycleNs}
                 surpriseFrames={universeModel?.surpriseFrames ?? []}
                 surpriseHistory={universeModel?.surpriseHistory ?? []}
+                dynamicsPredictor={universeModel?.dynamicsPredictor}
+                onToggleDynamics={universeModel?.onToggleDynamics}
                 overlayOn={ricciOverlay}
                 onToggleOverlay={() => setRicciOverlay((v) => !v)}
                 onSelectTile={(id) => handleSelectAndFocus(id, true)}

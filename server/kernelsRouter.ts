@@ -63,6 +63,8 @@ export interface KernelsRouterOptions {
   identify(req: express.Request): Promise<KernelIdentity | null>;
   limiter: express.RequestHandler;
   now?: () => number;
+  /** Called after a verified solve is stored (payments releases paid bounties here). */
+  onSolved?: (k: StoredKernel) => Promise<void>;
 }
 
 /** A hunter counts toward "in progress" for this long after they start. */
@@ -448,8 +450,15 @@ export function createKernelsRouter(opts: KernelsRouterOptions): express.Router 
     k.proof = proofSummary;
     k.hunterSeen = {};
     const lapsed = typeof k.deadlineMs === 'number' && t > k.deadlineMs;
-    k.bounties = k.bounties.map((b): KernelBounty => ({ ...b, state: b.state === 'pledged' && !lapsed ? 'awarded' : lapsed && b.state === 'pledged' ? 'refunded' : b.state }));
+    // Pledges and card-funded escrow both become owed to the solver; a lapsed pledge never was.
+    // Lapsed escrow stays 'held' until the payments sweep refunds the sponsor's card.
+    k.bounties = k.bounties.map((b): KernelBounty => {
+      if (b.state === 'pledged') return { ...b, state: lapsed ? 'refunded' : 'awarded' };
+      if (b.state === 'held' && !lapsed) return { ...b, state: 'awarded' };
+      return b;
+    });
     await store.put(k);
+    if (opts.onSolved) await opts.onSolved(k).catch((e) => console.warn('Bounty release failed (the sweep retries):', e instanceof Error ? e.message : e));
     res.status(201).json({ outcome, kernel: toPublicKernel(k, t), claimSecret: secret, canUseUsername: Boolean(who) });
   });
 

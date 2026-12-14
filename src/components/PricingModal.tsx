@@ -28,6 +28,8 @@ import {
   type LineItem,
   type ReceiptData,
 } from './payments/PaymentUi.tsx';
+import { CardCheckout, usePaymentsConfig } from './payments/PayPalCardFields.tsx';
+import type { PaidReceipt } from '../services/paymentsService.ts';
 
 type CheckoutItem =
   | { kind: 'plan'; tier: SubscriptionTier; cycle: BillingCycle }
@@ -97,8 +99,17 @@ const CheckoutSheet: React.FC<{
   error: string | null;
   onConfirm: () => void;
   onBack: () => void;
-}> = ({ item, trialEligible, busy, error, onConfirm, onBack }) => {
+  /** QPUs a token pack funds (their companies get 75%). */
+  paygSystemIds?: string[];
+  onPaid?: (receipt: PaidReceipt) => void;
+}> = ({ item, trialEligible, busy: parentBusy, error, onConfirm, onBack, paygSystemIds, onPaid }) => {
   const q = quoteFor(item, { trialEligible });
+  const cfg = usePaymentsConfig();
+  const [cardBusy, setCardBusy] = useState(false);
+  const busy = parentBusy || cardBusy;
+  // Real card checkout when PayPal is on and something is due today (free trials need no card).
+  const byCard = Boolean(cfg?.enabled && q.dueCents > 0 && onPaid);
+  const live = cfg?.mode === 'live';
   return createPortal(
     <div
       className="fixed inset-0 z-[60] flex items-end justify-center bg-black/70 p-0 backdrop-blur-[2px] sm:items-center sm:p-4"
@@ -119,14 +130,30 @@ const CheckoutSheet: React.FC<{
             <p className="font-mono text-[10px] uppercase tracking-wide text-[#7E8494]">Order summary</p>
             <h3 className="mt-0.5 text-sm font-semibold text-white">{q.title}</h3>
           </div>
-          <TestModeBadge />
+          {!live && <TestModeBadge />}
         </div>
 
         <FeeBreakdown className="mt-3" items={q.items} totalLabel="Due today" totalCents={q.dueCents} />
         {q.renewal && <p className="mt-2 font-mono text-[10px] text-[#9BA1B0]">{q.renewal}</p>}
 
         <p className="mt-3 mb-1 font-mono text-[10px] uppercase tracking-wide text-[#7E8494]">Payment method</p>
-        <PaymentMethod dueCents={q.dueCents} compact />
+        {byCard ? (
+          <CardCheckout
+            purpose={item.kind === 'plan' ? 'plan' : 'token_pack'}
+            params={
+              item.kind === 'plan'
+                ? { tier: item.tier, cycle: item.cycle }
+                : { packId: item.pack.id, selectedSystemIds: paygSystemIds ?? [] }
+            }
+            amountCents={q.dueCents}
+            ctaLabel={q.cta}
+            savesCard={item.kind === 'plan'}
+            onBusyChange={setCardBusy}
+            onPaid={(r) => onPaid?.(r)}
+          />
+        ) : (
+          <PaymentMethod dueCents={q.dueCents} compact />
+        )}
 
         <ul className="mt-3 flex flex-wrap gap-x-3 gap-y-1 font-mono text-[10px] text-[#9BA1B0]">
           {q.terms.map((t) => (
@@ -147,11 +174,11 @@ const CheckoutSheet: React.FC<{
             type="button"
             disabled={busy}
             onClick={onBack}
-            className="rounded-lg border border-white/[0.12] px-3 py-2 text-xs text-[#C8CDD9] hover:border-accent disabled:opacity-50"
+            className={`rounded-lg border border-white/[0.12] px-3 py-2 text-xs text-[#C8CDD9] hover:border-accent disabled:opacity-50 ${byCard ? 'flex-1' : ''}`}
           >
             Back
           </button>
-          <button
+          {!byCard && <button
             type="button"
             disabled={busy}
             onClick={onConfirm}
@@ -159,9 +186,9 @@ const CheckoutSheet: React.FC<{
           >
             <Lock className="h-3.5 w-3.5" />
             {busy ? 'Processing…' : q.cta}
-          </button>
+          </button>}
         </div>
-        <SecureNote className="mt-2.5" />
+        {!byCard && <SecureNote className="mt-2.5">{cfg?.enabled ? 'No card needed today. You will be asked for one when the trial ends.' : undefined}</SecureNote>}
       </div>
     </div>,
     document.body,
@@ -180,6 +207,10 @@ interface PricingModalProps {
   onCancelMembership?: () => Promise<void>;
   onBuyPaygTokens?: (pack: PaygTokenPack) => Promise<void>;
   isSandboxBilling?: boolean;
+  /** QPUs a token pack funds when paid by card. */
+  paygSystemIds?: string[];
+  /** A real card payment finished: refresh the profile from the server. */
+  onPaymentComplete?: (receipt: PaidReceipt) => void;
 }
 
 export const PricingModal: React.FC<PricingModalProps> = ({
@@ -193,8 +224,13 @@ export const PricingModal: React.FC<PricingModalProps> = ({
   onSelectPlan,
   onCancelMembership,
   onBuyPaygTokens,
-  isSandboxBilling = true,
+  isSandboxBilling: isSandboxBillingProp = true,
+  paygSystemIds,
+  onPaymentComplete,
 }) => {
+  const paymentsCfg = usePaymentsConfig();
+  // With PayPal on, plans and packs are real purchases: no "preview" notes.
+  const isSandboxBilling = isSandboxBillingProp && !paymentsCfg?.enabled;
   const [cycle, setCycle] = useState<BillingCycle>(currentCycle);
   const [savingTier, setSavingTier] = useState<SubscriptionTier | null>(null);
   const [buyingPackId, setBuyingPackId] = useState<string | null>(null);
@@ -206,6 +242,7 @@ export const PricingModal: React.FC<PricingModalProps> = ({
   onCloseRef.current = onClose;
   const checkoutOpenRef = useRef(false);
   checkoutOpenRef.current = checkout !== null;
+  const checkoutBusyRef = useRef(false);
 
   useEffect(() => {
     setCycle(currentCycle);
@@ -214,9 +251,9 @@ export const PricingModal: React.FC<PricingModalProps> = ({
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
       if (checkoutOpenRef.current) {
-        setCheckout(null);
+        if (!checkoutBusyRef.current) setCheckout(null);
         return;
       }
       onCloseRef.current();
@@ -233,6 +270,7 @@ export const PricingModal: React.FC<PricingModalProps> = ({
   const totalTokens = getTotalAvailableTokens(userProfile);
 
   const trialEligible = !userProfile?.trialEndsAtMs;
+  checkoutBusyRef.current = savingTier !== null || buyingPackId !== null;
 
   const handleChoose = (tier: SubscriptionTier) => {
     if (!isSignedIn) {
@@ -567,6 +605,25 @@ export const PricingModal: React.FC<PricingModalProps> = ({
             error={checkoutError}
             onConfirm={() => void confirmCheckout()}
             onBack={() => setCheckout(null)}
+            paygSystemIds={paygSystemIds}
+            onPaid={onPaymentComplete ? (r) => {
+              const item = checkout;
+              const q = quoteFor(item, { trialEligible });
+              setCheckout(null);
+              setReceipt({
+                number: receiptNumber(r.id),
+                title: q.title,
+                atMs: r.atMs,
+                status: 'paid',
+                counterparty: r.card?.last4 ? `${r.card.brand ?? 'Card'} •••• ${r.card.last4}` : 'Card',
+                items: r.lines.map((l) => ({ label: l.name, cents: l.amountCents })),
+                totalLabel: 'Paid',
+                totalCents: r.amountCents,
+                live: paymentsCfg?.mode === 'live',
+                footnote: `${q.renewal ?? 'Tokens were added to your balance and never expire.'} Processed by PayPal. Appears on your statement as ${r.statementDescriptor}.`,
+              });
+              onPaymentComplete(r);
+            } : undefined}
           />
         )}
         <ReceiptDialog receipt={receipt} onClose={() => setReceipt(null)} />
