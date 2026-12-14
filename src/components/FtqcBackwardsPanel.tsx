@@ -579,8 +579,8 @@ export const FtqcBackwardsPanel: React.FC<FtqcBackwardsPanelProps> = ({
     <div className="space-y-5">
       <section className="space-y-2">
         <div className="flex items-center justify-between">
-          <h2 className="font-mono text-[10.5px] font-semibold uppercase tracking-[0.12em] text-[#8C919F]">
-            Landmark Missions
+          <h2 className="text-xs font-semibold text-[#C8CCD8]">
+            Landmark missions
           </h2>
           <button
             type="button"
@@ -616,8 +616,8 @@ export const FtqcBackwardsPanel: React.FC<FtqcBackwardsPanelProps> = ({
       </section>
 
       <section className="space-y-3 border-t border-white/[0.08] pt-4">
-        <h2 className="font-mono text-[10.5px] font-semibold uppercase tracking-[0.12em] text-[#8C919F]">
-          Destination Target (Solve Backwards)
+        <h2 className="text-xs font-semibold text-[#C8CCD8]">
+          Destination target (solve backwards)
         </h2>
 
         <label className="block space-y-1">
@@ -762,8 +762,8 @@ export const FtqcBackwardsPanel: React.FC<FtqcBackwardsPanelProps> = ({
       </section>
 
       <section className="space-y-3 border-t border-white/[0.08] pt-4">
-        <h2 className="font-mono text-[10.5px] font-semibold uppercase tracking-[0.12em] text-[#8C919F]">
-          Facility & Decoder Ceilings
+        <h2 className="text-xs font-semibold text-[#C8CCD8]">
+          Facility &amp; decoder ceilings
         </h2>
 
         <div className="grid grid-cols-2 gap-3">
@@ -856,8 +856,8 @@ export const FtqcBackwardsPanel: React.FC<FtqcBackwardsPanelProps> = ({
 
       <section className="space-y-2 border-t border-white/[0.08] pt-4">
         <div className="flex items-center justify-between">
-          <h2 className="font-mono text-[10.5px] font-semibold uppercase tracking-[0.12em] text-[#8C919F]">
-            Non-Convex Wall-Breakers
+          <h2 className="text-xs font-semibold text-[#C8CCD8]">
+            Non-convex wall-breakers
           </h2>
           <span className="font-mono text-[10.5px] tabular-nums text-[#8C919F]">
             {wallBreakerRows.filter((r) => spec[r.key]).length}/6 ON
@@ -891,8 +891,8 @@ export const FtqcBackwardsPanel: React.FC<FtqcBackwardsPanelProps> = ({
       </section>
 
       <section className="space-y-2 border-t border-white/[0.08] pt-4">
-        <h2 className="font-mono text-[10.5px] font-semibold uppercase tracking-[0.12em] text-[#8C919F]">
-          Saved Scenarios
+        <h2 className="text-xs font-semibold text-[#C8CCD8]">
+          Saved scenarios
         </h2>
         <div className="flex items-center gap-1.5">
           <input
@@ -1029,8 +1029,8 @@ export const FtqcBackwardsPanel: React.FC<FtqcBackwardsPanelProps> = ({
           />
           <aside className="relative z-10 flex h-full w-[330px] max-w-[90vw] flex-col border-r border-white/[0.1] bg-[#13161E] p-4 overflow-y-auto">
             <div className="mb-3 flex items-center justify-between border-b border-white/[0.08] pb-3">
-              <span className="font-mono text-xs font-semibold uppercase tracking-wider text-white">
-                Backwards Solver Controls
+              <span className="text-xs font-semibold text-white">
+                Backwards solver controls
               </span>
               <button
                 type="button"
@@ -1895,7 +1895,7 @@ export const FtqcBackwardsPanel: React.FC<FtqcBackwardsPanelProps> = ({
                   <div className="overflow-x-auto">
                     <table className="w-full text-left font-mono text-xs tabular-nums">
                       <thead>
-                        <tr className="border-b border-white/[0.08] text-[10.5px] uppercase tracking-wider text-[#7E8494]">
+                        <tr className="border-b border-white/[0.08] text-[11px] text-[#7E8494]">
                           <th className="py-2 pr-3 font-medium">Metric</th>
                           <th className="py-2 px-3 font-medium text-white">
                             {selectedSolution.shortName}
@@ -2011,7 +2011,7 @@ export const FtqcBackwardsPanel: React.FC<FtqcBackwardsPanelProps> = ({
                 <div className="overflow-x-auto">
                   <table className="w-full text-left font-mono text-xs tabular-nums">
                     <thead>
-                      <tr className="border-b border-white/[0.08] text-[10.5px] uppercase tracking-wider text-[#7E8494]">
+                      <tr className="border-b border-white/[0.08] text-[11px] text-[#7E8494]">
                         <th className="py-2 pr-3 font-medium">Architecture</th>
                         <th className="py-2 px-2.5 font-medium">Code / d</th>
                         <th className="py-2 px-2.5 text-right font-medium">Phys Qubits</th>
@@ -2140,7 +2140,7 @@ export const FtqcBackwardsPanel: React.FC<FtqcBackwardsPanelProps> = ({
 
                 {selectedSolution.leanBreachedClauses.length > 0 && (
                   <div className="mt-3 rounded-lg border border-rose-500/30 bg-rose-950/20 px-3 py-2.5 text-xs text-rose-200 space-y-1">
-                    <div className="font-mono text-[11px] font-semibold uppercase tracking-wider text-rose-300">
+                    <div className="text-xs font-semibold text-rose-300">
                       ✖ Breached Proof Clauses ({selectedSolution.leanBreachedClauses.length})
                     </div>
                     {selectedSolution.leanBreachedClauses.map((clause) => (
@@ -2155,7 +2155,7 @@ export const FtqcBackwardsPanel: React.FC<FtqcBackwardsPanelProps> = ({
               <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
                 <section className="rounded-xl border border-white/[0.08] bg-[#141720] p-4 xl:col-span-7 space-y-3">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono text-[11px] uppercase tracking-wider text-[#8C919F]">
+                    <span className="text-xs font-semibold text-[#C8CCD8]">
                       Compound Theorem + NonVacuityAudit Witness
                     </span>
                     <button
@@ -2181,7 +2181,7 @@ export const FtqcBackwardsPanel: React.FC<FtqcBackwardsPanelProps> = ({
 
                 <section className="rounded-xl border border-white/[0.08] bg-[#141720] p-4 xl:col-span-5 space-y-3">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono text-[11px] uppercase tracking-wider text-[#8C919F]">
+                    <span className="text-xs font-semibold text-[#C8CCD8]">
                       Kernel Compilation Receipt
                     </span>
                     {isCompileResultFresh && compileResult && (
@@ -2205,25 +2205,25 @@ export const FtqcBackwardsPanel: React.FC<FtqcBackwardsPanelProps> = ({
                     <div className="space-y-3 font-mono text-xs tabular-nums">
                       <div className="grid grid-cols-2 gap-2 rounded-lg border border-white/[0.07] bg-[#101218] p-3 text-[11.5px]">
                         <div>
-                          <div className="text-[10px] uppercase text-[#787E8F]">Mode</div>
+                          <div className="text-[11px] text-[#787E8F]">Mode</div>
                           <div className="text-white">{compileResult.compilerMode}</div>
                         </div>
                         <div>
-                          <div className="text-[10px] uppercase text-[#787E8F]">Axioms</div>
+                          <div className="text-[11px] text-[#787E8F]">Axioms</div>
                           <div className="text-cyan-300">
                             {compileResult.axioms.join(', ') || 'none'}
                           </div>
                         </div>
                         <div>
-                          <div className="text-[10px] uppercase text-[#787E8F]">Repair Passes</div>
+                          <div className="text-[11px] text-[#787E8F]">Repair Passes</div>
                           <div className="text-white">{compileResult.repairIterations}</div>
                         </div>
                         <div>
-                          <div className="text-[10px] uppercase text-[#787E8F]">Duration</div>
+                          <div className="text-[11px] text-[#787E8F]">Duration</div>
                           <div className="text-white">{compileResult.compileDurationMs} ms</div>
                         </div>
                         <div className="col-span-2 border-t border-white/[0.06] pt-2">
-                          <div className="text-[10px] uppercase text-[#787E8F]">
+                          <div className="text-[11px] text-[#787E8F]">
                             Statement SHA-256
                           </div>
                           <div className="truncate text-[11px] text-[#B8BCC8]">
@@ -2247,7 +2247,7 @@ export const FtqcBackwardsPanel: React.FC<FtqcBackwardsPanelProps> = ({
 
                       {compileResult.diagnostics.length > 0 && (
                         <div className="rounded-lg border border-white/[0.07] bg-[#101218] p-3 space-y-1">
-                          <div className="text-[10px] uppercase text-[#787E8F]">Diagnostics</div>
+                          <div className="text-[11px] text-[#787E8F]">Diagnostics</div>
                           {compileResult.diagnostics.slice(0, 4).map((d, i) => (
                             <div key={i} className="text-[11px] text-[#D0D4E0]">
                               · {d}

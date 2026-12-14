@@ -49,6 +49,10 @@ import {
 } from '../engine/deepmindAudit';
 import { FormalProofGraphAuditor } from './FormalProofGraphAuditor';
 import { SweepsCliPanel } from './SweepsCliPanel';
+import {
+  StudioPanelExpandButton,
+  StudioQirTelemetryModal,
+} from './StudioQirTelemetryModal';
 
 
 /** Text for a window's Groth16 receipt; only `verified` means a proof checked. */
@@ -106,6 +110,7 @@ interface AuditStressViewProps {
   onLoadTraceTiles?: (loaded: TileFrame4D[], sourceLabel: string) => void;
   onResetTrace?: () => void;
   requestedSubTab?: { tab: AuditSubTab; seq: number } | null;
+  onOpenCompiler?: () => void;
 }
 
 const CATEGORY_LABELS: Record<'all' | LeanTheoremCategory, string> = {
@@ -145,6 +150,7 @@ export const AuditStressView: React.FC<AuditStressViewProps> = ({
   onLoadTraceTiles,
   onResetTrace,
   requestedSubTab = null,
+  onOpenCompiler,
 }) => {
   // Consolidated 3-stage verification tabs + clean sub-mode toggles
   const [activeSubTab, setActiveSubTab] = useState<AuditSubTab>(() =>
@@ -152,6 +158,7 @@ export const AuditStressView: React.FC<AuditStressViewProps> = ({
   );
   const [proofMode, setProofMode] = useState<ProofSubMode>('theorems');
   const [stressMode, setStressMode] = useState<StressSubMode>('monte_carlo');
+  const [qirModalTitle, setQirModalTitle] = useState<string | null>(null);
   const prevStressRunningRef = useRef(stressRunning);
 
   useEffect(() => {
@@ -440,33 +447,39 @@ export const AuditStressView: React.FC<AuditStressViewProps> = ({
             </p>
           </div>
 
-          <div
-            role="tablist"
-            aria-label="Proof and verification workspaces"
-            className="no-scrollbar inline-flex w-full sm:w-auto flex-nowrap items-center gap-0.5 overflow-x-auto rounded-lg border border-white/[0.09] bg-[#111319] p-0.5 shrink-0"
-          >
-            {(
-              [
-                { id: 'proofs', label: 'Formal Proofs' },
-                { id: 'stress', label: stressRunning ? `Stress (${stressProgress}%)` : 'Stress & Integrity' },
-                { id: 'sweeps', label: 'Sweeps & CLI' },
-              ] as const
-            ).map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                aria-selected={activeSubTab === tab.id}
-                onClick={() => setActiveSubTab(tab.id)}
-                className={`rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
-                  activeSubTab === tab.id
-                    ? 'bg-control text-white'
-                    : 'text-[#9BA1B0] hover:bg-white/[0.05] hover:text-white'
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <div
+              role="tablist"
+              aria-label="Proof and verification workspaces"
+              className="no-scrollbar inline-flex w-full sm:w-auto flex-nowrap items-center gap-0.5 overflow-x-auto rounded-lg border border-white/[0.09] bg-[#111319] p-0.5 shrink-0"
+            >
+              {(
+                [
+                  { id: 'proofs', label: 'Formal Proofs' },
+                  { id: 'stress', label: stressRunning ? `Stress (${stressProgress}%)` : 'Stress & Integrity' },
+                  { id: 'sweeps', label: 'Sweeps & CLI' },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={activeSubTab === tab.id}
+                  onClick={() => setActiveSubTab(tab.id)}
+                  className={`rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
+                    activeSubTab === tab.id
+                      ? 'bg-control text-white'
+                      : 'text-[#9BA1B0] hover:bg-white/[0.05] hover:text-white'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+            <StudioPanelExpandButton
+              compact
+              onClick={() => setQirModalTitle('Proof, Sweeps & Stress')}
+            />
           </div>
         </div>
 
@@ -1247,6 +1260,11 @@ export const AuditStressView: React.FC<AuditStressViewProps> = ({
                     >
                       Auto-Distill &amp; Re-Verify (Gen {distillationGen})
                     </button>
+
+                    <StudioPanelExpandButton
+                      compact
+                      onClick={() => setQirModalTitle('200k Adversarial Stress & Distiller')}
+                    />
                   </div>
                 </div>
 
@@ -1386,6 +1404,10 @@ export const AuditStressView: React.FC<AuditStressViewProps> = ({
                         <span>Rollback &amp; Recover</span>
                       </button>
                     )}
+                    <StudioPanelExpandButton
+                      compact
+                      onClick={() => setQirModalTitle('3-Node Federated Statechain')}
+                    />
                   </div>
                 </div>
 
@@ -1521,6 +1543,10 @@ export const AuditStressView: React.FC<AuditStressViewProps> = ({
                   >
                     Inject 1-Bit Tamper
                   </button>
+                  <StudioPanelExpandButton
+                    compact
+                    onClick={() => setQirModalTitle('Rust/Wasm Parity & Freivalds')}
+                  />
                 </div>
               </div>
 
@@ -1752,7 +1778,7 @@ export const AuditStressView: React.FC<AuditStressViewProps> = ({
                   Live audit against QuantumComputation (QHL + classical variables), QuantumComputationSpecs, and open-source github.com/google-deepmind repositories.
                 </p>
               </div>
-              <div className="flex flex-wrap items-center gap-2 font-mono text-xs tabular-nums text-[#D4D4DC]">
+              <div className="flex flex-wrap items-center gap-3 font-mono text-xs tabular-nums text-[#D4D4DC]">
                 <span className="text-emerald-400">{deepmindAudit.alignedCount} Aligned</span>
                 <span aria-hidden="true" className="text-[#6B6B76]">·</span>
                 <span className="text-emphasis">{deepmindAudit.partialCount} Partial Port</span>
@@ -1760,6 +1786,10 @@ export const AuditStressView: React.FC<AuditStressViewProps> = ({
                 <span className="text-amber-400">{deepmindAudit.advisoryCount} Advisory</span>
                 <span aria-hidden="true" className="text-[#6B6B76]">·</span>
                 <span className="text-white">Readiness {deepmindAudit.overallScorePct}%</span>
+                <StudioPanelExpandButton
+                  compact
+                  onClick={() => setQirModalTitle('DeepMind FQC Ecosystem Audit')}
+                />
               </div>
             </div>
 
@@ -1925,6 +1955,13 @@ export const AuditStressView: React.FC<AuditStressViewProps> = ({
           onResetTrace={() => onResetTrace?.()}
         />
       )}
+
+      <StudioQirTelemetryModal
+        open={qirModalTitle !== null}
+        onClose={() => setQirModalTitle(null)}
+        panelTitle={qirModalTitle ?? 'Proof, Sweeps & Stress'}
+        onOpenCompiler={onOpenCompiler}
+      />
     </div>
   );
 };

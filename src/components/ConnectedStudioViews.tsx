@@ -368,6 +368,8 @@ export const ConnectedViewportTab: React.FC<{
   viewMode3D: boolean;
   onToggleViewMode3D: () => void;
   onNavigateTab: (tab: NavTab) => void;
+  onDiscussInChat?: (attachment: ChatKnowledgeAttachment, prefillPrompt?: string) => void;
+  onShowToast?: (msg: string) => void;
 }> = ({
   userProfile,
   activeMesh,
@@ -375,6 +377,8 @@ export const ConnectedViewportTab: React.FC<{
   viewMode3D,
   onToggleViewMode3D,
   onNavigateTab,
+  onDiscussInChat,
+  onShowToast,
 }) => {
   const slice = useSimSelector(
     (s) => ({
@@ -416,6 +420,7 @@ export const ConnectedViewportTab: React.FC<{
   }, [slice.webgpuPrecompileStatus]);
 
   const fleetNodes = activeMesh ? meshNodes : slice.localFleetNodes;
+  const fleetOnlineCount = fleetNodes.filter((n) => n.status === 'synced').length;
   const wgpuAdapterName = slice.wgpuDiagnostics
     ? [slice.wgpuDiagnostics.vendor, slice.wgpuDiagnostics.device]
         .filter((v) => v && v !== 'unknown')
@@ -464,6 +469,12 @@ export const ConnectedViewportTab: React.FC<{
         onPrecompileWebGpu={(forceRecompile) =>
           simulationStore.runPersistentWebGpuPrecompile({ forceRecompile })
         }
+        fleetNodesCount={fleetNodes.length}
+        fleetOnlineCount={fleetOnlineCount}
+        activeMeshName={activeMesh?.name ?? null}
+        onNavigateTab={onNavigateTab}
+        onDiscussInChat={onDiscussInChat}
+        onShowToast={onShowToast}
         connectingWebGpuNode={slice.connectingWebGpuNode}
         universeModel={{
           universe: slice.universe,
@@ -497,7 +508,7 @@ export const ConnectedQuantumHardwareTab: React.FC<{
   onDeploySelectionToMesh: (
     selectedSystems: QpuCatalogSystem[],
     recommendation: JepaMeshRecommendation | null,
-    targetTab: 'mesh' | 'compiler',
+    targetTab: 'mesh' | 'compiler' | 'viewport',
   ) => Promise<void>;
   onPurchaseTokensWithSplit: (params: {
     packId: string;
@@ -512,6 +523,9 @@ export const ConnectedQuantumHardwareTab: React.FC<{
   }) => Promise<{ receipt: TokenPurchaseSettlementReceipt; netRedemptionUsd: number } | null>;
   onOpenAuth: (reason?: string) => void;
   onOpenPricing: () => void;
+  onOpenQpuConnect?: () => void;
+  onOpenMeshSync?: () => void;
+  onDiscussInChat?: (attachment: ChatKnowledgeAttachment, prefillPrompt?: string) => void;
   onNavigateTab: (tab: NavTab) => void;
   onShowToast: (msg: string) => void;
 }> = ({
@@ -524,6 +538,9 @@ export const ConnectedQuantumHardwareTab: React.FC<{
   onSellTokensWithSplit,
   onOpenAuth,
   onOpenPricing,
+  onOpenQpuConnect,
+  onOpenMeshSync,
+  onDiscussInChat,
   onNavigateTab,
   onShowToast,
 }) => {
@@ -709,6 +726,10 @@ export const ConnectedQuantumHardwareTab: React.FC<{
         onAdjustHeldShots={handleAdjustHeldShots}
         onOpenAuth={onOpenAuth}
         onOpenPricing={onOpenPricing}
+        onOpenQpuConnect={onOpenQpuConnect}
+        onOpenMeshSync={onOpenMeshSync}
+        onDiscussInChat={onDiscussInChat}
+        onSelectPreset={simulationStore.selectPreset}
         onNavigateTab={onNavigateTab}
         onShowToast={onShowToast}
         composerQasm={composerQasm}
@@ -725,6 +746,8 @@ export const ConnectedCompilerTab: React.FC<{
   onOpenMeshSync: () => void;
   onDispatchDistributedRun: () => Promise<void>;
   onNavigateNeural: () => void;
+  onNavigateTab?: (tab: NavTab) => void;
+  onDiscussInChat?: (attachment: ChatKnowledgeAttachment, prefillPrompt?: string) => void;
 }> = ({
   activeMesh,
   meshNodes,
@@ -732,6 +755,8 @@ export const ConnectedCompilerTab: React.FC<{
   onOpenMeshSync,
   onDispatchDistributedRun,
   onNavigateNeural,
+  onNavigateTab,
+  onDiscussInChat,
 }) => {
   const slice = useSimSelector(
     (s) => ({
@@ -808,6 +833,8 @@ export const ConnectedCompilerTab: React.FC<{
         onRecordJournalEvent={simulationStore.recordJournalEvent}
         onExportQir={simulationStore.exportQirArtifacts}
         onNavigateNeural={onNavigateNeural}
+        onNavigateTab={onNavigateTab}
+        onDiscussInChat={onDiscussInChat}
       />
     </Suspense>
   );
@@ -971,6 +998,7 @@ export const ConnectedMeshTab: React.FC<{
   onOpenQpuWizard: () => void;
   onOpenMeshSync: () => void;
   onOpenCompiler: () => void;
+  onNavigateTab?: (tab: NavTab) => void;
   onDeployFtqcToMesh?: (solution: ArchitectureSolution, spec: BackwardsTargetSpec) => Promise<void>;
   onPublishWikiPaper?: (paper: WikiPaperDoc) => Promise<void>;
   onOpenPublishedWikiPaper?: (paperId: string) => void;
@@ -985,6 +1013,7 @@ export const ConnectedMeshTab: React.FC<{
   onOpenQpuWizard,
   onOpenMeshSync,
   onOpenCompiler,
+  onNavigateTab,
   onDeployFtqcToMesh,
   onPublishWikiPaper,
   onOpenPublishedWikiPaper,
@@ -1049,6 +1078,7 @@ export const ConnectedMeshTab: React.FC<{
         onOpenQpuWizard={onOpenQpuWizard}
         onOpenMeshSync={onOpenMeshSync}
         onOpenCompiler={onOpenCompiler}
+        onNavigateTab={onNavigateTab}
         stressResult={slice.meshStressResult}
         stressRunning={slice.meshStressRunning}
         stressProgress={slice.meshStressProgress}
@@ -1160,7 +1190,8 @@ export const ConnectedSweepsTab: React.FC = () => {
 export const ConnectedAuditTab: React.FC<{
   userProfile?: UserProfileDoc | null;
   requestedSubTab?: { tab: AuditSubTab; seq: number } | null;
-}> = ({ userProfile = null, requestedSubTab = null }) => {
+  onOpenCompiler?: () => void;
+}> = ({ userProfile = null, requestedSubTab = null, onOpenCompiler }) => {
   const slice = useSimSelector(
     (s) => ({
       envelope: s.envelope,
@@ -1226,6 +1257,7 @@ export const ConnectedAuditTab: React.FC<{
         onLoadTraceTiles={simulationStore.loadTraceTiles}
         onResetTrace={simulationStore.resetStream}
         requestedSubTab={requestedSubTab}
+        onOpenCompiler={onOpenCompiler}
       />
     </Suspense>
   );

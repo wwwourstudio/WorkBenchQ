@@ -48,6 +48,10 @@ import {
   STUDIO_MODULE_IDS,
 } from '../engine/jepaModuleRegistry';
 import { useJepaEvolutionSnapshot } from './JepaModuleShell';
+import {
+  StudioPanelExpandButton,
+  StudioQirTelemetryModal,
+} from './StudioQirTelemetryModal';
 
 export interface JepaReleasesViewProps {
   onInspectModule?: (moduleId: StudioModuleId) => void;
@@ -150,6 +154,7 @@ export const JepaReleasesView: React.FC<JepaReleasesViewProps> = ({
     | { kind: 'reset_baseline' }
   >(null);
   const [feedback, setFeedback] = useState<{ tone: 'ok' | 'err'; text: string } | null>(null);
+  const [qirModalTitle, setQirModalTitle] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const vaultMenuRef = useRef<HTMLDivElement | null>(null);
 
@@ -471,6 +476,11 @@ export const JepaReleasesView: React.FC<JepaReleasesViewProps> = ({
               <RefreshCw className="h-3.5 w-3.5" />
               <span>Evolve All</span>
             </button>
+
+            <StudioPanelExpandButton
+              compact
+              onClick={() => setQirModalTitle('Releases & Backups')}
+            />
 
             {/* Compact Vault Tools Popover (eliminates 5-button wrapping) */}
             <div ref={vaultMenuRef} className="relative">
@@ -838,9 +848,16 @@ export const JepaReleasesView: React.FC<JepaReleasesViewProps> = ({
             <h2 className="text-xs font-semibold text-[#D6DAE4]">
               Release &amp; Backup Timeline
             </h2>
-            <span className="font-mono text-[11px] tabular-nums text-[#7E8494]">
-              {filteredReleases.length} shown
-            </span>
+            <div className="flex items-center gap-2">
+              <span className="font-mono text-[11px] tabular-nums text-[#7E8494]">
+                {filteredReleases.length} shown
+              </span>
+              <StudioPanelExpandButton
+                compact
+                label="QIR"
+                onClick={() => setQirModalTitle('Release & Backup Timeline')}
+              />
+            </div>
           </div>
 
           <div className="max-h-[720px] divide-y divide-white/[0.06] overflow-y-auto">
@@ -989,6 +1006,11 @@ export const JepaReleasesView: React.FC<JepaReleasesViewProps> = ({
                         {copiedFlag === 'sha' ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
                         SHA
                       </button>
+                      <StudioPanelExpandButton
+                        compact
+                        label="QIR"
+                        onClick={() => setQirModalTitle(`Release ${selectedRelease.versionLabel}`)}
+                      />
                       <button
                         type="button"
                         onClick={() =>
@@ -1778,9 +1800,15 @@ export const JepaReleasesView: React.FC<JepaReleasesViewProps> = ({
                   Inspect live Q15 JEPA policies, canary watchers, or jump directly to any module workspace.
                 </p>
               </div>
-              <span className="font-mono text-[11px] tabular-nums text-[#8E94A4]">
-                {snapshot.totalGenerations} total gens · {ledgerStats.activeCanaries} active {ledgerStats.activeCanaries === 1 ? 'canary' : 'canaries'}
-              </span>
+              <div className="flex items-center gap-3">
+                <span className="font-mono text-[11px] tabular-nums text-[#8E94A4]">
+                  {snapshot.totalGenerations} total gens · {ledgerStats.activeCanaries} active {ledgerStats.activeCanaries === 1 ? 'canary' : 'canaries'}
+                </span>
+                <StudioPanelExpandButton
+                  compact
+                  onClick={() => setQirModalTitle('Live Studio Module Policies')}
+                />
+              </div>
             </div>
 
             <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-3">
@@ -1845,15 +1873,21 @@ export const JepaReleasesView: React.FC<JepaReleasesViewProps> = ({
                   Server-side Q15 JEPA profiles TTFB on SSE streams and completion latency on JSON routes while enforcing immutable rate limits and sandbox floors.
                 </p>
               </div>
-              <button
-                type="button"
-                disabled={serverCyclePending}
-                onClick={() => void handleServerCycle()}
-                className="inline-flex h-[34px] items-center gap-1.5 self-start rounded-lg border border-white/[0.11] bg-[#111318] px-3 text-xs font-medium text-[#D6DAE4] transition-colors hover:border-white/[0.22] hover:text-white disabled:opacity-50 whitespace-nowrap"
-              >
-                <Cpu className={`h-3.5 w-3.5 text-emphasis ${serverCyclePending ? 'animate-spin' : ''}`} />
-                {serverCyclePending ? 'Evaluating...' : 'Run Server Cycle'}
-              </button>
+              <div className="flex items-center gap-2 self-start">
+                <button
+                  type="button"
+                  disabled={serverCyclePending}
+                  onClick={() => void handleServerCycle()}
+                  className="inline-flex h-[34px] items-center gap-1.5 rounded-lg border border-white/[0.11] bg-[#111318] px-3 text-xs font-medium text-[#D6DAE4] transition-colors hover:border-white/[0.22] hover:text-white disabled:opacity-50 whitespace-nowrap"
+                >
+                  <Cpu className={`h-3.5 w-3.5 text-emphasis ${serverCyclePending ? 'animate-spin' : ''}`} />
+                  {serverCyclePending ? 'Evaluating...' : 'Run Server Cycle'}
+                </button>
+                <StudioPanelExpandButton
+                  compact
+                  onClick={() => setQirModalTitle('Backend Express API Telemetry')}
+                />
+              </div>
             </div>
 
         {snapshot.backendTelemetry ? (
@@ -1966,6 +2000,13 @@ export const JepaReleasesView: React.FC<JepaReleasesViewProps> = ({
       </section>
         </div>
       )}
+
+      <StudioQirTelemetryModal
+        open={qirModalTitle !== null}
+        onClose={() => setQirModalTitle(null)}
+        panelTitle={qirModalTitle ?? 'Releases & Backups'}
+        onOpenCompiler={onNavigateModule ? () => onNavigateModule('compiler') : undefined}
+      />
     </div>
   );
 };

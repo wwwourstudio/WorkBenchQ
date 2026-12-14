@@ -1239,7 +1239,7 @@ export default function App() {
     async (
       selectedSystems: QpuCatalogSystem[],
       recommendation: JepaMeshRecommendation | null,
-      targetTab: 'mesh' | 'compiler',
+      targetTab: 'mesh' | 'compiler' | 'viewport',
     ) => {
       if (selectedSystems.length === 0) return;
       const ownerId = firebaseUser?.uid ?? 'local_session';
@@ -2774,6 +2774,9 @@ export default function App() {
                         setAuthModalOpen(true);
                       }}
                       onOpenPricing={() => setPricingOpen(true)}
+                      onOpenQpuConnect={() => setQpuWizardOpen(true)}
+                      onOpenMeshSync={() => setMeshModalOpen(true)}
+                      onDiscussInChat={handleOpenChatWithAttachment}
                       onNavigateTab={handleSelectTab}
                       onShowToast={showToast}
                     />
@@ -2789,9 +2792,12 @@ export default function App() {
                     <ConnectedCompilerTab
                       activeMesh={activeMesh}
                       meshNodes={meshNodes}
+                      onOpenQpuConnect={() => setQpuWizardOpen(true)}
                       onOpenMeshSync={() => setMeshModalOpen(true)}
                       onDispatchDistributedRun={handleDispatchDistributedRun}
                       onNavigateNeural={() => handleSelectTab('neural')}
+                      onNavigateTab={handleSelectTab}
+                      onDiscussInChat={handleOpenChatWithAttachment}
                     />
                   </JepaModuleShell>
                 )}
@@ -2830,6 +2836,7 @@ export default function App() {
                         simulationStore.loadQasmToComposer(qasm, false);
                         handleSelectTab('compiler');
                       }}
+                      onNavigateTab={handleSelectTab}
                       onDiscussInChat={handleOpenChatWithAttachment}
                       onShowToast={showToast}
                     />
@@ -2849,6 +2856,8 @@ export default function App() {
                       viewMode3D={viewMode3D}
                       onToggleViewMode3D={() => setViewMode3D((v) => !v)}
                       onNavigateTab={handleSelectTab}
+                      onDiscussInChat={handleOpenChatWithAttachment}
+                      onShowToast={showToast}
                     />
                   </JepaModuleShell>
                 )}
@@ -2937,6 +2946,7 @@ export default function App() {
                     <ConnectedAuditTab
                       userProfile={userProfile}
                       requestedSubTab={auditTabRequest}
+                      onOpenCompiler={() => handleSelectTab('compiler')}
                     />
                   </JepaModuleShell>
                 )}

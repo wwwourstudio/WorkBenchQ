@@ -135,7 +135,7 @@ export const SurpriseSpacetimePanel: React.FC<SurpriseSpacetimePanelProps> = ({
         </div>
       </div>
 
-      <div className="rounded-lg border border-white/[0.06] bg-[#0D0F14] px-3 pt-2 pb-1">
+      <div className="rounded-lg border border-white/[0.07] bg-[#0F1117] px-3 pt-2.5 pb-1.5">
         <div className="flex items-center justify-between font-mono text-[10.5px] text-[#7E8494]">
           <span>Mean curvature, last {surpriseHistory.length} ticks</span>
           <span>max link {regge.maxCurvatureCurvedLink.toFixed(2)}</span>
@@ -143,7 +143,7 @@ export const SurpriseSpacetimePanel: React.FC<SurpriseSpacetimePanelProps> = ({
         <Sparkline values={surpriseHistory} />
       </div>
 
-      <div className="rounded-lg border border-white/[0.06] px-3 py-2">
+      <div className="rounded-lg border border-white/[0.07] bg-[#0F1117] px-3 py-2.5">
         <div className="flex items-center justify-between font-mono text-[11px] tabular-nums">
           <span className="text-[#8C919F]">Predictive free will only</span>
           <span className="text-white">
@@ -166,21 +166,21 @@ export const SurpriseSpacetimePanel: React.FC<SurpriseSpacetimePanelProps> = ({
           <span className="font-mono text-[10.5px] text-[#7E8494]">deepest surprise wells</span>
         </div>
         {field.hotspots.length === 0 ? (
-          <div className="rounded-md border border-white/[0.06] px-3 py-2 font-mono text-[10.5px] text-[#7E8494]">
+          <div className="rounded-md border border-white/[0.07] bg-[#0F1117] px-3 py-2 font-mono text-[10.5px] text-[#7E8494]">
             Spacetime is flat: no tile is out-surprising its neighbours.
           </div>
         ) : (
-          <ul className="divide-y divide-white/[0.05] rounded-md border border-white/[0.06]">
+          <ul className="divide-y divide-white/[0.05] rounded-md border border-white/[0.07] bg-[#0F1117]">
             {field.hotspots.map((h) => (
               <li key={h.tileId}>
                 <button
                   type="button"
                   onClick={() => onSelectTile(h.tileId)}
                   className="flex w-full items-center justify-between gap-2 px-3 py-1.5 text-left font-mono text-[11px] tabular-nums transition-colors hover:bg-white/[0.03] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
-                  title="Select this tile in the lattice"
+                  title="Focus this tile in the 4D lattice"
                 >
                   <span className="text-[#C8CCD8]">
-                    Tile {h.tileId}
+                    Tile #{h.tileId}
                     <span className="ml-1.5 text-[#7E8494]">
                       ({h.coord[0]},{h.coord[1]},{h.coord[2]})
                     </span>
@@ -205,20 +205,20 @@ export const SurpriseSpacetimePanel: React.FC<SurpriseSpacetimePanelProps> = ({
           </span>
         </div>
         {links.length === 0 ? (
-          <div className="rounded-md border border-white/[0.06] px-3 py-2 font-mono text-[10.5px] leading-relaxed text-[#7E8494]">
+          <div className="rounded-md border border-white/[0.07] bg-[#0F1117] px-3 py-2 font-mono text-[10.5px] leading-relaxed text-[#7E8494]">
             {surpriseFrames.length < 4
               ? 'Collecting surprise history. Step a few ticks to link black holes.'
               : 'No two black holes move together right now.'}
           </div>
         ) : (
-          <ul className="space-y-1">
+          <ul className="divide-y divide-white/[0.05] rounded-md border border-white/[0.07] bg-[#0F1117]">
             {links.slice(0, 6).map((l) => (
               <li
                 key={`${l.tileA}-${l.tileB}`}
-                className="flex items-center justify-between rounded-md border border-white/[0.06] px-3 py-1.5 font-mono text-[11px] tabular-nums"
+                className="flex items-center justify-between px-3 py-1.5 font-mono text-[11px] tabular-nums"
               >
                 <span className="text-[#C8CCD8]">
-                  {l.tileA} ⟷ {l.tileB}
+                  #{l.tileA} ⟷ #{l.tileB}
                 </span>
                 <span className={l.correlation >= 0 ? 'text-white' : 'text-[#B4BAC8]'}>
                   r = {l.correlation >= 0 ? '+' : ''}

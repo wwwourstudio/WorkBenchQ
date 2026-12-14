@@ -74,6 +74,10 @@ import {
   Tone,
   toneText,
 } from './neural/NeuralUi';
+import {
+  StudioPanelExpandButton,
+  StudioQirTelemetryModal,
+} from './StudioQirTelemetryModal';
 
 interface NeuralEngineViewProps {
   qasmSource: string;
@@ -180,6 +184,7 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
   onOpenFormalAudit,
 }) => {
   const [activeWorkspace, setActiveWorkspaceState] = useState<NeuralWorkspaceTab>(lastWorkspace);
+  const [qirModalOpen, setQirModalOpen] = useState(false);
   const setActiveWorkspace = (tab: NeuralWorkspaceTab) => {
     lastWorkspace = tab;
     setActiveWorkspaceState(tab);
@@ -430,6 +435,7 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
                 <span className={`font-mono text-[12px] font-semibold tabular-nums ${toneText(chip.tone)}`}>{chip.value}</span>
               </button>
             ))}
+            <StudioPanelExpandButton compact onClick={() => setQirModalOpen(true)} />
             <Button onClick={onOpenCompiler} className="ml-1">
               Composer
               <ArrowRight className="h-3.5 w-3.5" />
@@ -1249,6 +1255,13 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
           </div>
         )}
       </div>
+
+      <StudioQirTelemetryModal
+        open={qirModalOpen}
+        onClose={() => setQirModalOpen(false)}
+        panelTitle="Neural Engine"
+        onOpenCompiler={onOpenCompiler}
+      />
     </div>
   );
 };

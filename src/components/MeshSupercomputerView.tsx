@@ -1,6 +1,9 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
+  ArrowRight,
+  BookOpen,
+  Box,
   Check,
   CheckCircle2,
   Code2,
@@ -8,11 +11,14 @@ import {
   Copy,
   Cpu,
   Flame,
+  HelpCircle,
   Layers,
+  MessageSquare,
   Network,
   Plus,
   RefreshCw,
   ShieldCheck,
+  X,
   Zap,
 } from 'lucide-react';
 import {
@@ -21,6 +27,7 @@ import {
   GateEnvelope,
   MeshBitFlipMode,
   MeshDecoderMode,
+  NavTab,
   PauliBasis,
   QuantumMeshDoc,
   QuantumMeshOpDoc,
@@ -46,7 +53,10 @@ import type { JepaTeachResult } from '../engine/leanWikiEngine';
 import type { ArchitectureSolution, BackwardsTargetSpec } from '../engine/megascaleArchitectEngine';
 import type { WebGpuPrecompileReport } from '../engine/webgpuPipelineCache';
 import { useNodeTelemetryFlashes } from '../hooks/useNodeTelemetryFlashes';
+import { QuantumHeroHeader } from './QuantumHeroHeader';
 import type { MeshTelemetrySyncReport } from '../store/simulationStore';
+
+const MESH_GUIDE_DISMISSED_KEY = 'wb_mesh_guide_dismissed_v1';
 
 interface MeshSupercomputerViewProps {
   userProfile: UserProfileDoc | null;
@@ -71,6 +81,7 @@ interface MeshSupercomputerViewProps {
   onOpenQpuWizard: () => void;
   onOpenMeshSync: () => void;
   onOpenCompiler: () => void;
+  onNavigateTab?: (tab: NavTab) => void;
   stressResult: MwpmVsJepaStressResult | null;
   stressRunning: boolean;
   stressProgress: number;
@@ -116,6 +127,7 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
   onOpenQpuWizard,
   onOpenMeshSync,
   onOpenCompiler,
+  onNavigateTab,
   stressResult,
   stressRunning,
   stressProgress,
@@ -141,6 +153,13 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
   const [importedMeshSignal, setImportedMeshSignal] = useState<ImportedMeshTelemetrySignal | null>(
     null,
   );
+  const [guideOpen, setGuideOpen] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem(MESH_GUIDE_DISMISSED_KEY) !== '1';
+    } catch {
+      return true;
+    }
+  });
   const [syncBusy, setSyncBusy] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
   const [showWgsl, setShowWgsl] = useState(false);
@@ -151,20 +170,35 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
   const [stressYCrosstalkPct, setStressYCrosstalkPct] = useState(35);
   const [stressTrials, setStressTrials] = useState(240);
 
-  const handleEnterFtqcMode = () => {
+  const handleToggleGuide = useCallback((next: boolean) => {
+    setGuideOpen(next);
+    try {
+      if (next) {
+        window.localStorage.removeItem(MESH_GUIDE_DISMISSED_KEY);
+      } else {
+        window.localStorage.setItem(MESH_GUIDE_DISMISSED_KEY, '1');
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  const handleEnterFtqcMode = (overridePhysErr?: number, overrideSourceLabel?: string) => {
     const errVals = fleetNodes
       .map((n) => n.gateErr2Q)
       .filter((v): v is number => typeof v === 'number' && v > 0);
     const avgErr =
-      errVals.length > 0
-        ? errVals.reduce((acc, v) => acc + v, 0) / errVals.length
-        : Math.max(0.0005, Math.min(0.005, envelope.epsQ15 / 128_000));
+      typeof overridePhysErr === 'number'
+        ? overridePhysErr
+        : errVals.length > 0
+          ? errVals.reduce((acc, v) => acc + v, 0) / errVals.length
+          : Math.max(0.0005, Math.min(0.005, envelope.epsQ15 / 128_000));
     setImportedMeshSignal({
       seq: Date.now(),
       physicalErrorRate: avgErr,
       epsQ15: envelope.epsQ15,
       nodeCount: fleetNodes.length,
-      sourceLabel: activeMesh ? activeMesh.name : 'Live Mesh Fleet',
+      sourceLabel: overrideSourceLabel ?? (activeMesh ? activeMesh.name : 'Live Mesh Fleet'),
     });
     setMeshMode('ftqc_solver');
   };
@@ -267,456 +301,616 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
   const bitFlipMode = superState.bitFlipMode;
   const hasAnyFaults = superState.anySyndromeDecoding || superState.anyThresholdBreached;
 
-  return (
-    <div className="grid grid-cols-1 gap-5">
-      {/* ROW 1: Unified Command Header + 5-Cell Hairline Telemetry Grid */}
-      <header className="wb-studio-panel grid grid-cols-1 gap-3 rounded-xl border border-white/[0.085] bg-[#181A21]/92 p-4 sm:p-5">
-        <div className="grid grid-cols-1 items-center gap-3 md:grid-cols-[minmax(0,1fr)_auto]">
-          <div className="flex min-w-0 items-center gap-3">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-line-strong bg-tint text-emphasis">
-              <Network className="h-4 w-4" />
-            </div>
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <h1 className="text-base font-semibold tracking-tight text-white whitespace-nowrap">
-                  Mesh Supercomputer
-                </h1>
-                {activeMesh && (
-                  <button
-                    type="button"
-                    onClick={handleCopyJoin}
-                    className="inline-flex items-center gap-1 font-mono text-[11px] text-cyan-300 hover:text-cyan-200 whitespace-nowrap"
-                  >
-                    <span>{activeMesh.name}</span>
-                    <span aria-hidden="true">·</span>
-                    <span>{activeMesh.joinCode}</span>
-                    {copiedCode ? (
-                      <Check className="h-3 w-3 text-emerald-400" />
-                    ) : (
-                      <Copy className="h-3 w-3 opacity-75" />
-                    )}
-                  </button>
-                )}
-              </div>
-              <p className="truncate font-mono text-[11px] text-[#8C919F]">
-                Unified JEPA Neural Net · Distributed Surface Code · Hash #{superState.windowHash.slice(0, 8)}
-              </p>
-            </div>
-          </div>
+  const handleShareStressToChat = (res: MwpmVsJepaStressResult) => {
+    if (!onDiscussInChat) return;
+    const att: ChatKnowledgeAttachment = {
+      kind: 'report',
+      id: `mesh_stress_${Date.now().toString(36)}`,
+      title: `QEC Stress Sweep d=${res.distance} (${res.trials} trials)`,
+      domain: 'mesh_qec',
+      summary: `p_X=${res.physicalErrorPct}% · η_Y=${res.yCrosstalkPct}% · MWPM p_L=${res.mwpmLogicalErrorPct}% (${res.mwpmFailCount}/${res.trials}) vs JEPA p_L=${res.jepaLogicalErrorPct}% (${res.jepaFailCount}/${res.trials}) · suppression=${res.suppressionRatio}× · defect weights w_JEPA=${res.avgJepaWeight} vs w_MWPM=${res.avgMwpmWeight}`,
+    };
+    onDiscussInChat(
+      att,
+      `Analyze this rotated [[d²,1,d]] d=${res.distance} stress sweep at p_X=${res.physicalErrorPct}% with ${res.yCrosstalkPct}% correlated Pauli-Y crosstalk (JEPA p_L=${res.jepaLogicalErrorPct}% vs MWPM p_L=${res.mwpmLogicalErrorPct}%). How can we lower logical failure rate further?`,
+    );
+  };
 
-          <div className="flex w-full md:w-auto flex-wrap items-center gap-2 justify-start md:justify-end">
+  const handleShareChaosToChat = (res: ChaosDrillResult) => {
+    if (!onDiscussInChat) return;
+    const att: ChatKnowledgeAttachment = {
+      kind: 'report',
+      id: `chaos_drill_${res.seed}`,
+      title: `Chaos Drill Grade ${res.grade} (${res.survivalPct}% survival)`,
+      domain: 'mesh_qec',
+      summary: `Seed ${res.seed} · ${res.rounds.length} rounds · ${res.totalFaults} faults · healed ${res.healedRounds}/${res.rounds.length} · JEPA mean p_L=${res.meanJepaLogicalErrPct.toFixed(2)}% vs MWPM=${res.meanMwpmLogicalErrPct.toFixed(2)}% · weakest=${res.weakestBackendId ?? 'none'}`,
+    };
+    onDiscussInChat(
+      att,
+      `Review this Chaos Drill Grade ${res.grade} (${res.survivalPct}% survival across ${res.rounds.length} rounds, weakest link: ${res.weakestBackendId ?? 'none'}). What topology or distance upgrades do you recommend?`,
+    );
+  };
+
+  const handleShareVerificationToChat = (rep: MeshTelemetrySyncReport) => {
+    if (!onDiscussInChat) return;
+    const passed = rep.checks.filter((c) => c.passed).length;
+    const att: ChatKnowledgeAttachment = {
+      kind: 'report',
+      id: `mesh_sync_${Date.now().toString(36)}`,
+      title: `WebGPU Mesh Sync Verification (${passed}/${rep.checks.length} checks)`,
+      domain: 'mesh_qec',
+      summary: `${rep.meshLabel} · ${rep.backendId} (${rep.adapterName}) · ${rep.syncedNodes}/${rep.totalNodes} synced · ${rep.gpuDispatchUs.toFixed(1)}µs dispatch`,
+    };
+    onDiscussInChat(
+      att,
+      `Audit our live WebGPU mesh verification (${passed}/${rep.checks.length} checks passed on ${rep.adapterName}, ${rep.gpuDispatchUs.toFixed(1)}µs dispatch).`,
+    );
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Glassmorphic Hero Header */}
+      <QuantumHeroHeader
+        accent="emerald"
+        meta={
+          <>
+            {activeMesh ? (
+              <button
+                type="button"
+                onClick={handleCopyJoin}
+                className="inline-flex items-center gap-1 text-cyan-300 hover:text-cyan-200 whitespace-nowrap"
+              >
+                <span>{activeMesh.name}</span>
+                <span aria-hidden="true">·</span>
+                <span className="font-mono">{activeMesh.joinCode}</span>
+                {copiedCode ? (
+                  <Check className="h-3 w-3 text-emerald-400" />
+                ) : (
+                  <Copy className="h-3 w-3 opacity-75" />
+                )}
+              </button>
+            ) : (
+              <span className="text-[#D6DAE6]">Local cluster</span>
+            )}
+            <span aria-hidden="true" className="text-white/20">·</span>
+            <span className="font-mono">d={superState.compositeDistance}</span>
+            <span aria-hidden="true" className="text-white/20">·</span>
+            <span className="font-mono">
+              {superState.totalPhysicalQubits} phys → {superState.logicalRegister.length} Q_L
+            </span>
+          </>
+        }
+        title="Mesh & FTQC Scale"
+        subtitle="Bridge physical QPUs into a surface-code lattice and project fault-tolerant scale."
+        actions={
+          <>
+            <button
+              type="button"
+              onClick={() => handleToggleGuide(!guideOpen)}
+              aria-expanded={guideOpen}
+              className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border px-3 text-xs font-medium whitespace-nowrap transition-colors ${
+                guideOpen
+                  ? 'border-cyan-400/35 bg-cyan-500/12 text-cyan-200'
+                  : 'border-white/[0.12] bg-white/[0.04] text-[#D6DAE6] hover:border-white/25 hover:bg-white/[0.08] hover:text-white'
+              }`}
+            >
+              <HelpCircle className="h-3.5 w-3.5 text-emerald-300" />
+              <span>Guide</span>
+            </button>
+
             {hasAnyFaults && (
               <button
                 type="button"
                 onClick={() => void handleSyncAll()}
-                className="inline-flex min-h-[40px] sm:min-h-0 items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3 py-1.5 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/25 whitespace-nowrap"
+                className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/25 whitespace-nowrap"
               >
                 <ShieldCheck className="h-3.5 w-3.5" />
-                QEC Heal
+                <span>QEC Heal</span>
               </button>
             )}
-            {onConnectWebGpuNode && (
-              <button
-                type="button"
-                disabled={connectingWebGpuNode}
-                onClick={() => void onConnectWebGpuNode()}
-                title="Pre-compile WebGPU pipelines, connect a new WebGPU QPU node to the active mesh, and verify telemetry sync"
-                className="inline-flex min-h-[40px] sm:min-h-0 items-center gap-1.5 rounded-lg border border-cyan-400/40 bg-cyan-500/12 px-3 py-1.5 text-xs font-semibold text-cyan-200 transition-colors hover:bg-cyan-500/22 disabled:opacity-60 whitespace-nowrap"
-              >
-                <Cpu className={`h-3.5 w-3.5 text-cyan-300 ${connectingWebGpuNode ? 'animate-pulse' : ''}`} />
-                {connectingWebGpuNode ? 'Connecting WebGPU…' : 'Connect WebGPU Node'}
-              </button>
-            )}
-            {onVerifyTelemetrySync && (
-              <button
-                type="button"
-                disabled={verifyingTelemetrySync}
-                onClick={() => void onVerifyTelemetrySync()}
-                title="Run live WebGPU parity, shader cache, and active mesh telemetry sync verification"
-                className="inline-flex min-h-[40px] sm:min-h-0 items-center gap-1.5 rounded-lg border border-white/10 bg-[#16181F] px-3 py-1.5 text-xs font-medium text-[#D6DAE6] transition-colors hover:border-emerald-400/40 hover:text-white disabled:opacity-60 whitespace-nowrap"
-              >
-                <CheckCircle2
-                  className={`h-3.5 w-3.5 ${
-                    meshTelemetryVerification?.verified ? 'text-emerald-400' : 'text-[#8C919F]'
-                  }`}
-                />
-                {verifyingTelemetrySync ? 'Verifying…' : 'Verify Sync'}
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={onOpenQpuWizard}
-              className="inline-flex min-h-[40px] sm:min-h-0 items-center gap-1.5 rounded-lg border border-white/10 bg-[#16181F] px-3 py-1.5 text-xs font-medium text-white hover:bg-white/[0.08] whitespace-nowrap"
-            >
-              <Plus className="h-3.5 w-3.5 text-cyan-400" />
-              Link QPU
-            </button>
-            <button
-              type="button"
-              onClick={onOpenMeshSync}
-              className="inline-flex min-h-[40px] sm:min-h-0 items-center gap-1.5 rounded-lg border border-white/10 bg-[#16181F] px-3 py-1.5 text-xs font-medium text-white hover:bg-white/[0.08] whitespace-nowrap"
-            >
-              <Network className="h-3.5 w-3.5 text-emphasis" />
-              {activeMesh ? 'Mesh Room' : 'Cloud Mesh'}
-            </button>
+
             <button
               type="button"
               onClick={() => void handleSyncAll()}
               disabled={syncBusy}
-              className="inline-flex min-h-[40px] sm:min-h-0 items-center gap-1.5 rounded-lg bg-control px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-accent disabled:opacity-60 whitespace-nowrap"
+              className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg bg-control px-3.5 text-xs font-semibold text-white transition-colors hover:bg-accent disabled:opacity-60 whitespace-nowrap"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${syncBusy ? 'animate-spin' : ''}`} />
-              {fleetNodes.length === 0 ? 'Bootstrap Online QPUs' : 'Sync All Online'}
+              <span>{fleetNodes.length === 0 ? 'Sync Cluster QPUs' : 'Re-sync Cluster'}</span>
             </button>
-          </div>
-        </div>
-
-        {/* Workspace Mode Switcher: Live Cluster Constellation vs Merged FTQC Scale & Backwards Solver */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-y border-white/[0.07] py-2">
-          <div
-            role="tablist"
-            aria-label="Mesh supercomputer workspace mode"
-            className="inline-flex items-center gap-1 rounded-lg border border-white/[0.08] bg-[#12141B] p-0.5"
-          >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={meshMode === 'cluster'}
-              onClick={() => setMeshMode('cluster')}
-              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
-                meshMode === 'cluster'
-                  ? 'bg-control text-white'
-                  : 'text-[#8C919F] hover:text-white'
-              }`}
-            >
-              <Network className="h-3.5 w-3.5" />
-              <span>Live Cluster &amp; QEC Decoder</span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={meshMode === 'ftqc_solver'}
-              onClick={handleEnterFtqcMode}
-              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
-                meshMode === 'ftqc_solver'
-                  ? 'bg-control text-white'
-                  : 'text-[#8C919F] hover:text-white'
-              }`}
-            >
-              <Compass className="h-3.5 w-3.5" />
-              <span>FTQC Scale &amp; Backwards Solver (100–100k Q_L)</span>
-            </button>
-          </div>
-          <span className="font-mono text-[11px] text-[#8C919F] tabular-nums">
-            {meshMode === 'ftqc_solver'
-              ? 'Inverse constraint solver · 5 non-convex stacks · Rack fleet deploy'
-              : `ε=${envelope.epsQ15} Q15 · d=${superState.compositeDistance} · ${superState.totalPhysicalQubits} phys → ${superState.logicalRegister.length}Q_L`}
-          </span>
-        </div>
-
-        {meshMode === 'cluster' && (
-        /* 5-Cell Hairline Telemetry Strip (Always Visible, Zero Overlap) */
-        <div className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-white/[0.08] bg-white/[0.08] sm:grid-cols-3 lg:grid-cols-5">
-          <div
-            className={`wb-telemetry-card wb-telemetry-flash-card bg-[#151820] px-3.5 py-2.5 ${
-              syncBusy
-                ? 'wb-telemetry-card--pinging'
-                : syncSettled
-                  ? 'wb-telemetry-card--settled'
-                  : ''
-            }`}
-          >
-            {fleetSummary.flash && (
-              <span
-                key={`fleet-qpu-${fleetSummary.flash.seq}`}
-                aria-hidden="true"
-                className={`wb-telemetry-flash-overlay wb-telemetry-flash-overlay--${fleetSummary.flash.tone}`}
-              />
-            )}
-            <div className="relative z-10 flex items-center justify-between gap-1 font-mono text-[10px] uppercase tracking-wider text-[#8C919F]">
-              <span>Online QPUs</span>
-              {fleetNodes.length > 0 && (
-                <span
-                  key={fleetSummary.flash?.t1Tone ? `ft1-${fleetSummary.flash.seq}` : 'ft1-idle'}
-                  className={`tabular-nums ${
-                    fleetSummary.flash?.t1Tone === 'improve'
-                      ? 'wb-metric-flash-improve text-emerald-300'
-                      : fleetSummary.flash?.t1Tone === 'degrade'
-                        ? 'wb-metric-flash-degrade text-rose-300'
-                        : 'text-[#9BA1B0]'
-                  }`}
-                >
-                  T1 {Math.round(fleetSummary.meanT1Us)}µs
-                </span>
-              )}
-            </div>
-            <div className="relative z-10 mt-0.5 flex items-baseline justify-between gap-2 font-mono tabular-nums">
-              <span className="text-sm font-semibold text-white">
-                {superState.syncedNodeCount}
-                <span className="text-[#8C919F]">/{superState.totalNodesCount}</span>
-              </span>
-              {fleetSummary.flash && fleetSummary.flash.t1DeltaUs !== 0 && (
-                <span
-                  key={`ft1d-${fleetSummary.flash.seq}`}
-                  className={`wb-delta-pop text-[10px] font-medium ${
-                    fleetSummary.flash.t1Tone === 'improve' ? 'text-emerald-400' : 'text-amber-300'
-                  }`}
-                >
-                  {fleetSummary.flash.t1DeltaUs > 0 ? '+' : ''}
-                  {fleetSummary.flash.t1DeltaUs.toFixed(0)}µs
-                </span>
-              )}
-            </div>
-          </div>
-          <div
-            className={`wb-telemetry-card bg-[#151820] px-3.5 py-2.5 ${
-              syncBusy ? 'wb-telemetry-card--pinging' : ''
-            }`}
-          >
-            <div className="font-mono text-[10px] uppercase tracking-wider text-[#8C919F]">
-              Mapped Register
-            </div>
-            <div className="mt-0.5 font-mono tabular-nums text-sm font-semibold text-cyan-300">
-              {superState.totalPhysicalQubits} → {superState.logicalRegister.length}Q_L
-            </div>
-          </div>
-          <div
-            className={`wb-telemetry-card wb-telemetry-flash-card bg-[#151820] px-3.5 py-2.5 ${
-              syncBusy ? 'wb-telemetry-card--pinging' : ''
-            }`}
-          >
-            {fleetSummary.flash && fleetSummary.flash.errTone && (
-              <span
-                key={`fleet-err-${fleetSummary.flash.seq}`}
-                aria-hidden="true"
-                className={`wb-telemetry-flash-overlay wb-telemetry-flash-overlay--${fleetSummary.flash.errTone}`}
-              />
-            )}
-            <div className="relative z-10 flex items-center justify-between gap-1 font-mono text-[10px] uppercase tracking-wider text-[#8C919F]">
-              <span>Distance · 2Q Err</span>
-              {fleetSummary.flash && fleetSummary.flash.errDeltaPct !== 0 && (
-                <span
-                  key={`ferrd-${fleetSummary.flash.seq}`}
-                  className={`wb-delta-pop tabular-nums font-medium ${
-                    fleetSummary.flash.errTone === 'improve' ? 'text-emerald-400' : 'text-rose-300'
-                  }`}
-                >
-                  {fleetSummary.flash.errDeltaPct > 0 ? '+' : ''}
-                  {fleetSummary.flash.errDeltaPct.toFixed(2)}%
-                </span>
-              )}
-            </div>
-            <div className="relative z-10 mt-0.5 flex items-baseline justify-between gap-2 font-mono tabular-nums">
-              <span className="text-sm font-semibold text-white">
-                d={superState.compositeDistance}
-              </span>
-              {fleetNodes.length > 0 && (
-                <span
-                  key={fleetSummary.flash?.errTone ? `ferr-${fleetSummary.flash.seq}` : 'ferr-idle'}
-                  className={`text-[11px] font-medium ${
-                    fleetSummary.flash?.errTone === 'improve'
-                      ? 'wb-metric-flash-improve text-emerald-300'
-                      : fleetSummary.flash?.errTone === 'degrade'
-                        ? 'wb-metric-flash-degrade text-rose-300'
-                        : 'text-[#A1A7B5]'
-                  }`}
-                >
-                  {(fleetSummary.meanGateErr2Q * 100).toFixed(2)}%
-                </span>
-              )}
-            </div>
-          </div>
-          <div
-            className={`wb-telemetry-card bg-[#151820] px-3.5 py-2.5 ${
-              syncBusy
-                ? 'wb-telemetry-card--pinging'
-                : syncSettled
-                  ? 'wb-telemetry-card--settled'
-                  : superState.syncedNodeCount > 0
-                    ? 'wb-telemetry-card--measuring'
-                    : ''
-            }`}
-          >
-            <div className="font-mono text-[10px] uppercase tracking-wider text-[#8C919F]">
-              {superState.decoderMode === 'mwpm' ? 'MWPM Logical p_L' : 'JEPA Logical p_L'}
-            </div>
+          </>
+        }
+        footer={
+          <>
             <div
-              className={`mt-0.5 font-mono tabular-nums text-sm font-semibold ${
-                superState.anyThresholdBreached ? 'text-rose-400' : 'text-emerald-400'
-              }`}
+              role="tablist"
+              aria-label="Mesh workspace mode"
+              className="inline-flex flex-wrap items-center gap-1 rounded-lg border border-white/[0.08] bg-black/25 p-1"
             >
-              {superState.decoderMode === 'mwpm'
-                ? superState.mwpmLogicalErrPct
-                : superState.jepaLogicalErrPct}
-              %
+              <button
+                type="button"
+                role="tab"
+                aria-selected={meshMode === 'cluster'}
+                onClick={() => setMeshMode('cluster')}
+                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
+                  meshMode === 'cluster'
+                    ? 'bg-control text-white'
+                    : 'text-[#9BA1B0] hover:text-white'
+                }`}
+              >
+                <Network className="h-3.5 w-3.5" />
+                <span>Live Cluster &amp; QEC</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={meshMode === 'ftqc_solver'}
+                onClick={() => handleEnterFtqcMode()}
+                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
+                  meshMode === 'ftqc_solver'
+                    ? 'bg-control text-white'
+                    : 'text-[#9BA1B0] hover:text-white'
+                }`}
+              >
+                <Compass className="h-3.5 w-3.5" />
+                <span>FTQC Scale Solver</span>
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={onOpenQpuWizard}
+                className="inline-flex min-h-[30px] items-center gap-1.5 rounded-md border border-white/[0.1] bg-white/[0.03] px-2.5 text-xs font-medium text-[#D6DAE6] hover:border-white/25 hover:text-white whitespace-nowrap"
+              >
+                <Plus className="h-3.5 w-3.5 text-cyan-400" />
+                <span>Link QPU</span>
+              </button>
+              <button
+                type="button"
+                onClick={onOpenMeshSync}
+                className="inline-flex min-h-[30px] items-center gap-1.5 rounded-md border border-white/[0.1] bg-white/[0.03] px-2.5 text-xs font-medium text-[#D6DAE6] hover:border-white/25 hover:text-white whitespace-nowrap"
+              >
+                <Network className="h-3.5 w-3.5 text-emphasis" />
+                <span>{activeMesh ? 'Mesh Room' : 'Shared Mesh'}</span>
+              </button>
+              {meshMode === 'cluster' && onConnectWebGpuNode && (
+                <button
+                  type="button"
+                  disabled={connectingWebGpuNode}
+                  onClick={() => void onConnectWebGpuNode()}
+                  title="Pre-compile WebGPU shaders, attach a local GPU QPU node, and verify telemetry sync"
+                  className="inline-flex min-h-[30px] items-center gap-1.5 rounded-md border border-cyan-400/35 bg-cyan-500/10 px-2.5 text-xs font-medium text-cyan-200 transition-colors hover:bg-cyan-500/20 disabled:opacity-60 whitespace-nowrap"
+                >
+                  <Cpu className="h-3.5 w-3.5 text-cyan-300" />
+                  <span>{connectingWebGpuNode ? 'Adding…' : 'Add WebGPU'}</span>
+                </button>
+              )}
+              {meshMode === 'cluster' && onVerifyTelemetrySync && (
+                <button
+                  type="button"
+                  disabled={verifyingTelemetrySync}
+                  onClick={() => void onVerifyTelemetrySync()}
+                  title="Verify WebGPU parity, persistent shader cache, and mesh sync state"
+                  className="inline-flex min-h-[30px] items-center gap-1.5 rounded-md border border-white/[0.1] bg-white/[0.03] px-2.5 text-xs font-medium text-[#D6DAE6] transition-colors hover:border-emerald-400/40 hover:text-white disabled:opacity-60 whitespace-nowrap"
+                >
+                  <CheckCircle2
+                    className={`h-3.5 w-3.5 ${
+                      meshTelemetryVerification?.verified ? 'text-emerald-400' : 'text-[#8C919F]'
+                    }`}
+                  />
+                  <span>{verifyingTelemetrySync ? 'Verifying…' : 'Verify Sync'}</span>
+                </button>
+              )}
+              {onNavigateTab && (
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('viewport')}
+                  className="inline-flex min-h-[30px] items-center gap-1.5 rounded-md border border-white/[0.1] bg-white/[0.03] px-2.5 text-xs font-medium text-[#D6DAE6] hover:border-white/25 hover:text-white whitespace-nowrap"
+                >
+                  <Box className="h-3.5 w-3.5 text-cyan-300" />
+                  <span>4D Lattice</span>
+                </button>
+              )}
+            </div>
+          </>
+        }
+      />
+
+      {/* Collapsible 4-Step Workflow Guide */}
+      {guideOpen && (
+        <section
+          aria-label="Mesh and FTQC workflow guide"
+          className="rounded-xl border border-white/[0.08] bg-[#13161E] p-4 sm:p-5 space-y-4"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <BookOpen className="h-4 w-4 text-cyan-300 shrink-0" />
+              <div>
+                <h2 className="text-sm font-semibold text-white">How to use Mesh &amp; FTQC Scale</h2>
+                <p className="text-xs text-[#9AA0B0]">
+                  Unify hardware into one surface-code mesh, benchmark decoders, and project fault-tolerant facility requirements.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => handleToggleGuide(false)}
+              className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs text-[#8C919F] hover:text-white whitespace-nowrap"
+            >
+              <X className="h-3.5 w-3.5" />
+              Dismiss
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 border-y border-white/[0.06] py-4 sm:grid-cols-2 xl:grid-cols-4">
+            <div className="space-y-1">
+              <div className="font-mono text-[11px] text-cyan-300">01 · Connect cluster</div>
+              <div className="text-xs font-medium text-white">Sync or pick QPU patches</div>
+              <p className="text-xs leading-relaxed text-[#8C919F]">
+                Click Sync Cluster QPUs to spin up starter processors, add a local WebGPU node, or choose devices in Hardware Matchmaker.
+              </p>
+            </div>
+            <div className="space-y-1">
+              <div className="font-mono text-[11px] text-cyan-300">02 · Probe stabilizers</div>
+              <div className="text-xs font-medium text-white">Inject Pauli X, Z, Y faults</div>
+              <p className="text-xs leading-relaxed text-[#8C919F]">
+                Select any node in the 3D topology to inspect its [[d²,1,d]] surface patch, click qubits to inject errors, and compare JEPA vs. MWPM recovery chains.
+              </p>
+            </div>
+            <div className="space-y-1">
+              <div className="font-mono text-[11px] text-cyan-300">03 · Benchmark noise</div>
+              <div className="text-xs font-medium text-white">Run stress sweeps &amp; storms</div>
+              <p className="text-xs leading-relaxed text-[#8C919F]">
+                Run the Monte Carlo Stress Diagnostic (even with 0 QPUs synced) or launch a sandboxed Chaos Drill to score resilience.
+              </p>
+            </div>
+            <div className="space-y-1">
+              <div className="font-mono text-[11px] text-cyan-300">04 · Scale backwards</div>
+              <div className="text-xs font-medium text-white">Solve 100–100k Q_L FTQC</div>
+              <p className="text-xs leading-relaxed text-[#8C919F]">
+                Switch to the FTQC Backwards Solver to compute physical qubits, cryogenic watts, Terhal ratio ρ, and Lean 4 proofs from live mesh error rates.
+              </p>
             </div>
           </div>
-          {(() => {
-            const gpu = superState.gpuTelemetry;
-            const isWarming = gpu.shaderCacheStatus === 'warming';
-            const isBypassed =
-              gpu.shaderCacheStatus !== 'cpu_fallback' &&
-              (gpu.shaderCacheStatus === 'cached' || gpu.shaderWarmedFromStorage);
-            const cardAnimClass = syncBusy
-              ? 'wb-telemetry-card--pinging'
-              : isWarming
-                ? 'wb-telemetry-card--measuring'
-                : syncSettled
-                  ? 'wb-telemetry-card--settled'
-                  : isBypassed
-                    ? 'wb-telemetry-card--cache-bypass'
-                    : '';
 
-            return (
-              <div
-                className={`wb-telemetry-card col-span-2 bg-[#151820] px-3.5 py-2.5 sm:col-span-1 ${cardAnimClass}`}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="font-mono text-[11px] text-[#8C919F]">
+              p_L = logical error rate · [[d²,1,d]] = rotated surface code distance d · ε Q15 = fixed-point drift bound · w_MWPM vs w_JEPA = matched defect weight
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              {fleetNodes.length === 0 && (
+                <button
+                  type="button"
+                  onClick={() => void handleSyncAll()}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-control px-3 py-1.5 text-xs font-semibold text-white hover:bg-accent whitespace-nowrap"
+                >
+                  <Zap className="h-3.5 w-3.5" />
+                  Sync Cluster QPUs
+                </button>
+              )}
+              {onNavigateTab && (
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('qpus')}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.12] bg-[#161923] px-3 py-1.5 text-xs font-medium text-white hover:bg-white/[0.08] whitespace-nowrap"
+                >
+                  Open Matchmaker
+                  <ArrowRight className="h-3 w-3" />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => handleEnterFtqcMode()}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.12] bg-[#161923] px-3 py-1.5 text-xs font-medium text-white hover:bg-white/[0.08] whitespace-nowrap"
               >
-                <div className="flex items-center justify-between gap-1.5 font-mono text-[10px] uppercase tracking-wider text-[#8C919F]">
-                  <span>
-                    {gpu.executionPath === 'webgpu_hardware'
-                      ? 'WebGPU JEPA'
-                      : 'Q15 JEPA'}
-                  </span>
+                <Compass className="h-3.5 w-3.5 text-emphasis" />
+                Size FTQC Stack
+              </button>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* 5-Cell Flat Telemetry Strip (Cluster Mode) */}
+      {meshMode === 'cluster' && (
+        <section aria-label="Cluster telemetry" className="space-y-3">
+          <div className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-white/[0.08] bg-white/[0.08] sm:grid-cols-3 lg:grid-cols-5">
+            <div
+              className={`wb-telemetry-card wb-telemetry-flash-card bg-[#13161E] px-3.5 py-3 ${
+                syncBusy
+                  ? 'wb-telemetry-card--pinging'
+                  : syncSettled
+                    ? 'wb-telemetry-card--settled'
+                    : ''
+              }`}
+            >
+              {fleetSummary.flash && (
+                <span
+                  key={`fleet-qpu-${fleetSummary.flash.seq}`}
+                  aria-hidden="true"
+                  className={`wb-telemetry-flash-overlay wb-telemetry-flash-overlay--${fleetSummary.flash.tone}`}
+                />
+              )}
+              <div className="relative z-10 flex items-center justify-between gap-1 text-[11px] text-[#8C919F]">
+                <span>Online QPUs</span>
+                {fleetNodes.length > 0 && (
                   <span
-                    className={`inline-flex items-center gap-1.5 ${
-                      gpu.shaderCacheStatus === 'cached'
-                        ? 'text-emerald-400'
-                        : isWarming
-                          ? 'text-amber-300'
-                          : gpu.shaderWarmedFromStorage && gpu.shaderCacheStatus !== 'cpu_fallback'
-                            ? 'text-cyan-300'
-                            : 'text-[#8C919F]'
+                    key={fleetSummary.flash?.t1Tone ? `ft1-${fleetSummary.flash.seq}` : 'ft1-idle'}
+                    className={`font-mono text-[10.5px] tabular-nums ${
+                      fleetSummary.flash?.t1Tone === 'improve'
+                        ? 'wb-metric-flash-improve text-emerald-300'
+                        : fleetSummary.flash?.t1Tone === 'degrade'
+                          ? 'wb-metric-flash-degrade text-rose-300'
+                          : 'text-[#9BA1B0]'
                     }`}
                   >
-                    {isWarming ? (
-                      <span
-                        aria-hidden="true"
-                        className="wb-cache-warming-pulse h-1.5 w-1.5 shrink-0 rounded-full bg-amber-300"
-                      />
-                    ) : isBypassed ? (
-                      <span
-                        aria-hidden="true"
-                        className={`wb-cache-bypass-pulse h-1.5 w-1.5 shrink-0 rounded-full ${
-                          gpu.shaderCacheStatus === 'cached' ? 'bg-emerald-400' : 'bg-cyan-300'
-                        }`}
-                      />
-                    ) : null}
-                    <span>
-                      {gpu.shaderCacheStatus === 'cached'
-                        ? webgpuPrecompileReport?.persistedShaderModules
-                          ? `IDB · ${webgpuPrecompileReport.persistedShaderModules} MODS`
-                          : `CACHED · ${gpu.shaderCacheHits} hits`
-                        : isWarming
-                          ? gpu.shaderWarmedFromStorage
-                            ? 'WARMING · IDB'
-                            : 'WARMING'
-                          : gpu.shaderCacheStatus === 'cpu_fallback'
-                            ? 'CPU PARITY'
-                            : gpu.shaderWarmedFromStorage
-                              ? 'IDB WARM'
-                              : 'COLD'}
-                    </span>
+                    T1 {Math.round(fleetSummary.meanT1Us)}µs
                   </span>
-                </div>
-                <div className="mt-0.5 flex items-baseline justify-between gap-2 font-mono tabular-nums">
-                  <span className="text-sm font-semibold text-emphasis">
-                    {gpu.dispatchLatencyUs} µs
-                  </span>
-                  <span className="text-[10px] text-[#8C919F]">
-                    {gpu.shaderCacheStatus === 'cached' && gpu.shaderWarmedFromStorage
-                      ? '0ms stall · IDB'
-                      : gpu.shaderCompileMs > 0
-                        ? `${gpu.shaderCompileMs}ms init`
-                        : '0ms stall'}
-                  </span>
-                </div>
-              </div>
-            );
-          })()}
-        </div>
-        )}
-
-        {meshMode === 'cluster' && meshTelemetryVerification && (
-          <div className="border-t border-white/[0.07] pt-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 font-mono text-[11px] tabular-nums">
-                <span
-                  className={`font-semibold ${
-                    meshTelemetryVerification.verified ? 'text-emerald-400' : 'text-amber-300'
-                  }`}
-                >
-                  {meshTelemetryVerification.verified
-                    ? '● Telemetry Sync Verified'
-                    : '▲ Telemetry Sync Partial'}
-                </span>
-                <span aria-hidden="true" className="text-white/20">·</span>
-                <span className="text-white">{meshTelemetryVerification.backendId}</span>
-                <span aria-hidden="true" className="text-white/20">·</span>
-                <span className="text-[#9BA1B0]">
-                  {meshTelemetryVerification.meshLabel} ({meshTelemetryVerification.syncedNodes}/
-                  {meshTelemetryVerification.totalNodes} synced)
-                </span>
-                <span aria-hidden="true" className="text-white/20">·</span>
-                <span className="text-cyan-300">
-                  {meshTelemetryVerification.adapterName}
-                </span>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
-                {onPrecompileWebGpu && (
-                  <button
-                    type="button"
-                    disabled={webgpuPrecompileStatus === 'compiling'}
-                    onClick={() => void onPrecompileWebGpu(true)}
-                    className="inline-flex h-7 items-center gap-1 rounded-md border border-white/[0.1] bg-[#151820] px-2.5 font-mono text-[10.5px] text-[#D6DAE6] whitespace-nowrap transition-colors hover:border-white/25 hover:text-white disabled:opacity-60"
-                  >
-                    <RefreshCw
-                      className={`h-3 w-3 ${webgpuPrecompileStatus === 'compiling' ? 'animate-spin' : ''}`}
-                    />
-                    <span>
-                      {webgpuPrecompileReport
-                        ? `Re-compile (${webgpuPrecompileReport.warmedCount}/${webgpuPrecompileReport.totalKernels})`
-                        : 'Pre-compile Shaders'}
-                    </span>
-                  </button>
                 )}
-                {onVerifyTelemetrySync && (
-                  <button
-                    type="button"
-                    disabled={verifyingTelemetrySync}
-                    onClick={() => void onVerifyTelemetrySync()}
-                    className="inline-flex h-7 items-center gap-1 rounded-md border border-emerald-500/35 bg-emerald-500/10 px-2.5 font-mono text-[10.5px] text-emerald-200 whitespace-nowrap transition-colors hover:bg-emerald-500/20 disabled:opacity-60"
+              </div>
+              <div className="relative z-10 mt-1 flex items-baseline justify-between gap-2 font-mono tabular-nums">
+                <span className="text-base font-semibold text-white">
+                  {superState.syncedNodeCount}
+                  <span className="text-[#8C919F]">/{superState.totalNodesCount}</span>
+                </span>
+                {fleetSummary.flash && fleetSummary.flash.t1DeltaUs !== 0 && (
+                  <span
+                    key={`ft1d-${fleetSummary.flash.seq}`}
+                    className={`wb-delta-pop text-[10.5px] font-medium ${
+                      fleetSummary.flash.t1Tone === 'improve' ? 'text-emerald-400' : 'text-amber-300'
+                    }`}
                   >
-                    <CheckCircle2 className="h-3 w-3" />
-                    <span>{verifyingTelemetrySync ? 'Verifying…' : 'Re-verify'}</span>
-                  </button>
+                    {fleetSummary.flash.t1DeltaUs > 0 ? '+' : ''}
+                    {fleetSummary.flash.t1DeltaUs.toFixed(0)}µs
+                  </span>
                 )}
               </div>
             </div>
 
-            <div className="mt-2.5 grid grid-cols-1 gap-px overflow-hidden rounded-lg border border-white/[0.08] bg-white/[0.08] sm:grid-cols-2 lg:grid-cols-5">
-              {meshTelemetryVerification.checks.map((chk) => (
+            <div
+              className={`wb-telemetry-card bg-[#13161E] px-3.5 py-3 ${
+                syncBusy ? 'wb-telemetry-card--pinging' : ''
+              }`}
+            >
+              <div className="text-[11px] text-[#8C919F]">Mapped register</div>
+              <div className="mt-1 font-mono tabular-nums text-base font-semibold text-cyan-300">
+                {superState.totalPhysicalQubits} → {superState.logicalRegister.length}Q_L
+              </div>
+            </div>
+
+            <div
+              className={`wb-telemetry-card wb-telemetry-flash-card bg-[#13161E] px-3.5 py-3 ${
+                syncBusy ? 'wb-telemetry-card--pinging' : ''
+              }`}
+            >
+              {fleetSummary.flash && fleetSummary.flash.errTone && (
+                <span
+                  key={`fleet-err-${fleetSummary.flash.seq}`}
+                  aria-hidden="true"
+                  className={`wb-telemetry-flash-overlay wb-telemetry-flash-overlay--${fleetSummary.flash.errTone}`}
+                />
+              )}
+              <div className="relative z-10 flex items-center justify-between gap-1 text-[11px] text-[#8C919F]">
+                <span>Distance · 2Q error</span>
+                {fleetSummary.flash && fleetSummary.flash.errDeltaPct !== 0 && (
+                  <span
+                    key={`ferrd-${fleetSummary.flash.seq}`}
+                    className={`wb-delta-pop font-mono text-[10.5px] tabular-nums font-medium ${
+                      fleetSummary.flash.errTone === 'improve' ? 'text-emerald-400' : 'text-rose-300'
+                    }`}
+                  >
+                    {fleetSummary.flash.errDeltaPct > 0 ? '+' : ''}
+                    {fleetSummary.flash.errDeltaPct.toFixed(2)}%
+                  </span>
+                )}
+              </div>
+              <div className="relative z-10 mt-1 flex items-baseline justify-between gap-2 font-mono tabular-nums">
+                <span className="text-base font-semibold text-white">
+                  d={superState.compositeDistance}
+                </span>
+                {fleetNodes.length > 0 && (
+                  <span
+                    key={fleetSummary.flash?.errTone ? `ferr-${fleetSummary.flash.seq}` : 'ferr-idle'}
+                    className={`text-xs font-medium ${
+                      fleetSummary.flash?.errTone === 'improve'
+                        ? 'wb-metric-flash-improve text-emerald-300'
+                        : fleetSummary.flash?.errTone === 'degrade'
+                          ? 'wb-metric-flash-degrade text-rose-300'
+                          : 'text-[#A1A7B5]'
+                    }`}
+                  >
+                    {(fleetSummary.meanGateErr2Q * 100).toFixed(2)}%
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <div
+              className={`wb-telemetry-card bg-[#13161E] px-3.5 py-3 ${
+                syncBusy
+                  ? 'wb-telemetry-card--pinging'
+                  : syncSettled
+                    ? 'wb-telemetry-card--settled'
+                    : superState.syncedNodeCount > 0
+                      ? 'wb-telemetry-card--measuring'
+                      : ''
+              }`}
+            >
+              <div className="text-[11px] text-[#8C919F]">
+                {superState.decoderMode === 'mwpm' ? 'MWPM logical p_L' : 'JEPA logical p_L'}
+              </div>
+              <div
+                className={`mt-1 font-mono tabular-nums text-base font-semibold ${
+                  superState.anyThresholdBreached ? 'text-rose-400' : 'text-emerald-400'
+                }`}
+              >
+                {superState.decoderMode === 'mwpm'
+                  ? superState.mwpmLogicalErrPct
+                  : superState.jepaLogicalErrPct}
+                %
+              </div>
+            </div>
+
+            {(() => {
+              const gpu = superState.gpuTelemetry;
+              const isWarming = gpu.shaderCacheStatus === 'warming';
+              const isBypassed =
+                gpu.shaderCacheStatus !== 'cpu_fallback' &&
+                (gpu.shaderCacheStatus === 'cached' || gpu.shaderWarmedFromStorage);
+              const cardAnimClass = syncBusy
+                ? 'wb-telemetry-card--pinging'
+                : isWarming
+                  ? 'wb-telemetry-card--measuring'
+                  : syncSettled
+                    ? 'wb-telemetry-card--settled'
+                    : isBypassed
+                      ? 'wb-telemetry-card--cache-bypass'
+                      : '';
+
+              return (
                 <div
-                  key={chk.id}
-                  className="bg-[#12141B] px-3 py-2 font-mono text-[10.5px] tabular-nums"
+                  className={`wb-telemetry-card col-span-2 bg-[#13161E] px-3.5 py-3 sm:col-span-1 ${cardAnimClass}`}
                 >
-                  <div className="flex items-center justify-between gap-1.5">
-                    <span className="truncate text-[#8C919F]">{chk.label}</span>
+                  <div className="flex items-center justify-between gap-1.5 text-[11px] text-[#8C919F]">
+                    <span>
+                      {gpu.executionPath === 'webgpu_hardware'
+                        ? 'WebGPU JEPA'
+                        : 'Q15 JEPA'}
+                    </span>
                     <span
-                      className={`shrink-0 font-semibold ${
-                        chk.passed ? 'text-emerald-400' : 'text-amber-300'
+                      className={`font-mono text-[10.5px] ${
+                        gpu.shaderCacheStatus === 'cached'
+                          ? 'text-emerald-400'
+                          : isWarming
+                            ? 'text-amber-300'
+                            : gpu.shaderWarmedFromStorage && gpu.shaderCacheStatus !== 'cpu_fallback'
+                              ? 'text-cyan-300'
+                              : 'text-[#8C919F]'
                       }`}
                     >
-                      {chk.passed ? 'PASS' : 'WARN'}
+                      {gpu.shaderCacheStatus === 'cached'
+                        ? webgpuPrecompileReport?.persistedShaderModules
+                          ? `IDB · ${webgpuPrecompileReport.persistedShaderModules} shaders`
+                          : `Cached · ${gpu.shaderCacheHits} hits`
+                        : isWarming
+                          ? gpu.shaderWarmedFromStorage
+                            ? 'Warming · IDB'
+                            : 'Warming'
+                          : gpu.shaderCacheStatus === 'cpu_fallback'
+                            ? 'CPU parity'
+                            : gpu.shaderWarmedFromStorage
+                              ? 'IDB warm'
+                              : 'Cold'}
                     </span>
                   </div>
-                  <div className="mt-0.5 truncate text-[#E4E7EF]">{chk.detail}</div>
+                  <div className="mt-1 flex items-baseline justify-between gap-2 font-mono tabular-nums">
+                    <span className="text-base font-semibold text-emphasis">
+                      {gpu.dispatchLatencyUs} µs
+                    </span>
+                    <span className="text-[10.5px] text-[#8C919F]">
+                      {gpu.shaderCacheStatus === 'cached' && gpu.shaderWarmedFromStorage
+                        ? '0ms stall · IDB'
+                        : gpu.shaderCompileMs > 0
+                          ? `${gpu.shaderCompileMs}ms init`
+                          : '0ms stall'}
+                    </span>
+                  </div>
                 </div>
-              ))}
-            </div>
+              );
+            })()}
           </div>
-        )}
-      </header>
+
+          {meshTelemetryVerification && (
+            <div className="rounded-xl border border-white/[0.08] bg-[#13161E] p-3.5 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 font-mono text-[11px] tabular-nums">
+                  <span
+                    className={`font-semibold ${
+                      meshTelemetryVerification.verified ? 'text-emerald-400' : 'text-amber-300'
+                    }`}
+                  >
+                    {meshTelemetryVerification.verified
+                      ? '● Telemetry Sync Verified'
+                      : '▲ Telemetry Sync Partial'}
+                  </span>
+                  <span aria-hidden="true" className="text-white/20">·</span>
+                  <span className="text-white">{meshTelemetryVerification.backendId}</span>
+                  <span aria-hidden="true" className="text-white/20">·</span>
+                  <span className="text-[#9BA1B0]">
+                    {meshTelemetryVerification.meshLabel} ({meshTelemetryVerification.syncedNodes}/
+                    {meshTelemetryVerification.totalNodes} synced)
+                  </span>
+                  <span aria-hidden="true" className="text-white/20">·</span>
+                  <span className="text-cyan-300">{meshTelemetryVerification.adapterName}</span>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  {onPrecompileWebGpu && (
+                    <button
+                      type="button"
+                      disabled={webgpuPrecompileStatus === 'compiling'}
+                      onClick={() => void onPrecompileWebGpu(true)}
+                      className="inline-flex h-7 items-center gap-1 rounded-md border border-white/[0.1] bg-[#0F1117] px-2.5 font-mono text-[10.5px] text-[#D6DAE6] whitespace-nowrap transition-colors hover:border-white/25 hover:text-white disabled:opacity-60"
+                    >
+                      <RefreshCw
+                        className={`h-3 w-3 ${webgpuPrecompileStatus === 'compiling' ? 'animate-spin' : ''}`}
+                      />
+                      <span>
+                        {webgpuPrecompileReport
+                          ? `Re-compile (${webgpuPrecompileReport.warmedCount}/${webgpuPrecompileReport.totalKernels})`
+                          : 'Pre-compile Shaders'}
+                      </span>
+                    </button>
+                  )}
+                  {onVerifyTelemetrySync && (
+                    <button
+                      type="button"
+                      disabled={verifyingTelemetrySync}
+                      onClick={() => void onVerifyTelemetrySync()}
+                      className="inline-flex h-7 items-center gap-1 rounded-md border border-emerald-500/35 bg-emerald-500/10 px-2.5 font-mono text-[10.5px] text-emerald-200 whitespace-nowrap transition-colors hover:bg-emerald-500/20 disabled:opacity-60"
+                    >
+                      <CheckCircle2 className="h-3 w-3" />
+                      <span>{verifyingTelemetrySync ? 'Verifying…' : 'Re-verify'}</span>
+                    </button>
+                  )}
+                  {onDiscussInChat && (
+                    <button
+                      type="button"
+                      onClick={() => handleShareVerificationToChat(meshTelemetryVerification)}
+                      className="inline-flex h-7 items-center gap-1 rounded-md border border-white/[0.1] bg-[#0F1117] px-2.5 font-mono text-[10.5px] text-[#D6DAE6] whitespace-nowrap hover:text-white"
+                    >
+                      <MessageSquare className="h-3 w-3 text-emphasis" />
+                      <span>Audit in Chat</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-px overflow-hidden rounded-lg border border-white/[0.08] bg-white/[0.08] sm:grid-cols-2 lg:grid-cols-5">
+                {meshTelemetryVerification.checks.map((chk) => (
+                  <div
+                    key={chk.id}
+                    className="bg-[#0F1117] px-3 py-2 font-mono text-[10.5px] tabular-nums"
+                  >
+                    <div className="flex items-center justify-between gap-1.5">
+                      <span className="truncate text-[#8C919F]">{chk.label}</span>
+                      <span
+                        className={`shrink-0 font-semibold ${
+                          chk.passed ? 'text-emerald-400' : 'text-amber-300'
+                        }`}
+                      >
+                        {chk.passed ? 'PASS' : 'WARN'}
+                      </span>
+                    </div>
+                    <div className="mt-0.5 truncate text-[#E4E7EF]">{chk.detail}</div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </section>
+      )}
 
       {meshMode === 'ftqc_solver' ? (
         <FtqcBackwardsPanel
@@ -749,36 +943,37 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
       ) : (
       <>
       {/* ROW 2: Primary Split CSS Grid (3D WebGL Neural Stage + Unified QEC Inspector Rail) */}
-      <div className="grid grid-cols-1 items-stretch gap-4 xl:grid-cols-[minmax(0,1.45fr)_minmax(390px,1fr)]">
-        {/* 3D WebGL Constellation (Dedicated Non-Overlapping Grid Frame) */}
+      <div className="grid grid-cols-1 items-stretch gap-5 xl:grid-cols-[minmax(0,1.45fr)_minmax(390px,1fr)]">
+        {/* 3D WebGL Constellation */}
         <MeshNeuralTopologyCanvas
           superState={superState}
           selectedNodeId={superState.selectedNodeId}
           onSelectNode={onSelectNode}
           onSyncAllOnline={() => void handleSyncAll()}
           onOpenQpuWizard={onOpenQpuWizard}
+          onOpenMatchmaker={onNavigateTab ? () => onNavigateTab('qpus') : undefined}
         />
 
         {/* Right QEC & Bit-Flip Inspector Console */}
-        <aside className="grid grid-rows-[auto_1fr] overflow-hidden rounded-xl border border-white/[0.08] bg-[#151820]">
+        <aside className="grid grid-rows-[auto_1fr] overflow-hidden rounded-xl border border-white/[0.08] bg-[#13161E]">
           {/* Section A: Target Control & Bit-Flip Dispatch */}
-          {(() => {
-            const selFlash = selectedFleetNode ? nodeFlashes[selectedFleetNode.id] : undefined;
-            return (
-              <div className="wb-telemetry-flash-card grid grid-cols-1 gap-3 border-b border-white/[0.07] p-4">
-                {selFlash && (
-                  <span
-                    key={`sel-flash-${selFlash.seq}`}
-                    aria-hidden="true"
-                    className={`wb-telemetry-flash-overlay wb-telemetry-flash-overlay--${selFlash.tone}`}
-                  />
-                )}
-                <div className="relative z-10 grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
-                  <div className="min-w-0">
-                    <div className="truncate text-sm font-semibold text-white">
-                      {selectedPatch ? selectedPatch.backendId : 'No Node Selected'}
-                    </div>
-                    {selectedPatch && (
+          {selectedPatch ? (
+            (() => {
+              const selFlash = selectedFleetNode ? nodeFlashes[selectedFleetNode.id] : undefined;
+              return (
+                <div className="wb-telemetry-flash-card grid grid-cols-1 gap-3 border-b border-white/[0.07] p-4">
+                  {selFlash && (
+                    <span
+                      key={`sel-flash-${selFlash.seq}`}
+                      aria-hidden="true"
+                      className={`wb-telemetry-flash-overlay wb-telemetry-flash-overlay--${selFlash.tone}`}
+                    />
+                  )}
+                  <div className="relative z-10 grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
+                    <div className="min-w-0">
+                      <div className="truncate text-sm font-semibold text-white">
+                        {selectedPatch.backendId}
+                      </div>
                       <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 font-mono text-[10.5px] tabular-nums text-[#8C919F]">
                         <span className="truncate">
                           {selectedPatch.providerName} · [[{selectedPatch.dataQubitCount},1,
@@ -815,9 +1010,7 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
                           </>
                         )}
                       </p>
-                    )}
-                  </div>
-                  {selectedPatch && (
+                    </div>
                     <span
                       className={`font-mono text-xs font-semibold whitespace-nowrap ${
                         selectedPatch.thresholdBreached
@@ -835,100 +1028,132 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
                           ? `▲ ${selectedPatch.violatedCount} SYN`
                           : `● |${selectedPatch.logicalParity}⟩_L`}
                     </span>
-                  )}
-                </div>
+                  </div>
 
-            <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
-              <div className="grid grid-cols-2 rounded-lg border border-white/10 bg-[#101217] p-0.5">
-                <button
-                  type="button"
-                  onClick={() => onChangeBitFlipMode('fault_injection')}
-                  className={`rounded-md px-2.5 py-1 text-[11px] font-medium whitespace-nowrap transition-colors ${
-                    bitFlipMode === 'fault_injection'
-                      ? 'bg-amber-600/90 text-white'
-                      : 'text-[#8C919F] hover:text-white'
-                  }`}
-                >
-                  Fault Inject
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onChangeBitFlipMode('logical_x_flip')}
-                  className={`rounded-md px-2.5 py-1 text-[11px] font-medium whitespace-nowrap transition-colors ${
-                    bitFlipMode === 'logical_x_flip'
-                      ? 'bg-control text-white'
-                      : 'text-[#8C919F] hover:text-white'
-                  }`}
-                >
-                  Logical X_L
-                </button>
-              </div>
+                  <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
+                    <div className="grid grid-cols-2 rounded-lg border border-white/10 bg-[#0F1117] p-0.5">
+                      <button
+                        type="button"
+                        onClick={() => onChangeBitFlipMode('fault_injection')}
+                        className={`rounded-md px-2.5 py-1 text-[11px] font-medium whitespace-nowrap transition-colors ${
+                          bitFlipMode === 'fault_injection'
+                            ? 'bg-amber-600/90 text-white'
+                            : 'text-[#8C919F] hover:text-white'
+                        }`}
+                      >
+                        Fault Inject
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onChangeBitFlipMode('logical_x_flip')}
+                        className={`rounded-md px-2.5 py-1 text-[11px] font-medium whitespace-nowrap transition-colors ${
+                          bitFlipMode === 'logical_x_flip'
+                            ? 'bg-control text-white'
+                            : 'text-[#8C919F] hover:text-white'
+                        }`}
+                      >
+                        Logical X_L
+                      </button>
+                    </div>
 
-              {bitFlipMode === 'fault_injection' && (
-                <div className="grid grid-cols-3 rounded-lg border border-white/10 bg-[#101217] p-0.5 font-mono text-[11px]">
-                  {(['X', 'Z', 'Y'] as PauliBasis[]).map((basis) => (
+                    {bitFlipMode === 'fault_injection' && (
+                      <div className="grid grid-cols-3 rounded-lg border border-white/10 bg-[#0F1117] p-0.5 font-mono text-[11px]">
+                        {(['X', 'Z', 'Y'] as PauliBasis[]).map((basis) => (
+                          <button
+                            key={basis}
+                            type="button"
+                            onClick={() => onChangePauliBasis(basis)}
+                            className={`rounded px-2.5 py-0.5 font-semibold transition-colors ${
+                              superState.pauliBasis === basis
+                                ? basis === 'X'
+                                  ? 'bg-rose-500/85 text-white'
+                                  : basis === 'Z'
+                                    ? 'bg-cyan-600 text-white'
+                                    : 'bg-amber-500 text-black'
+                                : 'text-[#8C919F] hover:text-white'
+                            }`}
+                          >
+                            {basis}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
                     <button
-                      key={basis}
                       type="button"
-                      onClick={() => onChangePauliBasis(basis)}
-                      className={`rounded px-2.5 py-0.5 font-semibold transition-colors ${
-                        superState.pauliBasis === basis
-                          ? basis === 'X'
-                            ? 'bg-rose-500/85 text-white'
-                            : basis === 'Z'
-                              ? 'bg-cyan-600 text-white'
-                              : 'bg-amber-500 text-black'
-                          : 'text-[#8C919F] hover:text-white'
+                      onClick={() => void onTriggerBitFlip(selectedPatch.nodeId, { burstCount: 1 })}
+                      className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold text-white transition-colors whitespace-nowrap ${
+                        bitFlipMode === 'fault_injection'
+                          ? 'bg-amber-600 hover:bg-amber-500'
+                          : 'bg-accent-muted hover:bg-accent'
                       }`}
                     >
-                      {basis}
+                      <Zap className="h-3.5 w-3.5" />
+                      {bitFlipMode === 'fault_injection'
+                        ? `Inject Pauli-${superState.pauliBasis}`
+                        : 'Flip Logical X_L'}
                     </button>
-                  ))}
+
+                    {bitFlipMode === 'fault_injection' ? (
+                      <button
+                        type="button"
+                        onClick={() => void onTriggerBitFlip(selectedPatch.nodeId, { burstCount: 4 })}
+                        title="Inject 4-qubit threshold stress burst"
+                        className="inline-flex items-center gap-1 rounded-lg border border-rose-500/35 bg-rose-500/15 px-3 py-2 text-xs font-medium text-rose-200 hover:bg-rose-500/25 whitespace-nowrap"
+                      >
+                        <Flame className="h-3.5 w-3.5" />
+                        4× Burst
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => void onFlipAllLogicalX()}
+                        className="inline-flex items-center gap-1 rounded-lg border border-line-strong bg-tint px-3 py-2 text-xs font-medium text-emphasis hover:bg-accent/25 whitespace-nowrap"
+                      >
+                        Flip All
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-[11px] text-[#8C919F]">
+                    <button
+                      type="button"
+                      onClick={onOpenCompiler}
+                      className="hover:text-white whitespace-nowrap"
+                    >
+                      Open circuit in Compiler →
+                    </button>
+                    {selectedPatch.thresholdBreached && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleEnterFtqcMode(
+                            selectedFleetNode?.gateErr2Q ?? 0.0025,
+                            `${selectedPatch.backendId} Breach`,
+                          )
+                        }
+                        className="text-cyan-300 hover:text-cyan-200 whitespace-nowrap"
+                      >
+                        Size FTQC stack for node →
+                      </button>
+                    )}
+                  </div>
                 </div>
-              )}
+              );
+            })()
+          ) : (
+            <div className="border-b border-white/[0.07] p-4 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-sm font-semibold text-white">QEC Stabilizer Inspector</span>
+                <span className="font-mono text-[11px] text-[#8C919F]">Awaiting sync</span>
+              </div>
+              <p className="text-xs leading-relaxed text-[#9AA0B0]">
+                Sync a QPU node to inspect its 2D stabilizer plaquettes and inject Pauli faults, or explore decoder benchmarks below.
+              </p>
             </div>
-
-            {selectedPatch && (
-              <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
-                <button
-                  type="button"
-                  onClick={() => void onTriggerBitFlip(selectedPatch.nodeId, { burstCount: 1 })}
-                  className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold text-white transition-colors whitespace-nowrap ${
-                    bitFlipMode === 'fault_injection'
-                      ? 'bg-amber-600 hover:bg-amber-500'
-                      : 'bg-accent-muted hover:bg-accent'
-                  }`}
-                >
-                  <Zap className="h-3.5 w-3.5" />
-                  {bitFlipMode === 'fault_injection'
-                    ? `Inject Pauli-${superState.pauliBasis}`
-                    : 'Flip Logical X_L'}
-                </button>
-
-                {bitFlipMode === 'fault_injection' ? (
-                  <button
-                    type="button"
-                    onClick={() => void onTriggerBitFlip(selectedPatch.nodeId, { burstCount: 4 })}
-                    title="Inject 4-qubit threshold stress burst"
-                    className="inline-flex items-center gap-1 rounded-lg border border-rose-500/35 bg-rose-500/15 px-3 py-2 text-xs font-medium text-rose-200 hover:bg-rose-500/25 whitespace-nowrap"
-                  >
-                    <Flame className="h-3.5 w-3.5" />
-                    4× Burst
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => void onFlipAllLogicalX()}
-                    className="inline-flex items-center gap-1 rounded-lg border border-line-strong bg-tint px-3 py-2 text-xs font-medium text-emphasis hover:bg-accent/25 whitespace-nowrap"
-                  >
-                    Flip All
-                  </button>
-                )}
-              </div>
-            )}
-              </div>
-            );
-          })()}
+          )}
 
           {/* Section B: Tabbed Stabilizer Lattice / JEPA vs MWPM / Live Stream */}
           <div className="grid grid-rows-[auto_1fr]">
@@ -1339,8 +1564,45 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
                       </div>
                     </div>
                   ) : (
-                    <div className="py-10 text-center text-xs text-[#8C919F]">
-                      Select an online QPU below to inspect its stabilizer lattice.
+                    <div className="space-y-3 py-5">
+                      <div className="text-xs font-medium text-white">Quick ways to start</div>
+                      <div className="space-y-2">
+                        <button
+                          type="button"
+                          onClick={() => void handleSyncAll()}
+                          className="flex w-full items-center justify-between rounded-lg border border-white/[0.08] bg-[#0F1117] px-3 py-2.5 text-left transition-colors hover:border-cyan-400/40"
+                        >
+                          <div>
+                            <div className="text-xs font-semibold text-white">1. Sync Cluster QPUs</div>
+                            <div className="text-[11px] text-[#8C919F]">Bridge starter processors into a unified d=3 lattice</div>
+                          </div>
+                          <ArrowRight className="h-3.5 w-3.5 text-cyan-300 shrink-0" />
+                        </button>
+                        {onNavigateTab && (
+                          <button
+                            type="button"
+                            onClick={() => onNavigateTab('qpus')}
+                            className="flex w-full items-center justify-between rounded-lg border border-white/[0.08] bg-[#0F1117] px-3 py-2.5 text-left transition-colors hover:border-white/25"
+                          >
+                            <div>
+                              <div className="text-xs font-semibold text-white">2. Select QPUs in Matchmaker</div>
+                              <div className="text-[11px] text-[#8C919F]">Choose IBM, Quantinuum, IonQ, or QuEra systems</div>
+                            </div>
+                            <ArrowRight className="h-3.5 w-3.5 text-[#8C919F] shrink-0" />
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => handleEnterFtqcMode()}
+                          className="flex w-full items-center justify-between rounded-lg border border-white/[0.08] bg-[#0F1117] px-3 py-2.5 text-left transition-colors hover:border-white/25"
+                        >
+                          <div>
+                            <div className="text-xs font-semibold text-white">3. Run FTQC Backwards Solver</div>
+                            <div className="text-[11px] text-[#8C919F]">Works offline: size 100–100k Q_L stacks now</div>
+                          </div>
+                          <ArrowRight className="h-3.5 w-3.5 text-[#8C919F] shrink-0" />
+                        </button>
+                      </div>
                     </div>
                   )}
                 </>
@@ -1556,22 +1818,45 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
       </div>
 
       {/* ROW 3: Streamlined Multi-QPU Fleet & Logical Circuit Register CSS Grid */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
         {/* Online Quantum Nodes Auto-Fit CSS Grid */}
-        <section className="rounded-xl border border-white/[0.08] bg-[#151820] p-4">
+        <section className="rounded-xl border border-white/[0.08] bg-[#13161E] p-4 sm:p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-[#C8CCD6]">
-              Online Quantum Systems ({superState.patches.length})
+            <h2 className="text-sm font-semibold text-white">
+              Online quantum systems ({superState.patches.length})
             </h2>
-            <span className="font-mono text-[10.5px] text-[#8C919F]">
-              {superState.cuts.filter((c) => c.cutCount > 0).length} QASM bridges ·{' '}
-              {superState.cuts.length} JEPA synapses
-            </span>
+            <div className="flex flex-wrap items-center gap-2.5 font-mono text-[11px] text-[#8C919F]">
+              <span>
+                {superState.cuts.filter((c) => c.cutCount > 0).length} QASM bridges ·{' '}
+                {superState.cuts.length} JEPA synapses
+              </span>
+              {onNavigateTab && (
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('qpus')}
+                  className="text-cyan-300 hover:text-cyan-200 whitespace-nowrap"
+                >
+                  Matchmaker →
+                </button>
+              )}
+            </div>
           </div>
 
           {superState.patches.length === 0 ? (
-            <div className="mt-3 rounded-lg border border-dashed border-white/10 bg-[#101217] px-4 py-5 text-center text-xs text-[#8C919F]">
-              Click <strong className="text-white">Bootstrap Online QPUs</strong> in the top bar to unify systems.
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-dashed border-white/[0.1] bg-[#0F1117] px-4 py-4 text-xs text-[#8C919F]">
+              <span>
+                No quantum processors are synced yet. Sync starter processors or pick hardware in the Matchmaker.
+              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void handleSyncAll()}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-control px-3 py-1.5 text-xs font-semibold text-white hover:bg-accent whitespace-nowrap"
+                >
+                  <Zap className="h-3.5 w-3.5" />
+                  Sync Cluster QPUs
+                </button>
+              </div>
             </div>
           ) : (
             <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-[repeat(auto-fit,minmax(205px,1fr))]">
@@ -1691,21 +1976,23 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
         </section>
 
         {/* Partitioned Logical Qubit Register Auto-Fit CSS Grid */}
-        <section className="rounded-xl border border-white/[0.08] bg-[#151820] p-4">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5">
-              <Layers className="h-3.5 w-3.5 text-cyan-400" />
-              <h2 className="text-xs font-semibold uppercase tracking-wider text-[#C8CCD6]">
-                Partitioned Logical Register
+        <section className="rounded-xl border border-white/[0.08] bg-[#13161E] p-4 sm:p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Layers className="h-4 w-4 text-cyan-400" />
+              <h2 className="text-sm font-semibold text-white">
+                Partitioned logical register
               </h2>
             </div>
-            <button
-              type="button"
-              onClick={onOpenCompiler}
-              className="font-mono text-[10.5px] text-cyan-300 hover:text-cyan-200 whitespace-nowrap"
-            >
-              {solverResult.presetId} ↗
-            </button>
+            <div className="flex items-center gap-3 font-mono text-[11px]">
+              <button
+                type="button"
+                onClick={onOpenCompiler}
+                className="text-cyan-300 hover:text-cyan-200 whitespace-nowrap"
+              >
+                {solverResult.presetId} in Compiler →
+              </button>
+            </div>
           </div>
 
           <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-[repeat(auto-fit,minmax(125px,1fr))]">
@@ -1718,7 +2005,7 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
                     void onTriggerBitFlip(lq.hostNodeId, { qubitIndex: lq.logicalIndex });
                   } else {
                     onShowToast?.(
-                      `q[${lq.logicalIndex}] has no host QPU yet. Bootstrap online QPUs to map the register, then click again to inject a fault.`,
+                      `q[${lq.logicalIndex}] has no host QPU yet. Click Sync Cluster QPUs to map the register, then click again to inject a fault.`,
                     );
                   }
                 }}
@@ -1728,7 +2015,7 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
                     ? 'border-rose-500/45 bg-rose-500/12 hover:bg-rose-500/20'
                     : lq.parity === 1
                       ? 'border-line-strong bg-tint hover:bg-accent/20'
-                      : 'border-white/[0.07] bg-[#101217] hover:border-cyan-400/45'
+                      : 'border-white/[0.07] bg-[#0F1117] hover:border-cyan-400/45'
                 }`}
               >
                 <div className="flex items-center justify-between text-[11px]">
@@ -1746,7 +2033,7 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
                   </span>
                 </div>
                 <div className="mt-0.5 truncate text-[9.5px] text-[#8C919F]">
-                  {lq.hostBackendId}
+                  {lq.hostBackendId === 'unassigned' ? 'Unassigned · Sync cluster' : lq.hostBackendId}
                 </div>
                 <div className="mt-0.5 flex items-center justify-between text-[9.5px] tabular-nums">
                   <span className="truncate text-cyan-300">
@@ -1768,21 +2055,21 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
       </div>
 
       {/* ROW 4: Dedicated MWPM vs JEPA Heavy Pauli Bit-Flip Stress Diagnostic Panel */}
-      <section className="rounded-xl border border-white/[0.08] bg-[#151820] p-4 sm:p-5">
+      <section className="rounded-xl border border-white/[0.08] bg-[#13161E] p-4 sm:p-5">
         <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(320px,0.85fr)_minmax(0,1.45fr)]">
           {/* Left Controls */}
           <div className="flex flex-col justify-between gap-4 border-b border-white/[0.07] pb-4 xl:border-b-0 xl:border-r xl:pb-0 xl:pr-5">
             <div className="space-y-3.5">
               <div>
                 <div className="flex items-center justify-between gap-2">
-                  <h2 className="text-xs font-semibold uppercase tracking-wider text-white">
-                    MWPM vs JEPA Bit-Flip Stress Diagnostic
+                  <h2 className="text-sm font-semibold text-white">
+                    MWPM vs. JEPA Stress Diagnostic
                   </h2>
-                  <span className="font-mono text-[10px] text-cyan-300">
+                  <span className="font-mono text-[11px] text-cyan-300">
                     {TOKEN_FEE_SCHEDULE.stress_audit.unitLabel}
                   </span>
                 </div>
-                <p className="mt-1 text-[11.5px] leading-relaxed text-[#8C919F]">
+                <p className="mt-1 text-xs leading-relaxed text-[#8C919F]">
                   Monte Carlo sweep comparing classical independent MWPM against the correlated JEPA latent decoder under heavy Pauli bit-flip noise.
                 </p>
               </div>
@@ -1905,43 +2192,43 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
             ) : (
               <>
                 <div className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-white/[0.08] bg-white/[0.08] font-mono tabular-nums sm:grid-cols-4">
-                  <div className="bg-[#101217] p-3">
-                    <div className="text-[10px] uppercase text-[#8C919F]">MWPM Logical p_L</div>
+                  <div className="bg-[#0F1117] p-3">
+                    <div className="text-[11px] text-[#8C919F]">MWPM logical p_L</div>
                     <div className="mt-0.5 text-base font-semibold text-amber-300">
                       {stressResult.mwpmLogicalErrorPct}%
                     </div>
-                    <div className="text-[10px] text-[#8C919F]">
+                    <div className="text-[10.5px] text-[#8C919F]">
                       {stressResult.mwpmFailCount}/{stressResult.trials} fail
                     </div>
                   </div>
-                  <div className="bg-[#101217] p-3">
-                    <div className="text-[10px] uppercase text-[#8C919F]">JEPA Logical p_L</div>
+                  <div className="bg-[#0F1117] p-3">
+                    <div className="text-[11px] text-[#8C919F]">JEPA logical p_L</div>
                     <div className="mt-0.5 text-base font-semibold text-emerald-400">
                       {stressResult.jepaLogicalErrorPct}%
                     </div>
-                    <div className="text-[10px] text-[#8C919F]">
+                    <div className="text-[10.5px] text-[#8C919F]">
                       {stressResult.jepaFailCount}/{stressResult.trials} fail
                     </div>
                   </div>
-                  <div className="bg-[#101217] p-3">
-                    <div className="text-[10px] uppercase text-[#8C919F]">Error Suppression</div>
+                  <div className="bg-[#0F1117] p-3">
+                    <div className="text-[11px] text-[#8C919F]">Error suppression</div>
                     <div className="mt-0.5 text-base font-semibold text-cyan-300">
                       {stressResult.mwpmFailCount === 0 && stressResult.jepaFailCount === 0
                         ? 'Parity'
                         : `${stressResult.suppressionRatio}×`}
                     </div>
-                    <div className="text-[10px] text-[#8C919F]">
+                    <div className="text-[10.5px] text-[#8C919F]">
                       {stressResult.mwpmFailCount === 0 && stressResult.jepaFailCount === 0
                         ? '0 fails on both'
                         : `${stressResult.mwpmOnlyFailures} MWPM-only fails`}
                     </div>
                   </div>
-                  <div className="bg-[#101217] p-3">
-                    <div className="text-[10px] uppercase text-[#8C919F]">Avg Defect Weight</div>
+                  <div className="bg-[#0F1117] p-3">
+                    <div className="text-[11px] text-[#8C919F]">Avg defect weight</div>
                     <div className="mt-0.5 text-base font-semibold text-white">
                       {stressResult.avgJepaWeight} vs {stressResult.avgMwpmWeight}
                     </div>
-                    <div className="text-[10px] text-[#8C919F]">
+                    <div className="text-[10.5px] text-[#8C919F]">
                       d={stressResult.distance} · {stressResult.durationMs} ms
                     </div>
                   </div>
@@ -1949,9 +2236,9 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
 
                 <div className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
                   {/* Sweep Curve SVG */}
-                  <div className="rounded-lg border border-white/[0.07] bg-[#101217] p-3">
-                    <div className="mb-2 flex items-center justify-between font-mono text-[10.5px] text-[#8C919F]">
-                      <span>PHYSICAL BIT-FLIP SWEEP (p_X = 2% → 14%)</span>
+                  <div className="rounded-lg border border-white/[0.07] bg-[#0F1117] p-3">
+                    <div className="mb-2 flex items-center justify-between font-mono text-[11px] text-[#8C919F]">
+                      <span>Physical bit-flip sweep (p_X = 2% → 14%)</span>
                       <span className="text-white">η_Y={stressResult.yCrosstalkPct}%</span>
                     </div>
                     {(() => {
@@ -2011,9 +2298,9 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
                   </div>
 
                   {/* Concrete Syndrome Disagreement Sample */}
-                  <div className="rounded-lg border border-white/[0.07] bg-[#101217] p-3 font-mono text-[10.5px]">
+                  <div className="rounded-lg border border-white/[0.07] bg-[#0F1117] p-3 font-mono text-[10.5px]">
                     <div className="flex items-center justify-between text-[#8C919F]">
-                      <span>SAMPLE SYNDROME AUDIT</span>
+                      <span>Sample syndrome audit</span>
                       {stressResult.sampleDisagreement && (
                         <span className="text-cyan-300">
                           Trial #{stressResult.sampleDisagreement.trialIndex} · {stressResult.sampleDisagreement.violatedStabilizers} sym
@@ -2090,6 +2377,38 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
                     )}
                   </div>
                 </div>
+
+                {/* Cross-Studio Workflow Handoffs from Stress Diagnostic */}
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.07] pt-3">
+                  <span className="text-xs text-[#8C919F]">
+                    Use this stress benchmark to project facility scale or audit failure chains with the assistant.
+                  </span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleEnterFtqcMode(
+                          Math.min(0.005, stressResult.physicalErrorPct / 100),
+                          `Stress Benchmark (d=${stressResult.distance})`,
+                        )
+                      }
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#0F1117] px-3 py-1.5 text-xs font-medium text-white hover:border-cyan-400/45 whitespace-nowrap"
+                    >
+                      <Compass className="h-3.5 w-3.5 text-cyan-300" />
+                      Size FTQC Stack at benchmark noise
+                    </button>
+                    {onDiscussInChat && (
+                      <button
+                        type="button"
+                        onClick={() => handleShareStressToChat(stressResult)}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#0F1117] px-3 py-1.5 text-xs font-medium text-[#D6DAE6] hover:text-white whitespace-nowrap"
+                      >
+                        <MessageSquare className="h-3.5 w-3.5 text-emphasis" />
+                        Send Benchmark to Chat
+                      </button>
+                    )}
+                  </div>
+                </div>
               </>
             )}
           </div>
@@ -2109,6 +2428,7 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
               modeOverride: 'fault_injection',
             })
           }
+          onShareToChat={onDiscussInChat ? handleShareChaosToChat : undefined}
         />
       )}
       </>
