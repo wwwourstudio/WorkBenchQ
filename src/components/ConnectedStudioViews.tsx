@@ -40,6 +40,10 @@ import { AccountSettingsView } from './AccountSettingsView';
 import { AgentsProofStudio, type AgentsProofTab } from './AgentsProofStudio';
 import type { AuditSubTab } from './AuditStressView';
 import { importWithReload, isChunkLoadError } from '../lib/chunkReload.ts';
+import { FlywheelStrip } from './neural/FlywheelStrip';
+import { hubTotals, useKernelHub } from '../services/useKernelHub.ts';
+import { runKernelTests } from '../engine/kernelTests.ts';
+import { requestNeuralWorkspace } from '../lib/neuralWorkspaceBus.ts';
 import type { LocalChatMessage } from './ChatFirstView';
 import type { ImportedMeshTelemetrySignal } from './MegascaleArchitectView';
 import type { JepaAssistantTurn, ProbeTelemetryResult } from './QuantumHardwareView';
@@ -857,6 +861,7 @@ export const ConnectedAgentsProofStudio: React.FC<{
       stressRunning: s.stressRunning,
       stressProgress: s.stressProgress,
       jepaGeneration: s.agentJepaFabric.generation,
+      surpriseHistory: s.surpriseHistory,
       envelope: s.envelope,
       tiles: s.tiles,
       weightsQ15: s.weightsQ15,
@@ -866,6 +871,10 @@ export const ConnectedAgentsProofStudio: React.FC<{
     }),
     shallowEqualObject,
   );
+
+  const hub = useKernelHub();
+  const totals = useMemo(() => hubTotals(hub), [hub]);
+  const kernelTests = useMemo(() => runKernelTests(hub.kernels, slice.tiles), [hub.kernels, slice.tiles]);
 
   const leanSummary = useMemo(() => {
     const bsdInterval = ivlExpQ15(
@@ -906,6 +915,25 @@ export const ConnectedAgentsProofStudio: React.FC<{
       chainValid={chainValid}
       leanPassedLabel={leanSummary.label}
       leanAllPassed={leanSummary.allPassed}
+      flywheel={
+        <FlywheelStrip
+          surpriseHistory={slice.surpriseHistory}
+          candidates={totals.waitingOnDevice}
+          solved={totals.solved}
+          open={totals.open}
+          openBountyCents={totals.openBountyCents}
+          openBountyShotsK={totals.openBountyShotsK}
+          hubOffline={hub.offline}
+          testPassed={kernelTests.passed}
+          testTotal={kernelTests.total}
+          jepaGeneration={slice.jepaGeneration}
+          onSelectTab={onSelectTab}
+          onOpenKernelTests={() => {
+            requestNeuralWorkspace('guardrails');
+            onSelectTab('neural');
+          }}
+        />
+      }
     >
       {children}
     </AgentsProofStudio>
@@ -918,7 +946,8 @@ export const ConnectedNeuralTab: React.FC<{
   onOpenCompiler: () => void;
   onRunStressAudit: () => void;
   onOpenFormalAudit?: () => void;
-}> = ({ activeMesh, meshNodes = [], onOpenCompiler, onRunStressAudit, onOpenFormalAudit }) => {
+  onOpenKernels?: () => void;
+}> = ({ activeMesh, meshNodes = [], onOpenCompiler, onRunStressAudit, onOpenFormalAudit, onOpenKernels }) => {
   const slice = useSimSelector(
     (s) => ({
       qasmSource: s.qasmSource,
@@ -982,6 +1011,7 @@ export const ConnectedNeuralTab: React.FC<{
         onOpenCompiler={onOpenCompiler}
         onRunStressAudit={onRunStressAudit}
         onOpenFormalAudit={onOpenFormalAudit}
+        onOpenKernels={onOpenKernels}
       />
     </Suspense>
   );

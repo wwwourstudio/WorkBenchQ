@@ -2969,6 +2969,7 @@ export default function App() {
                         setAuditTabRequest({ tab: 'proofs', seq: Date.now() });
                         handleSelectTab('audit');
                       }}
+                      onOpenKernels={() => handleSelectTab('kernels')}
                     />
                   </JepaModuleShell>
                 )}

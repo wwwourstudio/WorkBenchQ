@@ -15,6 +15,8 @@ interface AgentsProofStudioProps {
   chainValid: boolean;
   leanPassedLabel: string;
   leanAllPassed: boolean;
+  /** The live discovery loop (control room) shown under the stage strip. */
+  flywheel?: React.ReactNode;
   children: React.ReactNode;
 }
 
@@ -41,6 +43,7 @@ export const AgentsProofStudio: React.FC<AgentsProofStudioProps> = ({
   chainValid,
   leanPassedLabel,
   leanAllPassed,
+  flywheel,
   children,
 }) => {
   return (
@@ -124,6 +127,8 @@ export const AgentsProofStudio: React.FC<AgentsProofStudioProps> = ({
           </div>
         </div>
       </div>
+
+      {flywheel}
 
       {/* Active Stage Content — Single Canonical Page Frame */}
       <div

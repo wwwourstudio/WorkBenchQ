@@ -59,6 +59,8 @@ import { AgentJepaCommandCenter } from './AgentJepaCommandCenter';
 import { OpenAiMathJepaPanel } from './OpenAiMathJepaPanel';
 import { SimRouterPanel } from './neural/SimRouterPanel';
 import type { OpenAiMathCorpusState } from '../store/simulationStore';
+import { KernelTestsPanel } from './neural/KernelTestsPanel';
+import { onNeuralWorkspaceRequest, takePendingNeuralWorkspace } from '../lib/neuralWorkspaceBus.ts';
 import {
   Button,
   CodeBlock,
@@ -81,6 +83,8 @@ import {
 } from './StudioQirTelemetryModal';
 
 interface NeuralEngineViewProps {
+  /** Opens the Kernels of Truth hub. */
+  onOpenKernels?: () => void;
   qasmSource: string;
   solverResult: QuantumSolverResult;
   envelope: GateEnvelope;
@@ -124,7 +128,7 @@ type NeuralWorkspaceTab = 'train' | 'world_model' | 'kernels' | 'guardrails' | '
 const WORKSPACE_TABS: Array<{ id: NeuralWorkspaceTab; label: string; blurb: string; icon: React.ReactNode }> = [
   { id: 'train', label: 'Train', blurb: 'Teach a local agent and promote it only when it wins', icon: <BrainCircuit className="h-3.5 w-3.5" /> },
   { id: 'world_model', label: 'World model', blurb: 'Predict quantum state in latent space', icon: <Layers className="h-3.5 w-3.5" /> },
-  { id: 'kernels', label: 'Kernels', blurb: 'Stream compaction and GPU kernel benchmarks', icon: <Cpu className="h-3.5 w-3.5" /> },
+  { id: 'kernels', label: 'GPU kernels', blurb: 'Stream compaction and GPU kernel benchmarks', icon: <Cpu className="h-3.5 w-3.5" /> },
   { id: 'guardrails', label: 'Guardrails', blurb: 'Robustness bounds, SHA-256 attestations and noise checks', icon: <ShieldCheck className="h-3.5 w-3.5" /> },
   { id: 'simulate', label: 'Simulate', blurb: 'Route circuits in-browser, load reference Hamiltonians, estimate fault tolerance', icon: <Atom className="h-3.5 w-3.5" /> },
 ];
@@ -147,6 +151,7 @@ const KERNEL_MODES: Array<{ id: KernelPrecisionMode; label: string }> = [
 ];
 
 export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
+  onOpenKernels,
   qasmSource,
   solverResult,
   envelope,
@@ -184,7 +189,19 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
   onRunStressAudit,
   onOpenFormalAudit,
 }) => {
-  const [activeWorkspace, setActiveWorkspaceState] = useState<NeuralWorkspaceTab>(lastWorkspace);
+  const [activeWorkspace, setActiveWorkspaceState] = useState<NeuralWorkspaceTab>(() => {
+    const requested = takePendingNeuralWorkspace();
+    if (requested) lastWorkspace = requested;
+    return lastWorkspace;
+  });
+  useEffect(
+    () =>
+      onNeuralWorkspaceRequest((tab) => {
+        lastWorkspace = tab;
+        setActiveWorkspaceState(tab);
+      }),
+    [],
+  );
   const [qirModalOpen, setQirModalOpen] = useState(false);
   const setActiveWorkspace = (tab: NeuralWorkspaceTab) => {
     lastWorkspace = tab;
@@ -720,6 +737,7 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
         {/* ================================================================= */}
         {activeWorkspace === 'guardrails' && (
           <div className="space-y-5">
+            <KernelTestsPanel onOpenHub={onOpenKernels} />
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/[0.08] bg-[#181A21]/92 px-5 py-3.5">
               <div className="flex items-center gap-3">
                 {leanSuite.allPassed && analysis.torchLean.soundnessCertified ? (
