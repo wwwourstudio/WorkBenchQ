@@ -23,10 +23,10 @@ import {
   type Cents,
   type EscrowState,
 } from '../../src/engine/paymentsCore.ts';
-import { computeCustomBundlePricing, QPU_SYSTEM_BY_ID, type QpuCatalogSystem } from '../../src/engine/qpuCatalogAndPricing.ts';
+import { computeCustomBundlePricing, QPU_SYSTEM_BY_ID } from '../../src/engine/qpuCatalogAndPricing.ts';
 import { costForShots, MAX_SHOTS_PER_ORDER, spotAllInPer1kCents } from '../../src/engine/qpuMarket.ts';
 import { PAYG_TOKEN_PACKS, TIER_DEFINITIONS } from '../../src/config/tiers.ts';
-import type { BillingCycle, SubscriptionTier } from '../../src/types/workbench.ts';
+import type { BillingCycle, QpuCatalogSystem, SubscriptionTier } from '../../src/types/workbench.ts';
 import type { KernelBounty } from '../../src/engine/kernelsOfTruth.ts';
 import type { KernelStore, StoredKernel } from '../kernelsRouter.ts';
 import { PayPalError, type CaptureResult, type OrderLine, type PayPalClient } from './paypalClient.ts';

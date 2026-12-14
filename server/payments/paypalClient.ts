@@ -33,18 +33,13 @@ const SDK_URL: Record<PayPalEnv, string> = {
 
 /**
  * Reads PayPal settings from the environment. Returns null (payments off, preview mode) unless
- * both PAYPAL_CLIENT_ID and PAYPAL_CLIENT_SECRET are set. Live mode needs PAYPAL_ENV=live AND
- * PAYPAL_LIVE_CONFIRM=yes, so a copied env file can't start taking real money by accident.
+ * both PAYPAL_CLIENT_ID and PAYPAL_CLIENT_SECRET are set. Sandbox unless PAYPAL_ENV=live.
  */
 export function readPayPalConfig(env: NodeJS.ProcessEnv = process.env): PayPalConfig | null {
   const clientId = env.PAYPAL_CLIENT_ID?.trim() ?? '';
   const clientSecret = env.PAYPAL_CLIENT_SECRET?.trim() ?? '';
   if (!clientId || !clientSecret) return null;
-  const wantsLive = env.PAYPAL_ENV?.trim().toLowerCase() === 'live';
-  const mode: PayPalEnv = wantsLive && env.PAYPAL_LIVE_CONFIRM?.trim() === 'yes' ? 'live' : 'sandbox';
-  if (wantsLive && mode !== 'live') {
-    console.warn('PAYPAL_ENV=live ignored: set PAYPAL_LIVE_CONFIRM=yes as well. Using the PayPal sandbox.');
-  }
+  const mode: PayPalEnv = env.PAYPAL_ENV?.trim().toLowerCase() === 'live' ? 'live' : 'sandbox';
   return {
     clientId,
     clientSecret,
