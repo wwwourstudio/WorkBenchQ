@@ -48,6 +48,10 @@ import {
   STUDIO_MODULE_IDS,
 } from '../engine/jepaModuleRegistry';
 import { useJepaEvolutionSnapshot } from './JepaModuleShell';
+import {
+  StudioPanelExpandButton,
+  StudioQirTelemetryModal,
+} from './StudioQirTelemetryModal';
 
 export interface JepaReleasesViewProps {
   onInspectModule?: (moduleId: StudioModuleId) => void;
@@ -150,6 +154,7 @@ export const JepaReleasesView: React.FC<JepaReleasesViewProps> = ({
     | { kind: 'reset_baseline' }
   >(null);
   const [feedback, setFeedback] = useState<{ tone: 'ok' | 'err'; text: string } | null>(null);
+  const [qirModalTitle, setQirModalTitle] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const vaultMenuRef = useRef<HTMLDivElement | null>(null);
 
@@ -371,7 +376,7 @@ export const JepaReleasesView: React.FC<JepaReleasesViewProps> = ({
       : null;
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-3.5 sm:space-y-5">
       <input
         ref={fileInputRef}
         type="file"
@@ -382,7 +387,7 @@ export const JepaReleasesView: React.FC<JepaReleasesViewProps> = ({
 
       {/* Compact Studio Header + Single-Row Actions + 4-Metric Health Strip */}
       <section className="wb-studio-panel rounded-xl border border-white/[0.085] bg-[#181A21]/92">
-        <div className="flex flex-col gap-3 border-b border-white/[0.07] px-4 py-3.5 sm:px-5 xl:flex-row xl:items-center xl:justify-between">
+        <div className="flex flex-col gap-3 border-b border-white/[0.07] px-3.5 py-3 sm:px-5 sm:py-3.5 xl:flex-row xl:items-center xl:justify-between">
           <div className="min-w-0">
             <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
               <h1 className="font-display text-base sm:text-lg font-semibold tracking-tight text-white whitespace-nowrap">
@@ -471,6 +476,11 @@ export const JepaReleasesView: React.FC<JepaReleasesViewProps> = ({
               <RefreshCw className="h-3.5 w-3.5" />
               <span>Evolve All</span>
             </button>
+
+            <StudioPanelExpandButton
+              compact
+              onClick={() => setQirModalTitle('Releases & Backups')}
+            />
 
             {/* Compact Vault Tools Popover (eliminates 5-button wrapping) */}
             <div ref={vaultMenuRef} className="relative">
@@ -581,9 +591,9 @@ export const JepaReleasesView: React.FC<JepaReleasesViewProps> = ({
         {/* 4-Column Unboxed Hairline KPI Strip */}
         <div
           aria-label="Ledger Health and Vault Overview"
-          className="grid grid-cols-1 divide-y divide-white/[0.06] sm:grid-cols-2 sm:divide-y-0 xl:grid-cols-4 xl:divide-x"
+          className="grid grid-cols-2 divide-y divide-white/[0.06] sm:divide-y-0 xl:grid-cols-4 xl:divide-x"
         >
-          <div className="flex flex-col justify-between gap-1.5 px-4 py-3 sm:px-5">
+          <div className="flex flex-col justify-between gap-1.5 px-3 py-2.5 sm:px-5 sm:py-3">
             <div className="flex items-center justify-between gap-2">
               <span className="text-[11px] font-medium text-[#8E94A4]">Hash Chain Integrity</span>
               <button
@@ -794,12 +804,12 @@ export const JepaReleasesView: React.FC<JepaReleasesViewProps> = ({
               ))}
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2">
               <select
                 aria-label="Filter releases by module"
                 value={moduleFilter}
                 onChange={(e) => setModuleFilter(e.target.value as 'all' | JepaAnyModuleId)}
-                className="rounded-lg border border-white/[0.1] bg-[#111318] px-2.5 py-1.5 text-xs text-[#DCE0EA] focus:border-accent focus:outline-none"
+                className="min-h-[38px] sm:min-h-0 w-full sm:w-auto rounded-lg border border-white/[0.1] bg-[#111318] px-2.5 py-1.5 text-xs text-[#DCE0EA] focus:border-accent focus:outline-none"
               >
                 <option value="all">All Modules &amp; APIs</option>
                 {STUDIO_MODULE_IDS.map((id) => (
@@ -814,14 +824,14 @@ export const JepaReleasesView: React.FC<JepaReleasesViewProps> = ({
                 ))}
               </select>
 
-              <div className="relative">
+              <div className="relative w-full sm:w-auto">
                 <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#6F7586]" />
                 <input
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Search version, hash, param..."
-                  className="w-52 rounded-lg border border-white/[0.1] bg-[#111318] py-1.5 pl-8 pr-3 text-xs text-white placeholder-[#6D7384] focus:border-accent focus:outline-none"
+                  className="min-h-[38px] sm:min-h-0 w-full sm:w-52 rounded-lg border border-white/[0.1] bg-[#111318] py-1.5 pl-8 pr-3 text-xs text-white placeholder-[#6D7384] focus:border-accent focus:outline-none"
                 />
               </div>
             </div>
@@ -838,12 +848,19 @@ export const JepaReleasesView: React.FC<JepaReleasesViewProps> = ({
             <h2 className="text-xs font-semibold text-[#D6DAE4]">
               Release &amp; Backup Timeline
             </h2>
-            <span className="font-mono text-[11px] tabular-nums text-[#7E8494]">
-              {filteredReleases.length} shown
-            </span>
+            <div className="flex items-center gap-2">
+              <span className="font-mono text-[11px] tabular-nums text-[#7E8494]">
+                {filteredReleases.length} shown
+              </span>
+              <StudioPanelExpandButton
+                compact
+                label="QIR"
+                onClick={() => setQirModalTitle('Release & Backup Timeline')}
+              />
+            </div>
           </div>
 
-          <div className="max-h-[720px] divide-y divide-white/[0.06] overflow-y-auto">
+          <div className="max-h-[300px] lg:max-h-[720px] divide-y divide-white/[0.06] overflow-y-auto">
             {filteredReleases.length === 0 ? (
               <div className="px-4 py-12 text-center space-y-2">
                 <p className="text-xs text-[#888E9F]">No releases match the current filter.</p>
@@ -924,7 +941,7 @@ export const JepaReleasesView: React.FC<JepaReleasesViewProps> = ({
           ) : (
             <div className="flex flex-col divide-y divide-white/[0.08]">
               {/* Selected Release Header & Actions */}
-              <div className="p-5 space-y-4">
+              <div className="p-3.5 sm:p-5 space-y-3.5 sm:space-y-4">
                 <div className="space-y-2">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-2 font-mono text-xs tabular-nums">
@@ -989,6 +1006,11 @@ export const JepaReleasesView: React.FC<JepaReleasesViewProps> = ({
                         {copiedFlag === 'sha' ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
                         SHA
                       </button>
+                      <StudioPanelExpandButton
+                        compact
+                        label="QIR"
+                        onClick={() => setQirModalTitle(`Release ${selectedRelease.versionLabel}`)}
+                      />
                       <button
                         type="button"
                         onClick={() =>
@@ -1778,9 +1800,15 @@ export const JepaReleasesView: React.FC<JepaReleasesViewProps> = ({
                   Inspect live Q15 JEPA policies, canary watchers, or jump directly to any module workspace.
                 </p>
               </div>
-              <span className="font-mono text-[11px] tabular-nums text-[#8E94A4]">
-                {snapshot.totalGenerations} total gens · {ledgerStats.activeCanaries} active {ledgerStats.activeCanaries === 1 ? 'canary' : 'canaries'}
-              </span>
+              <div className="flex items-center gap-3">
+                <span className="font-mono text-[11px] tabular-nums text-[#8E94A4]">
+                  {snapshot.totalGenerations} total gens · {ledgerStats.activeCanaries} active {ledgerStats.activeCanaries === 1 ? 'canary' : 'canaries'}
+                </span>
+                <StudioPanelExpandButton
+                  compact
+                  onClick={() => setQirModalTitle('Live Studio Module Policies')}
+                />
+              </div>
             </div>
 
             <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-3">
@@ -1845,15 +1873,21 @@ export const JepaReleasesView: React.FC<JepaReleasesViewProps> = ({
                   Server-side Q15 JEPA profiles TTFB on SSE streams and completion latency on JSON routes while enforcing immutable rate limits and sandbox floors.
                 </p>
               </div>
-              <button
-                type="button"
-                disabled={serverCyclePending}
-                onClick={() => void handleServerCycle()}
-                className="inline-flex h-[34px] items-center gap-1.5 self-start rounded-lg border border-white/[0.11] bg-[#111318] px-3 text-xs font-medium text-[#D6DAE4] transition-colors hover:border-white/[0.22] hover:text-white disabled:opacity-50 whitespace-nowrap"
-              >
-                <Cpu className={`h-3.5 w-3.5 text-emphasis ${serverCyclePending ? 'animate-spin' : ''}`} />
-                {serverCyclePending ? 'Evaluating...' : 'Run Server Cycle'}
-              </button>
+              <div className="flex items-center gap-2 self-start">
+                <button
+                  type="button"
+                  disabled={serverCyclePending}
+                  onClick={() => void handleServerCycle()}
+                  className="inline-flex h-[34px] items-center gap-1.5 rounded-lg border border-white/[0.11] bg-[#111318] px-3 text-xs font-medium text-[#D6DAE4] transition-colors hover:border-white/[0.22] hover:text-white disabled:opacity-50 whitespace-nowrap"
+                >
+                  <Cpu className={`h-3.5 w-3.5 text-emphasis ${serverCyclePending ? 'animate-spin' : ''}`} />
+                  {serverCyclePending ? 'Evaluating...' : 'Run Server Cycle'}
+                </button>
+                <StudioPanelExpandButton
+                  compact
+                  onClick={() => setQirModalTitle('Backend Express API Telemetry')}
+                />
+              </div>
             </div>
 
         {snapshot.backendTelemetry ? (
@@ -1966,6 +2000,13 @@ export const JepaReleasesView: React.FC<JepaReleasesViewProps> = ({
       </section>
         </div>
       )}
+
+      <StudioQirTelemetryModal
+        open={qirModalTitle !== null}
+        onClose={() => setQirModalTitle(null)}
+        panelTitle={qirModalTitle ?? 'Releases & Backups'}
+        onOpenCompiler={onNavigateModule ? () => onNavigateModule('compiler') : undefined}
+      />
     </div>
   );
 };

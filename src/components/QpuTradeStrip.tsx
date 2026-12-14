@@ -43,13 +43,15 @@ const LOTS = [1000, 2000, 5000, 10000];
 const chip = (active: boolean) =>
   `min-h-[26px] rounded border px-2 font-mono text-[10.5px] tabular-nums whitespace-nowrap transition-colors ${
     active
-      ? 'border-line-strong bg-tint text-white'
-      : 'border-white/[0.08] bg-[#161922] text-[#9BA1B0] hover:border-accent hover:text-white'
+      ? 'border-white/30 bg-white/[0.12] text-white font-semibold'
+      : 'border-white/[0.08] bg-[#161922] text-[#9BA1B0] hover:border-white/25 hover:text-white'
   }`;
 const primaryBtn =
-  'inline-flex min-h-[34px] items-center justify-center gap-1.5 rounded-lg border border-line-strong bg-control px-2.5 text-xs font-semibold text-white whitespace-nowrap transition-colors hover:border-accent disabled:opacity-50';
+  'inline-flex min-h-[32px] items-center justify-center gap-1.5 rounded-lg border border-white/[0.14] bg-white/[0.06] px-2.5 text-xs font-semibold text-white whitespace-nowrap transition-colors hover:border-white/30 hover:bg-white/[0.12] disabled:opacity-50';
+const submitBtn =
+  'inline-flex min-h-[32px] items-center justify-center gap-1.5 rounded-lg bg-[#ff4d00] px-2.5 text-xs font-semibold text-white whitespace-nowrap transition-colors hover:bg-[#ff621f] disabled:opacity-50';
 const ghostBtn =
-  'inline-flex min-h-[34px] items-center justify-center rounded-lg border border-white/[0.12] bg-[#161922] px-2.5 text-xs font-medium text-[#C8CDD9] whitespace-nowrap transition-colors hover:border-accent hover:text-white disabled:opacity-50';
+  'inline-flex min-h-[32px] items-center justify-center rounded-lg border border-white/[0.09] bg-[#0A0C12] px-2.5 text-xs font-medium text-[#B8C0D0] whitespace-nowrap transition-colors hover:border-white/25 hover:text-white disabled:opacity-50';
 
 const k = (shots: number) => (shots % 1000 === 0 ? `${shots / 1000}k` : `${(shots / 1000).toFixed(1)}k`);
 
@@ -183,14 +185,13 @@ export const QpuTradeStrip: React.FC<QpuTradeStripProps> = ({
 
   return (
     <div className="border-t border-white/[0.07] pt-2.5" data-testid={`trade-${system.id}`}>
-      {/* Price ladder: what it costs now, cheapest resale, and what you would get selling */}
+      {/* Price ladder: spot, resale, bid and held on one fixed line */}
       <div className="mb-2 flex items-center justify-between gap-2 font-mono text-[10px] tabular-nums text-[#8B91A2]">
-        <span>
+        <span className="min-w-0 truncate">
           Spot <span className="text-fg">{formatUsd(book.spotPer1kCents)}</span>
           {book.resaleDiscountPct > 0 && (
             <>
               {' · '}Resale <span className="text-emerald-300">{formatUsd(book.bestAskPer1kCents)}</span>
-              <span className="text-emerald-300/80"> −{book.resaleDiscountPct}%</span>
             </>
           )}
           {bestBid && (
@@ -199,8 +200,8 @@ export const QpuTradeStrip: React.FC<QpuTradeStripProps> = ({
             </>
           )}
         </span>
-        <span className={held > 0 ? 'text-emerald-300' : ''}>
-          {held > 0 ? `${k(held)} held${listed > 0 ? ` · ${k(listed)} listed` : ''}` : 'none held'}
+        <span className={`shrink-0 ${held > 0 ? 'text-emerald-300' : ''}`}>
+          {held > 0 ? `${k(held)} held` : '0 held'}
         </span>
       </div>
 
@@ -399,7 +400,7 @@ export const QpuTradeStrip: React.FC<QpuTradeStripProps> = ({
                 </button>
                 {!(paid && mode === 'buy' && isSignedIn && !lockedByPlan) && <button
                   type="button"
-                  className={primaryBtn}
+                  className={submitBtn}
                   disabled={busy || (paid && mode === 'sell' && sellMode === 'now')}
                   onClick={() => void (mode === 'buy' ? confirmBuy() : confirmSell())}
                 >

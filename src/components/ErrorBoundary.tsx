@@ -69,6 +69,23 @@ export class ErrorBoundary extends React.Component<
 
   componentDidCatch(error: Error) {
     const raw = error?.message || '';
+    const isReactGraphMismatch =
+      raw.includes("Cannot read properties of null (reading 'useState')") ||
+      raw.includes("Cannot read properties of null (reading 'useContext')") ||
+      raw.includes('Invalid hook call');
+    if (isReactGraphMismatch) {
+      const reloadKey = 'workbench_react_module_reload_ts';
+      try {
+        const lastReload = Number(window.sessionStorage.getItem(reloadKey) || '0');
+        if (!lastReload || Date.now() - lastReload > 10_000) {
+          window.sessionStorage.setItem(reloadKey, String(Date.now()));
+          window.location.reload();
+          return;
+        }
+      } catch {
+        // Ignore sessionStorage restrictions in sandboxed iframes
+      }
+    }
     if (detectModuleFetchError(raw) && !this.state.autoRetried) {
       this.retryTimer = window.setTimeout(() => {
         this.setState({

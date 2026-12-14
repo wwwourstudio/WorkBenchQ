@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { CloudLightning, Play, RotateCcw, Shuffle, Zap } from 'lucide-react';
+import { CloudLightning, MessageSquare, Play, RotateCcw, Shuffle, Zap } from 'lucide-react';
 import {
   CHAOS_INTENSITY_PROFILES,
   type ChaosDrillFault,
@@ -12,6 +12,7 @@ interface MeshChaosDrillPanelProps {
   onRunDrill: (opts: { rounds: number; intensity: ChaosIntensity; seed: number }) => ChaosDrillResult | null;
   onBootstrap: () => Promise<void>;
   onReplayFault: (fault: ChaosDrillFault) => Promise<void>;
+  onShareToChat?: (result: ChaosDrillResult) => void;
 }
 
 const ROUND_OPTIONS = [12, 24, 48];
@@ -34,6 +35,7 @@ export const MeshChaosDrillPanel: React.FC<MeshChaosDrillPanelProps> = ({
   onRunDrill,
   onBootstrap,
   onReplayFault,
+  onShareToChat,
 }) => {
   const [intensity, setIntensity] = useState<ChaosIntensity>('storm');
   const [rounds, setRounds] = useState<number>(24);
@@ -77,32 +79,32 @@ export const MeshChaosDrillPanel: React.FC<MeshChaosDrillPanelProps> = ({
     : 1;
 
   return (
-    <section className="rounded-xl border border-white/[0.08] bg-[#151820] p-4 sm:p-5" aria-label="Chaos drill">
+    <section className="rounded-xl border border-white/[0.08] bg-[#13161E] p-4 sm:p-5" aria-label="Chaos drill">
       <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
         <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <CloudLightning className="h-4 w-4 text-emphasis" />
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-white">Chaos Drill</h2>
-            <span className="rounded border border-white/[0.08] px-1.5 py-0.5 font-mono text-[9.5px] text-[#8C919F]">
-              sandboxed · no tokens
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+            <CloudLightning className="h-4 w-4 text-emphasis shrink-0" />
+            <h2 className="text-sm font-semibold text-white">Chaos Drill</h2>
+            <span aria-hidden="true" className="text-white/20">·</span>
+            <span className="font-mono text-[11px] text-[#8C919F]">
+              Sandboxed · Zero token cost · Deterministic seed
             </span>
           </div>
-          <p className="mt-1 max-w-2xl text-[11.5px] leading-relaxed text-[#8C919F]">
-            Unleash a seeded storm of random Pauli X/Y/Z faults and bursts across every online QPU, let
-            the decoders fight back, and get a resilience grade. Runs on a copy of your mesh, so the
-            live register is untouched. Same seed, same storm.
+          <p className="mt-1 max-w-2xl text-xs leading-relaxed text-[#8C919F]">
+            Inject a seeded storm of Pauli X/Y/Z faults and bursts across every synced QPU, watch the
+            decoders recover round by round, and grade mesh resilience without mutating your live register.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <div role="group" aria-label="Storm intensity" className="inline-flex rounded-lg border border-white/[0.08] bg-[#101217] p-0.5">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div role="group" aria-label="Storm intensity" className="inline-flex rounded-lg border border-white/[0.08] bg-[#0F1117] p-0.5">
             {(Object.keys(CHAOS_INTENSITY_PROFILES) as ChaosIntensity[]).map((k) => (
               <button
                 key={k}
                 type="button"
                 aria-pressed={intensity === k}
                 onClick={() => setIntensity(k)}
-                className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors whitespace-nowrap ${
                   intensity === k ? 'bg-tint text-white' : 'text-[#8C919F] hover:text-white'
                 }`}
               >
@@ -110,14 +112,14 @@ export const MeshChaosDrillPanel: React.FC<MeshChaosDrillPanelProps> = ({
               </button>
             ))}
           </div>
-          <div role="group" aria-label="Rounds" className="inline-flex rounded-lg border border-white/[0.08] bg-[#101217] p-0.5 font-mono">
+          <div role="group" aria-label="Rounds" className="inline-flex rounded-lg border border-white/[0.08] bg-[#0F1117] p-0.5 font-mono tabular-nums">
             {ROUND_OPTIONS.map((n) => (
               <button
                 key={n}
                 type="button"
                 aria-pressed={rounds === n}
                 onClick={() => setRounds(n)}
-                className={`rounded-md px-2 py-1 text-[11px] transition-colors ${
+                className={`rounded-md px-2 py-1 text-[11px] transition-colors whitespace-nowrap ${
                   rounds === n ? 'bg-tint text-white' : 'text-[#8C919F] hover:text-white'
                 }`}
               >
@@ -125,14 +127,14 @@ export const MeshChaosDrillPanel: React.FC<MeshChaosDrillPanelProps> = ({
               </button>
             ))}
           </div>
-          <div className="inline-flex items-center gap-1 rounded-lg border border-white/[0.08] bg-[#101217] px-2 py-1 font-mono text-[11px] text-[#8C919F]">
-            <span>seed</span>
+          <div className="inline-flex items-center gap-1 rounded-lg border border-white/[0.08] bg-[#0F1117] px-2.5 py-1 font-mono text-[11px] text-[#8C919F]">
+            <span>Seed</span>
             <input
               type="number"
               value={seed}
               onChange={(e) => setSeed(Math.max(0, Math.floor(Number(e.target.value) || 0)))}
               aria-label="Storm seed"
-              className="w-20 bg-transparent text-white focus:outline-none"
+              className="w-20 bg-transparent text-white tabular-nums focus:outline-none"
             />
             <button
               type="button"
@@ -147,7 +149,7 @@ export const MeshChaosDrillPanel: React.FC<MeshChaosDrillPanelProps> = ({
             <button
               type="button"
               onClick={run}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-control px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-accent"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-control px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-accent whitespace-nowrap shrink-0"
             >
               {result ? <RotateCcw className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
               {result ? 'Run again' : 'Start storm'}
@@ -164,28 +166,28 @@ export const MeshChaosDrillPanel: React.FC<MeshChaosDrillPanelProps> = ({
                   setBootstrapping(false);
                 }
               }}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-control px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-accent disabled:opacity-60"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-control px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-accent disabled:opacity-60 whitespace-nowrap shrink-0"
             >
               <Zap className="h-3.5 w-3.5" />
-              {bootstrapping ? 'Bringing QPUs online…' : 'Bring QPUs online first'}
+              {bootstrapping ? 'Syncing QPUs…' : 'Sync Cluster QPUs'}
             </button>
           )}
         </div>
       </div>
 
       {!result ? (
-        <div className="mt-4 rounded-lg border border-dashed border-white/10 bg-[#101217] px-4 py-6 text-center text-xs text-[#8C919F]">
+        <div className="mt-4 rounded-lg border border-dashed border-white/[0.09] bg-[#0F1117] px-4 py-5 text-center text-xs text-[#8C919F]">
           {hasOnlineNodes
-            ? 'Pick an intensity and start the storm. Each round injects faults, then gives the decoders a few cycles to recover.'
-            : 'The drill needs at least one online QPU patch to attack.'}
+            ? 'Choose an intensity and round count, then click Start storm to grade cluster fault tolerance.'
+            : 'Sync at least one QPU patch above to run a sandboxed Chaos Drill across the cluster.'}
         </div>
       ) : (
         <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(240px,0.9fr)]">
-          <div className="rounded-lg border border-white/[0.06] bg-[#101217] p-3">
-            <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-wider text-[#787E8F]">
+          <div className="rounded-lg border border-white/[0.07] bg-[#0F1117] p-3.5">
+            <div className="flex items-center justify-between font-mono text-[11px] text-[#8C919F]">
               <span>Round timeline</span>
-              <span>
-                {revealed}/{result.rounds.length}
+              <span className="tabular-nums">
+                {revealed}/{result.rounds.length} rounds
               </span>
             </div>
             <div className="mt-2 flex h-24 items-end gap-[3px]" role="img" aria-label="Syndromes per round: peak after faults versus residual after decoding">
@@ -210,20 +212,20 @@ export const MeshChaosDrillPanel: React.FC<MeshChaosDrillPanelProps> = ({
                 );
               })}
             </div>
-            <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 font-mono text-[10px] text-[#8C919F]">
-              <span><span className="mr-1 inline-block h-2 w-2 rounded-sm bg-emerald-400/75" />healed</span>
-              <span><span className="mr-1 inline-block h-2 w-2 rounded-sm bg-[#9BA1B0]/80" />syndromes left open</span>
-              <span><span className="mr-1 inline-block h-2 w-2 rounded-sm bg-rose-400/85" />threshold breach</span>
-              <span><span className="mr-1 inline-block h-2 w-2 rounded-sm bg-white/[0.1]" />syndromes lit by the faults</span>
+            <div className="mt-2.5 flex flex-wrap gap-x-3.5 gap-y-1 font-mono text-[10.5px] text-[#8C919F]">
+              <span><span className="mr-1.5 inline-block h-2 w-2 rounded-sm bg-emerald-400/75" />Healed</span>
+              <span><span className="mr-1.5 inline-block h-2 w-2 rounded-sm bg-[#9BA1B0]/80" />Open syndromes</span>
+              <span><span className="mr-1.5 inline-block h-2 w-2 rounded-sm bg-rose-400/85" />Threshold breach</span>
+              <span><span className="mr-1.5 inline-block h-2 w-2 rounded-sm bg-white/[0.12]" />Initial defects</span>
             </div>
-            <div className="mt-2 max-h-28 space-y-0.5 overflow-y-auto font-mono text-[10.5px] text-[#8C919F]">
+            <div className="mt-2.5 max-h-28 space-y-1 overflow-y-auto border-t border-white/[0.06] pt-2 font-mono text-[10.5px] text-[#8C919F]">
               {[...shown].reverse().slice(0, 8).map((r) => (
                 <div key={r.round} className="flex justify-between gap-2">
                   <span className="truncate">
                     R{r.round} ·{' '}
                     {r.faults.map((f) => `${f.pauli}${f.burst > 1 ? `×${f.burst}` : ''}@${f.backendId}`).join(', ')}
                   </span>
-                  <span className={r.breachedNodes > 0 ? 'text-rose-300' : r.healed ? 'text-emerald-300' : ''}>
+                  <span className={r.breachedNodes > 0 ? 'text-rose-300 shrink-0' : r.healed ? 'text-emerald-300 shrink-0' : 'shrink-0'}>
                     {r.breachedNodes > 0 ? `${r.breachedNodes} breach` : r.healed ? 'healed' : `${r.syndromesAfter} syn`}
                   </span>
                 </div>
@@ -231,23 +233,23 @@ export const MeshChaosDrillPanel: React.FC<MeshChaosDrillPanelProps> = ({
             </div>
           </div>
 
-          <div className="flex flex-col justify-between gap-3 rounded-lg border border-white/[0.06] bg-[#101217] p-3">
+          <div className="flex flex-col justify-between gap-3 rounded-lg border border-white/[0.07] bg-[#0F1117] p-3.5">
             <div>
-              <div className="flex items-baseline justify-between">
-                <span className="font-mono text-[10px] uppercase tracking-wider text-[#787E8F]">Resilience</span>
-                <span className="font-mono text-[10px] text-[#6E7485]">seed {result.seed}</span>
+              <div className="flex items-baseline justify-between font-mono text-[11px] text-[#8C919F]">
+                <span>Resilience grade</span>
+                <span className="tabular-nums text-[#6E7485]">Seed {result.seed}</span>
               </div>
               <div className="mt-1 flex items-baseline gap-3">
                 <span className={`font-display text-4xl font-semibold ${done ? 'text-white' : 'text-[#6E7485]'}`}>
                   {done ? result.grade : '…'}
                 </span>
                 <span className="font-mono text-sm tabular-nums text-[#D6DAE6]">
-                  {done ? `${result.survivalPct}% survival` : 'storm in progress'}
+                  {done ? `${result.survivalPct}% survival` : 'Storm in progress'}
                 </span>
               </div>
-              {done && <p className="mt-1 text-[11.5px] leading-relaxed text-[#B6BCCB]">{GRADE_COPY[result.grade]}</p>}
+              {done && <p className="mt-1 text-xs leading-relaxed text-[#B6BCCB]">{GRADE_COPY[result.grade]}</p>}
             </div>
-            <dl className="grid grid-cols-2 gap-2 font-mono text-[10.5px] tabular-nums">
+            <dl className="grid grid-cols-2 gap-2 font-mono text-[11px] tabular-nums">
               <div>
                 <dt className="text-[#787E8F]">Faults</dt>
                 <dd className="text-white">{result.totalFaults}</dd>
@@ -266,27 +268,41 @@ export const MeshChaosDrillPanel: React.FC<MeshChaosDrillPanelProps> = ({
               </div>
               <div className="col-span-2">
                 <dt className="text-[#787E8F]">Weakest link</dt>
-                <dd className="truncate text-white">{result.weakestBackendId ?? 'none breached'}</dd>
+                <dd className="truncate text-white">{result.weakestBackendId ?? 'None breached'}</dd>
               </div>
             </dl>
-            {done && worstRound && worstRound.faults[0] && (
-              <button
-                type="button"
-                disabled={replaying}
-                onClick={async () => {
-                  setReplaying(true);
-                  try {
-                    await onReplayFault(worstRound.faults[0]);
-                  } finally {
-                    setReplaying(false);
-                  }
-                }}
-                title="Inject the worst round's first fault into the live mesh (billed like a normal fault)"
-                className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#151820] px-3 py-1.5 text-xs text-[#D6DAE6] transition-colors hover:border-accent/60 hover:text-white disabled:opacity-60"
-              >
-                <Zap className="h-3.5 w-3.5" />
-                {replaying ? 'Injecting…' : `Replay worst fault on live mesh (R${worstRound.round})`}
-              </button>
+            {done && (
+              <div className="flex flex-col gap-1.5">
+                {worstRound && worstRound.faults[0] && (
+                  <button
+                    type="button"
+                    disabled={replaying}
+                    onClick={async () => {
+                      setReplaying(true);
+                      try {
+                        await onReplayFault(worstRound.faults[0]);
+                      } finally {
+                        setReplaying(false);
+                      }
+                    }}
+                    title="Inject the worst round's first fault into the live mesh (billed like a normal fault)"
+                    className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#151820] px-3 py-1.5 text-xs text-[#D6DAE6] transition-colors hover:border-accent/60 hover:text-white disabled:opacity-60 whitespace-nowrap"
+                  >
+                    <Zap className="h-3.5 w-3.5" />
+                    {replaying ? 'Injecting…' : `Replay worst fault (R${worstRound.round})`}
+                  </button>
+                )}
+                {onShareToChat && (
+                  <button
+                    type="button"
+                    onClick={() => onShareToChat(result)}
+                    className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#151820] px-3 py-1.5 text-xs text-[#C8CCD8] transition-colors hover:text-white whitespace-nowrap"
+                  >
+                    <MessageSquare className="h-3.5 w-3.5 text-emphasis" />
+                    Diagnose Grade {result.grade} in Chat
+                  </button>
+                )}
+              </div>
             )}
           </div>
         </div>

@@ -47,7 +47,7 @@ export const AgentsProofStudio: React.FC<AgentsProofStudioProps> = ({
     <div className="flex flex-col">
       {/* Unified Agents & Proof Pipeline Navigation Strip (matches QuantumComputeStudio) */}
       <div className="border-b border-white/[0.07] bg-[#0F1117]/95">
-        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-2 px-4 py-2 sm:px-6">
+        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-2 px-3 py-1.5 sm:px-6 sm:py-2">
           <nav
             aria-label="Agents and Proof workflow stages"
             className="no-scrollbar flex min-w-0 flex-1 items-center gap-1 overflow-x-auto"
@@ -61,7 +61,7 @@ export const AgentsProofStudio: React.FC<AgentsProofStudioProps> = ({
                   type="button"
                   onClick={() => onSelectTab(stage.id)}
                   aria-current={isActive ? 'step' : undefined}
-                  className={`inline-flex min-h-[34px] shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium whitespace-nowrap transition-colors ${
+                  className={`inline-flex min-h-[38px] sm:min-h-[34px] shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium whitespace-nowrap transition-colors ${
                     isActive
                       ? 'border-line-strong bg-control text-white'
                       : 'border-transparent bg-transparent text-[#9BA1B0] hover:border-white/[0.08] hover:bg-white/[0.04] hover:text-white'
@@ -108,11 +108,18 @@ export const AgentsProofStudio: React.FC<AgentsProofStudioProps> = ({
               type="button"
               disabled={stressRunning}
               onClick={onQuickRunStress}
-              className="inline-flex min-h-[32px] shrink-0 items-center gap-1.5 rounded-lg border border-line-strong bg-tint px-2.5 font-sans text-xs font-medium text-emphasis whitespace-nowrap transition-colors hover:bg-accent hover:text-white disabled:opacity-60"
+              className="inline-flex min-h-[38px] sm:min-h-[32px] shrink-0 items-center gap-1.5 rounded-lg border border-line-strong bg-tint px-2.5 font-sans text-xs font-medium text-emphasis whitespace-nowrap transition-colors hover:bg-accent hover:text-white disabled:opacity-60"
               title="Jump to Stress Lab and run 200,000-trial Monte Carlo verification"
             >
               <Zap className="h-3.5 w-3.5 shrink-0" />
-              <span>{stressRunning ? `Stress ${stressProgress}%` : 'Run 200k Stress'}</span>
+              {stressRunning ? (
+                <span>Stress {stressProgress}%</span>
+              ) : (
+                <>
+                  <span className="sm:hidden">200k Stress</span>
+                  <span className="hidden sm:inline">Run 200k Stress</span>
+                </>
+              )}
             </button>
           </div>
         </div>
@@ -121,7 +128,7 @@ export const AgentsProofStudio: React.FC<AgentsProofStudioProps> = ({
       {/* Active Stage Content — Single Canonical Page Frame */}
       <div
         key={activeTab}
-        className="wb-stage-enter mx-auto w-full max-w-[1440px] px-4 py-5 sm:px-6 sm:py-6"
+        className="wb-stage-enter mx-auto w-full max-w-[1440px] px-3 py-3 sm:px-6 sm:py-6"
       >
         {children}
       </div>

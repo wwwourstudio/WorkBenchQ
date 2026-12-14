@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Play, FileCode } from 'lucide-react';
+import { ArrowUpRight, Play, FileCode } from 'lucide-react';
 import {
   ROUTER_EXAMPLES,
   geometryLabel,
@@ -27,7 +27,10 @@ function routeBadge(c: ComponentReport): { label: string; tone: Tone } {
  * Router panel: splits a circuit into parts and runs every part the browser can handle exactly.
  * Runs in a Web Worker; falls back to the main thread if workers are unavailable.
  */
-export const SimRouterPanel: React.FC<{ composerQasm?: string }> = ({ composerQasm }) => {
+export const SimRouterPanel: React.FC<{
+  composerQasm?: string;
+  onLoadQasmToComposer?: (qasm: string) => void;
+}> = ({ composerQasm, onLoadQasmToComposer }) => {
   const [exampleId, setExampleId] = useState<string>(ROUTER_EXAMPLES[0].id);
   const [qasm, setQasm] = useState<string>(ROUTER_EXAMPLES[0].qasm);
   const [shots, setShots] = useState<number>(256);
@@ -126,17 +129,29 @@ export const SimRouterPanel: React.FC<{ composerQasm?: string }> = ({ composerQa
             }}
             className="h-48 w-full resize-y rounded-lg border border-white/[0.08] bg-[#111319] p-3 font-mono text-[11.5px] leading-relaxed text-[#D6DAE6] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/70"
           />
-          <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <Segmented
               ariaLabel="Shots"
               mono
+              size="sm"
               value={shots}
               onChange={setShots}
               options={SHOT_OPTIONS.map((s) => ({ value: s, label: `${s} shots` }))}
             />
-            <Button variant="primary" icon={<Play className="h-3.5 w-3.5" />} busy={busy} onClick={run}>
-              Route and run
-            </Button>
+            <div className="flex items-center gap-1.5">
+              {onLoadQasmToComposer && (
+                <Button
+                  size="sm"
+                  icon={<ArrowUpRight className="h-3.5 w-3.5" />}
+                  onClick={() => onLoadQasmToComposer(qasm)}
+                >
+                  Open in Composer
+                </Button>
+              )}
+              <Button size="sm" variant="primary" icon={<Play className="h-3.5 w-3.5" />} busy={busy} onClick={run}>
+                Route and run
+              </Button>
+            </div>
           </div>
         </div>
 

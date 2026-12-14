@@ -49,6 +49,11 @@ import {
 } from '../engine/deepmindAudit';
 import { FormalProofGraphAuditor } from './FormalProofGraphAuditor';
 import { SweepsCliPanel } from './SweepsCliPanel';
+import {
+  StudioPanelExpandButton,
+  StudioQirTelemetryModal,
+} from './StudioQirTelemetryModal';
+import { MobileAccordion } from './mobile/MobilePrimitives';
 
 
 /** Text for a window's Groth16 receipt; only `verified` means a proof checked. */
@@ -106,6 +111,7 @@ interface AuditStressViewProps {
   onLoadTraceTiles?: (loaded: TileFrame4D[], sourceLabel: string) => void;
   onResetTrace?: () => void;
   requestedSubTab?: { tab: AuditSubTab; seq: number } | null;
+  onOpenCompiler?: () => void;
 }
 
 const CATEGORY_LABELS: Record<'all' | LeanTheoremCategory, string> = {
@@ -145,6 +151,7 @@ export const AuditStressView: React.FC<AuditStressViewProps> = ({
   onLoadTraceTiles,
   onResetTrace,
   requestedSubTab = null,
+  onOpenCompiler,
 }) => {
   // Consolidated 3-stage verification tabs + clean sub-mode toggles
   const [activeSubTab, setActiveSubTab] = useState<AuditSubTab>(() =>
@@ -152,6 +159,7 @@ export const AuditStressView: React.FC<AuditStressViewProps> = ({
   );
   const [proofMode, setProofMode] = useState<ProofSubMode>('theorems');
   const [stressMode, setStressMode] = useState<StressSubMode>('monte_carlo');
+  const [qirModalTitle, setQirModalTitle] = useState<string | null>(null);
   const prevStressRunningRef = useRef(stressRunning);
 
   useEffect(() => {
@@ -422,10 +430,10 @@ export const AuditStressView: React.FC<AuditStressViewProps> = ({
       : null;
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-3.5 sm:space-y-5">
       {/* Compact Studio Header + Consolidated 3-Tab Switcher + 4-Metric Telemetry Strip */}
       <section className="wb-studio-panel overflow-hidden rounded-xl border border-white/[0.085] bg-[#181A21]/92">
-        <div className="flex flex-col gap-3 border-b border-white/[0.07] px-4 py-3.5 sm:px-5 lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex flex-col gap-3 border-b border-white/[0.07] px-3.5 py-3 sm:px-5 sm:py-3.5 lg:flex-row lg:items-center lg:justify-between">
           <div className="min-w-0">
             <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
               <h1 className="font-display text-base sm:text-lg font-semibold tracking-tight text-white whitespace-nowrap">
@@ -440,39 +448,45 @@ export const AuditStressView: React.FC<AuditStressViewProps> = ({
             </p>
           </div>
 
-          <div
-            role="tablist"
-            aria-label="Proof and verification workspaces"
-            className="no-scrollbar inline-flex w-full sm:w-auto flex-nowrap items-center gap-0.5 overflow-x-auto rounded-lg border border-white/[0.09] bg-[#111319] p-0.5 shrink-0"
-          >
-            {(
-              [
-                { id: 'proofs', label: 'Formal Proofs' },
-                { id: 'stress', label: stressRunning ? `Stress (${stressProgress}%)` : 'Stress & Integrity' },
-                { id: 'sweeps', label: 'Sweeps & CLI' },
-              ] as const
-            ).map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                aria-selected={activeSubTab === tab.id}
-                onClick={() => setActiveSubTab(tab.id)}
-                className={`rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
-                  activeSubTab === tab.id
-                    ? 'bg-control text-white'
-                    : 'text-[#9BA1B0] hover:bg-white/[0.05] hover:text-white'
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <div
+              role="tablist"
+              aria-label="Proof and verification workspaces"
+              className="no-scrollbar inline-flex w-full sm:w-auto flex-nowrap items-center gap-0.5 overflow-x-auto rounded-lg border border-white/[0.09] bg-[#111319] p-0.5 shrink-0"
+            >
+              {(
+                [
+                  { id: 'proofs', label: 'Formal Proofs' },
+                  { id: 'stress', label: stressRunning ? `Stress (${stressProgress}%)` : 'Stress & Integrity' },
+                  { id: 'sweeps', label: 'Sweeps & CLI' },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={activeSubTab === tab.id}
+                  onClick={() => setActiveSubTab(tab.id)}
+                  className={`rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
+                    activeSubTab === tab.id
+                      ? 'bg-control text-white'
+                      : 'text-[#9BA1B0] hover:bg-white/[0.05] hover:text-white'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+            <StudioPanelExpandButton
+              compact
+              onClick={() => setQirModalTitle('Proof, Sweeps & Stress')}
+            />
           </div>
         </div>
 
         {/* 4-Metric Hairline Telemetry Strip */}
         <div className="grid grid-cols-2 divide-y divide-white/[0.06] font-mono tabular-nums sm:divide-y-0 lg:grid-cols-4 lg:divide-x">
-          <div className="min-w-0 px-4 py-3 sm:px-5">
+          <div className="min-w-0 px-3 py-2.5 sm:px-5 sm:py-3">
             <div className="text-[11px] text-[#8E8E98]">Lean 4 Theorems</div>
             <div className={`mt-0.5 truncate text-sm font-semibold ${leanSuite.allPassed ? 'text-emerald-400' : 'text-rose-400'}`}>
               {leanSuite.passedCount}/{leanSuite.totalCount} verified
@@ -482,7 +496,7 @@ export const AuditStressView: React.FC<AuditStressViewProps> = ({
             </div>
           </div>
 
-          <div className="min-w-0 px-4 py-3 sm:px-5">
+          <div className="min-w-0 px-3 py-2.5 sm:px-5 sm:py-3">
             <div className="text-[11px] text-[#8E8E98]">Federated Statechain</div>
             <div className={`mt-0.5 truncate text-sm font-semibold ${anyFaultActive ? 'text-rose-400' : 'text-emerald-400'}`}>
               {anyFaultActive ? 'Fault Detected' : '3/3 Synced'}
@@ -492,7 +506,7 @@ export const AuditStressView: React.FC<AuditStressViewProps> = ({
             </div>
           </div>
 
-          <div className="min-w-0 px-4 py-3 sm:px-5">
+          <div className="min-w-0 px-3 py-2.5 sm:px-5 sm:py-3">
             <div className="text-[11px] text-[#8E8E98]">200k Stress &amp; Freivalds</div>
             <div className="mt-0.5 truncate text-sm font-semibold text-white">
               {stressRunning
@@ -506,7 +520,7 @@ export const AuditStressView: React.FC<AuditStressViewProps> = ({
             </div>
           </div>
 
-          <div className="min-w-0 px-4 py-3 sm:px-5">
+          <div className="min-w-0 px-3 py-2.5 sm:px-5 sm:py-3">
             <div className="text-[11px] text-[#8E8E98]">SEQ:HASH Journal</div>
             <div className={`mt-0.5 truncate text-sm font-semibold ${journalCheck.valid ? 'text-white' : 'text-rose-400'}`}>
               {displayedJournal.length} entries · {journalCheck.valid ? 'Intact' : 'Tampered'}
@@ -606,9 +620,9 @@ export const AuditStressView: React.FC<AuditStressViewProps> = ({
             {/* LEFT COLUMN (5 cols): Scannable Theorem List + Global #print axioms Footprint */}
             <div className="rounded-xl border border-white/[0.085] bg-[#161820] lg:col-span-5">
               {/* Category Filter Strip */}
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] px-5 py-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] px-3.5 py-3 sm:px-5 sm:py-3.5">
                 <span className="text-xs font-semibold text-white">Formal Theorems</span>
-                <div className="flex flex-wrap items-center gap-1">
+                <div className="no-scrollbar flex flex-nowrap sm:flex-wrap items-center gap-1 overflow-x-auto">
                   {(['all', 'q15_bounds', 'closed_loop', 'analysis'] as const).map((cat) => (
                     <button
                       key={cat}
@@ -627,7 +641,7 @@ export const AuditStressView: React.FC<AuditStressViewProps> = ({
               </div>
 
               {/* Clean Hairline Theorem Rows */}
-              <div className="divide-y divide-white/[0.06]">
+              <div className="max-h-[280px] lg:max-h-none divide-y divide-white/[0.06] overflow-y-auto">
                 {filteredEvaluations.map((ev) => {
                   const isSelected = ev.theorem.id === activeEvaluation.theorem.id;
                   const axiomSummary = !ev.axiomClean
@@ -680,77 +694,86 @@ export const AuditStressView: React.FC<AuditStressViewProps> = ({
               </div>
 
               {/* Global #print axioms Footprint Ledger */}
-              <div className="border-t border-white/[0.08] px-5 py-4">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-white">
-                    Global #print axioms Footprint
-                  </span>
-                  <span className="font-mono text-[11px] tabular-nums text-[#8E8E98]">
-                    {leanSuite.totalCount} checked
-                  </span>
-                </div>
+              <div className="border-t border-white/[0.08] md:px-5 md:py-4">
+                <MobileAccordion
+                  title="Global #print axioms Footprint"
+                  summary={`${leanSuite.totalCount} checked`}
+                  desktopExpanded
+                  defaultOpen={false}
+                >
+                  <div className="px-3.5 py-3 md:p-0">
+                    <div className="hidden md:flex items-center justify-between">
+                      <span className="text-xs font-semibold text-white">
+                        Global #print axioms Footprint
+                      </span>
+                      <span className="font-mono text-[11px] tabular-nums text-[#8E8E98]">
+                        {leanSuite.totalCount} checked
+                      </span>
+                    </div>
 
-                <div className="mt-3 divide-y divide-white/[0.06] font-mono text-[11px] tabular-nums">
-                  {leanSuite.axiomLedger.map((ax) => {
-                    const isViolation = !ax.allowed && ax.usedByCount > 0;
-                    return (
-                      <div
-                        key={ax.name}
-                        className="flex items-center justify-between gap-3 py-2"
-                      >
-                        <div className="min-w-0">
+                    <div className="md:mt-3 divide-y divide-white/[0.06] font-mono text-[11px] tabular-nums">
+                      {leanSuite.axiomLedger.map((ax) => {
+                        const isViolation = !ax.allowed && ax.usedByCount > 0;
+                        return (
                           <div
-                            className={
-                              isViolation
-                                ? 'font-semibold text-rose-400'
-                                : ax.allowed
-                                ? 'text-white'
-                                : 'text-emerald-400'
-                            }
+                            key={ax.name}
+                            className="flex items-center justify-between gap-3 py-2"
                           >
-                            {ax.name}
+                            <div className="min-w-0">
+                              <div
+                                className={
+                                  isViolation
+                                    ? 'font-semibold text-rose-400'
+                                    : ax.allowed
+                                    ? 'text-white'
+                                    : 'text-emerald-400'
+                                }
+                              >
+                                {ax.name}
+                              </div>
+                              <div className="truncate font-sans text-[11px] text-[#8E8E98]">
+                                {ax.role}
+                              </div>
+                            </div>
+                            <div className="shrink-0 text-right">
+                              <div
+                                className={
+                                  isViolation
+                                    ? 'font-semibold text-rose-400'
+                                    : !ax.allowed
+                                    ? 'text-emerald-400'
+                                    : 'text-[#D4D4DC]'
+                                }
+                              >
+                                {isViolation
+                                  ? `BLOCKED (${ax.usedByCount})`
+                                  : !ax.allowed
+                                  ? '0 Detected'
+                                  : `${ax.usedByCount}/${leanSuite.totalCount}`}
+                              </div>
+                              <div className="text-[10px] text-[#6B6B76]">
+                                {ax.allowed ? 'Standard' : 'Forbidden'}
+                              </div>
+                            </div>
                           </div>
-                          <div className="truncate font-sans text-[11px] text-[#8E8E98]">
-                            {ax.role}
-                          </div>
-                        </div>
-                        <div className="shrink-0 text-right">
-                          <div
-                            className={
-                              isViolation
-                                ? 'font-semibold text-rose-400'
-                                : !ax.allowed
-                                ? 'text-emerald-400'
-                                : 'text-[#D4D4DC]'
-                            }
-                          >
-                            {isViolation
-                              ? `BLOCKED (${ax.usedByCount})`
-                              : !ax.allowed
-                              ? '0 Detected'
-                              : `${ax.usedByCount}/${leanSuite.totalCount}`}
-                          </div>
-                          <div className="text-[10px] text-[#6B6B76]">
-                            {ax.allowed ? 'Standard' : 'Forbidden'}
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </MobileAccordion>
               </div>
             </div>
 
             {/* RIGHT COLUMN (7 cols): Active Theorem Witness, Proof & #print axioms, Live Bounds Sandbox */}
             <div className="rounded-xl border border-white/[0.085] bg-[#161820] lg:col-span-7">
               {/* Selected Theorem Title & Plain-English Guarantee */}
-              <div className="border-b border-white/[0.08] px-6 py-5">
+              <div className="border-b border-white/[0.08] px-3.5 py-4 sm:px-6 sm:py-5">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
                     <div className="font-mono text-[11px] text-emphasis">
                       {activeEvaluation.theorem.module}.{activeEvaluation.theorem.name}
                     </div>
-                    <h3 className="mt-1 font-display text-lg font-semibold text-white">
+                    <h3 className="mt-1 font-display text-base sm:text-lg font-semibold text-white">
                       {activeEvaluation.theorem.title}
                     </h3>
                   </div>
@@ -776,7 +799,7 @@ export const AuditStressView: React.FC<AuditStressViewProps> = ({
 
                 {/* Live Runtime Witness Readout (3-column hairline grid) */}
                 <div className="mt-4 grid grid-cols-1 gap-px overflow-hidden rounded-lg border border-white/[0.08] bg-white/[0.08] sm:grid-cols-3 font-mono tabular-nums">
-                  <div className="bg-[#111319] px-4 py-3">
+                  <div className="bg-[#111319] px-3.5 py-2.5 sm:px-4 sm:py-3">
                     <div className="text-[10.5px] text-[#8E8E98]">
                       {activeEvaluation.observedLabel}
                     </div>
@@ -784,7 +807,7 @@ export const AuditStressView: React.FC<AuditStressViewProps> = ({
                       {activeEvaluation.observedValue}
                     </div>
                   </div>
-                  <div className="bg-[#111319] px-4 py-3">
+                  <div className="bg-[#111319] px-3.5 py-2.5 sm:px-4 sm:py-3">
                     <div className="text-[10.5px] text-[#8E8E98]">
                       {activeEvaluation.boundLabel}
                     </div>
@@ -792,7 +815,7 @@ export const AuditStressView: React.FC<AuditStressViewProps> = ({
                       {activeEvaluation.boundValue}
                     </div>
                   </div>
-                  <div className="bg-[#111319] px-4 py-3">
+                  <div className="bg-[#111319] px-3.5 py-2.5 sm:px-4 sm:py-3">
                     <div className="text-[10.5px] text-[#8E8E98]">Live Margin &amp; Axiom Gate</div>
                     <div
                       className={`mt-1 text-xs font-medium ${
@@ -806,8 +829,8 @@ export const AuditStressView: React.FC<AuditStressViewProps> = ({
               </div>
 
               {/* Inspector Mode Tabs */}
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] px-6 py-3">
-                <div className="flex items-center gap-1">
+              <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-white/[0.08] px-3.5 py-2.5 sm:px-6 sm:py-3">
+                <div className="no-scrollbar flex flex-nowrap items-center gap-1 overflow-x-auto">
                   {(
                     [
                       { id: 'proof_axioms', label: 'Proof & #print axioms' },
@@ -1215,7 +1238,7 @@ export const AuditStressView: React.FC<AuditStressViewProps> = ({
           {stressMode === 'monte_carlo' && (
             <div className="space-y-5">
               {/* 200,000-Trial Heavy-Tail Monte Carlo Lab + Closed-Loop Auto-Distiller (Promoted First) */}
-              <div className="wb-studio-panel rounded-xl border border-white/[0.085] bg-[#181A21]/92 p-5">
+              <div className="wb-studio-panel rounded-xl border border-white/[0.085] bg-[#181A21]/92 p-3.5 sm:p-5">
                 <div className="flex flex-wrap items-center justify-between gap-4">
                   <div>
                     <h2 className="font-display text-base font-semibold text-white">
@@ -1247,6 +1270,11 @@ export const AuditStressView: React.FC<AuditStressViewProps> = ({
                     >
                       Auto-Distill &amp; Re-Verify (Gen {distillationGen})
                     </button>
+
+                    <StudioPanelExpandButton
+                      compact
+                      onClick={() => setQirModalTitle('200k Adversarial Stress & Distiller')}
+                    />
                   </div>
                 </div>
 
@@ -1348,7 +1376,13 @@ export const AuditStressView: React.FC<AuditStressViewProps> = ({
               </div>
 
               {/* 3-Node Federated Causal Statechain + Fault Injection */}
-              <div className="wb-studio-panel rounded-xl border border-white/[0.085] bg-[#181A21]/92 p-5">
+              <MobileAccordion
+                title="3-Node Federated Causal PQC Statechain"
+                summary={anyFaultActive ? 'Fault detected' : '3/3 synced'}
+                desktopExpanded
+                defaultOpen={false}
+              >
+              <div className="wb-studio-panel rounded-xl border border-white/[0.085] bg-[#181A21]/92 p-3.5 sm:p-5">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <h2 className="font-display text-base font-semibold text-white">
@@ -1386,6 +1420,10 @@ export const AuditStressView: React.FC<AuditStressViewProps> = ({
                         <span>Rollback &amp; Recover</span>
                       </button>
                     )}
+                    <StudioPanelExpandButton
+                      compact
+                      onClick={() => setQirModalTitle('3-Node Federated Statechain')}
+                    />
                   </div>
                 </div>
 
@@ -1485,6 +1523,7 @@ export const AuditStressView: React.FC<AuditStressViewProps> = ({
                   </table>
                 </div>
               </div>
+              </MobileAccordion>
             </div>
           )}
 
@@ -1521,6 +1560,10 @@ export const AuditStressView: React.FC<AuditStressViewProps> = ({
                   >
                     Inject 1-Bit Tamper
                   </button>
+                  <StudioPanelExpandButton
+                    compact
+                    onClick={() => setQirModalTitle('Rust/Wasm Parity & Freivalds')}
+                  />
                 </div>
               </div>
 
@@ -1752,7 +1795,7 @@ export const AuditStressView: React.FC<AuditStressViewProps> = ({
                   Live audit against QuantumComputation (QHL + classical variables), QuantumComputationSpecs, and open-source github.com/google-deepmind repositories.
                 </p>
               </div>
-              <div className="flex flex-wrap items-center gap-2 font-mono text-xs tabular-nums text-[#D4D4DC]">
+              <div className="flex flex-wrap items-center gap-3 font-mono text-xs tabular-nums text-[#D4D4DC]">
                 <span className="text-emerald-400">{deepmindAudit.alignedCount} Aligned</span>
                 <span aria-hidden="true" className="text-[#6B6B76]">·</span>
                 <span className="text-emphasis">{deepmindAudit.partialCount} Partial Port</span>
@@ -1760,6 +1803,10 @@ export const AuditStressView: React.FC<AuditStressViewProps> = ({
                 <span className="text-amber-400">{deepmindAudit.advisoryCount} Advisory</span>
                 <span aria-hidden="true" className="text-[#6B6B76]">·</span>
                 <span className="text-white">Readiness {deepmindAudit.overallScorePct}%</span>
+                <StudioPanelExpandButton
+                  compact
+                  onClick={() => setQirModalTitle('DeepMind FQC Ecosystem Audit')}
+                />
               </div>
             </div>
 
@@ -1795,7 +1842,7 @@ export const AuditStressView: React.FC<AuditStressViewProps> = ({
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.06] pt-4">
-              <div className="flex flex-wrap items-center gap-1 rounded-lg bg-white/[0.04] p-1">
+              <div className="no-scrollbar flex w-full sm:w-auto flex-nowrap sm:flex-wrap items-center gap-1 overflow-x-auto rounded-lg bg-white/[0.04] p-1">
                 {(
                   [
                     { id: 'all', label: `All (${DEEPMIND_ECOSYSTEM_REPOS.length})` },
@@ -1925,6 +1972,13 @@ export const AuditStressView: React.FC<AuditStressViewProps> = ({
           onResetTrace={() => onResetTrace?.()}
         />
       )}
+
+      <StudioQirTelemetryModal
+        open={qirModalTitle !== null}
+        onClose={() => setQirModalTitle(null)}
+        panelTitle={qirModalTitle ?? 'Proof, Sweeps & Stress'}
+        onOpenCompiler={onOpenCompiler}
+      />
     </div>
   );
 };

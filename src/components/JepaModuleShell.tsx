@@ -194,13 +194,11 @@ export const JepaModuleShell: React.FC<JepaModuleShellProps> = ({
           </Profiler>
         </ModuleErrorBoundary>
 
-        {/* Pinned bottom-right JEPA icon trigger — shown only on the Chat page */}
+        {/* Pinned bottom-right JEPA icon trigger — desktop only on Chat (mobile accesses JEPA via More sheet) */}
         {moduleId === 'chat' && (
           <div
-            className={`fixed right-4 z-20 ${
-              compactFooter
-                ? 'bottom-[calc(4.5rem+env(safe-area-inset-bottom))] md:bottom-4'
-                : 'bottom-[calc(4.75rem+env(safe-area-inset-bottom))] md:bottom-4'
+            className={`hidden md:block fixed right-4 z-20 ${
+              compactFooter ? 'bottom-4' : 'bottom-4'
             }`}
           >
             <div className="group relative flex items-center">

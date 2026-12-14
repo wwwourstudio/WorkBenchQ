@@ -60,6 +60,9 @@ import { EscrowTimeline, FeeBreakdown, ReceiptDialog, SecureNote, receiptNumber,
 import { CardCheckout, usePaymentsConfig } from '../payments/PayPalCardFields.tsx';
 import { Button, EmptyState, InlineNotice, Panel, PanelHeader, Segmented } from '../neural/NeuralUi.tsx';
 import { DomainChip, KernelMark, KernelStatusPill, ProofChecks, shortHash, timeAgo } from './KernelBits.tsx';
+import { Mastery100KernelsGrid, type MasteryBountyDraft } from './Mastery100KernelsGrid.tsx';
+import type { QuantumMasteryCapability } from '../../engine/quantumMasteryCatalog';
+import type { MasteryLaunchTarget } from '../MasteryCatalogStage';
 
 interface Props {
   isSignedIn: boolean;
@@ -68,6 +71,8 @@ interface Props {
   onOpenAudit(): void;
   /** Hunt an open kernel: set the simulation to its envelope and open the lattice. */
   onHunt(kernel: PublicKernel): void;
+  /** Launch any Mastery 100 capability into Solver, Deep Research, or Chat. */
+  onLaunchMasteryCapability?: (cap: QuantumMasteryCapability, target: MasteryLaunchTarget) => void;
   /** Kernel to scroll to and expand (from the discovery moment). */
   focusKernelId?: string | null;
 }
@@ -119,29 +124,44 @@ const STEPS: Array<{ icon: React.ReactNode; title: string; body: string }> = [
 ];
 
 const HowItWorks: React.FC = () => (
-  <section aria-label="How bounties work" className="rounded-xl border border-white/[0.08] bg-[#15171D]/92 p-3 sm:p-4">
-    <ol className="grid gap-2 sm:grid-cols-5">
+  <details className="group kot-glass-card rounded-2xl p-3 sm:px-4 sm:py-3">
+    <summary className={`flex cursor-pointer list-none items-center justify-between gap-2 text-[12px] font-medium text-white/90 hover:text-white ${FOCUS} rounded`}>
+      <span className="flex items-center gap-2">
+        <span className="h-1.5 w-1.5 rounded-full bg-[#ff4d00] shadow-[0_0_8px_#ff4d00]" />
+        How Kernels &amp; Bounties Work
+        <span className="hidden text-[11px] font-normal text-[#8E94A4] sm:inline">
+          · Offer target → Pledge bounty → Hunt locally → Prove with Groth16 → Payout
+        </span>
+      </span>
+      <span className="text-[11px] font-mono text-[#ff6e30] group-open:hidden">Expand</span>
+      <span className="hidden text-[11px] font-mono text-[#8E94A4] group-open:inline">Hide</span>
+    </summary>
+    <ol className="mt-3 grid gap-2 border-t border-white/[0.07] pt-3 sm:grid-cols-5">
       {STEPS.map((s, i) => (
-        <li key={s.title} className="relative flex gap-2.5 rounded-lg p-2 sm:block">
+        <li key={s.title} className="relative flex gap-2.5 rounded-xl border border-white/[0.05] bg-white/[0.02] p-2.5 sm:block">
           <div className="flex items-center gap-2">
-            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-line-strong bg-tint text-emphasis">{s.icon}</span>
-            <span className="font-mono text-[10px] text-[#6B7080]">0{i + 1}</span>
-            {i < STEPS.length - 1 && <span aria-hidden="true" className="hidden h-px flex-1 bg-white/[0.08] sm:block" />}
+            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-[#ff4d00]/35 bg-[#ff4d00]/12 text-[#ff6e30]">
+              {s.icon}
+            </span>
+            <span className="font-mono text-[10px] text-[#7E8494]">0{i + 1}</span>
+            {i < STEPS.length - 1 && (
+              <span aria-hidden="true" className="hidden h-px flex-1 bg-gradient-to-r from-[#ff4d00]/35 to-white/[0.06] sm:block" />
+            )}
           </div>
           <div className="min-w-0 sm:mt-2">
-            <div className="text-[12.5px] font-medium text-white">{s.title}</div>
-            <p className="text-[11.5px] leading-snug text-[#8E94A4]">{s.body}</p>
+            <div className="text-[12px] font-medium text-white">{s.title}</div>
+            <p className="mt-0.5 text-[11px] leading-snug text-[#8E94A4]">{s.body}</p>
           </div>
         </li>
       ))}
     </ol>
-    <details className="group mt-2 px-2 text-[12px] text-[#A3A8B6]">
-      <summary className={`cursor-pointer list-none text-[11.5px] text-[#8E94A4] hover:text-accent ${FOCUS} rounded`}>
-        What does a sponsor get? <span className="text-[#6B7080] group-open:hidden">Show</span>
+    <details className="group/lic mt-2.5 px-1 text-[12px] text-[#A3A8B6]">
+      <summary className={`cursor-pointer list-none text-[11.5px] text-[#8E94A4] hover:text-[#ff6e30] ${FOCUS} rounded`}>
+        What does a sponsor get? <span className="text-[#6B7080] group-open/lic:hidden">Show licensing &amp; escrow terms</span>
       </summary>
       <div className="mt-2 grid gap-2 sm:grid-cols-2">
         {(Object.keys(KERNEL_LICENSE_LABEL) as KernelLicense[]).map((l) => (
-          <div key={l} className="rounded-lg border border-white/[0.07] p-2.5">
+          <div key={l} className="rounded-lg border border-white/[0.07] bg-white/[0.02] p-2.5">
             <div className="font-medium text-white">{KERNEL_LICENSE_LABEL[l]}</div>
             <p className="mt-0.5 text-[11.5px] leading-snug text-[#8E94A4]">{KERNEL_LICENSE_DETAIL[l]}</p>
           </div>
@@ -152,7 +172,7 @@ const HowItWorks: React.FC = () => (
         unsolved, pledges lapse and card-funded escrow is refunded in full. Pledges are never charged; card-funded bounties are held in escrow until a verified proof.
       </p>
     </details>
-  </section>
+  </details>
 );
 
 // --- 3D bounty orbit --------------------------------------------------------------------------
@@ -805,11 +825,11 @@ const KernelTile: React.FC<{
     </div>
   );
 
-  const face = `absolute inset-0 overflow-hidden rounded-xl border bg-[#181A21] ${focused ? 'border-line-strong' : 'border-white/[0.08]'}`;
+  const face = `absolute inset-0 overflow-hidden rounded-2xl kot-glass-card ${focused ? 'kot-glass-card--active' : solved ? 'kot-glass-card--solved' : ''}`;
 
   if (layout === 'list') {
     return (
-      <article ref={ref} aria-labelledby={`kernel-${kernel.id}`} className={`rounded-xl border bg-[#181A21]/92 ${focused ? 'border-line-strong' : 'border-white/[0.08] hover:border-white/[0.16]'}`}>
+      <article ref={ref} aria-labelledby={`kernel-${kernel.id}`} className={`rounded-2xl kot-glass-card ${focused ? 'kot-glass-card--active' : solved ? 'kot-glass-card--solved' : ''}`}>
         <div className="grid md:grid-cols-[1fr_320px]">
           {front}
           <div className="h-[300px] border-t border-white/[0.06] md:border-l md:border-t-0">{back}</div>
@@ -831,7 +851,7 @@ const KernelTile: React.FC<{
         className="kot-preserve kot-motion relative h-full w-full transition-transform duration-500 [transition-timing-function:cubic-bezier(.2,.8,.2,1)]"
         style={{ transform: `rotateX(${tilt.x}deg) rotateY(${tilt.y + (flipped ? 180 : 0)}deg)` }}
       >
-        <div className={`${face} kot-backface shadow-[0_24px_48px_-28px_rgba(0,0,0,0.95)] transition-colors hover:border-white/[0.18]`} aria-hidden={flipped} inert={flipped ? true : undefined}>
+        <div className={`${face} kot-backface shadow-[0_24px_48px_-28px_rgba(0,0,0,0.95)]`} aria-hidden={flipped} inert={flipped ? true : undefined}>
           {front}
         </div>
         <div className={`${face} kot-backface`} style={{ transform: 'rotateY(180deg)' }} aria-hidden={!flipped} inert={!flipped ? true : undefined}>
@@ -1020,11 +1040,20 @@ const PRESETS: Array<{ label: string; t: { eps: string; silent: string; lanes: s
   { label: 'Brutal', t: { eps: '4', silent: '85', lanes: '64', m: '256' } },
 ];
 
-const OfferProblemDialog: React.FC<{ displayName: string | null; onClose(): void; onPosted(k: PublicKernel): void }> = ({ displayName, onClose, onPosted }) => {
-  const [title, setTitle] = useState('');
-  const [statement, setStatement] = useState('');
-  const [tags, setTags] = useState('');
-  const [t, setT] = useState(PRESETS[0].t);
+const OfferProblemDialog: React.FC<{
+  displayName: string | null;
+  initialDraft?: MasteryBountyDraft | null;
+  onClose(): void;
+  onPosted(k: PublicKernel): void;
+}> = ({ displayName, initialDraft, onClose, onPosted }) => {
+  const [title, setTitle] = useState(initialDraft?.title ?? '');
+  const [statement, setStatement] = useState(initialDraft?.statement ?? '');
+  const [tags, setTags] = useState(initialDraft?.tags ?? '');
+  const [t, setT] = useState(
+    initialDraft
+      ? { eps: initialDraft.eps, silent: '90', lanes: '64', m: initialDraft.m }
+      : PRESETS[0].t,
+  );
   const [amount, setAmount] = useState('100');
   const [license, setLicense] = useState<KernelLicense>('open');
   const [deadline, setDeadline] = useState<'none' | '30' | '90' | '180'>('90');
@@ -1139,7 +1168,7 @@ const OfferProblemDialog: React.FC<{ displayName: string | null; onClose(): void
                   </button>
                 ))}
               </div>
-              <div className="grid grid-cols-4 gap-2">
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                 {num('ε at most', 'eps', 'The run’s eps (Q15) must be at most this')}
                 {num('Silent %', 'silent', '50 to 100')}
                 {num('Lanes', 'lanes', '16 to 64')}
@@ -1281,16 +1310,26 @@ const HubSolvedBanner: React.FC<{ discovery: KernelDiscovery; displayName: strin
 
 // --- The hub --------------------------------------------------------------------------------
 
-export const KernelsOfTruthView: React.FC<Props> = ({ isSignedIn, displayName, onRequireAuth, onOpenAudit, onHunt, focusKernelId }) => {
+export const KernelsOfTruthView: React.FC<Props> = ({
+  isSignedIn,
+  displayName,
+  onRequireAuth,
+  onOpenAudit,
+  onHunt,
+  onLaunchMasteryCapability,
+  focusKernelId,
+}) => {
   const [kernels, setKernels] = useState<PublicKernel[] | null>(null);
   const [mine, setMine] = useState<Set<string>>(new Set());
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [section, setSection] = useState<'all' | 'bounties' | 'mastery'>('all');
   const [filter, setFilter] = useState<Filter>('all');
   const [query, setQuery] = useState('');
   const [tag, setTag] = useState<string | null>(null);
   const [sort, setSort] = useState<Sort>('bounty');
   const [layout, setLayout] = useState<'deck' | 'list'>('deck');
   const [offering, setOffering] = useState(false);
+  const [offerDraft, setOfferDraft] = useState<MasteryBountyDraft | null>(null);
   const [focus, setFocus] = useState<string | null>(focusKernelId ?? null);
   const [solvedHere, setSolvedHere] = useState<KernelDiscovery | null>(null);
   const candidates = useCandidates();
@@ -1397,6 +1436,7 @@ export const KernelsOfTruthView: React.FC<Props> = ({ isSignedIn, displayName, o
   const orbit = useMemo(() => [...ks].sort((a, b) => totalPledgedCents(b) - totalPledgedCents(a) || (a.status === 'solved' ? 1 : -1)), [ks]);
 
   const pick = (id: string) => {
+    setSection('all');
     setFilter('all');
     setTag(null);
     setQuery('');
@@ -1404,48 +1444,142 @@ export const KernelsOfTruthView: React.FC<Props> = ({ isSignedIn, displayName, o
     window.setTimeout(() => setFocus(id), 0);
   };
 
-  const offer = () => (isSignedIn ? setOffering(true) : onRequireAuth('Sign in to offer a problem.'));
+  const offer = (draft?: MasteryBountyDraft) => {
+    if (!isSignedIn) {
+      onRequireAuth('Sign in to offer a problem or sponsor a Mastery 100 bounty.');
+      return;
+    }
+    setOfferDraft(draft ?? null);
+    setOffering(true);
+  };
 
   return (
-    <div className="mx-auto w-full max-w-6xl space-y-5 px-4 py-6 sm:px-6">
-      <header className="grid items-center gap-4 lg:grid-cols-[1fr_minmax(0,460px)]">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2 text-emphasis">
-            <KernelMark size={18} />
-            <span className="font-mono text-[11px] uppercase tracking-[0.14em]">Discovery market</span>
+    <div className="mx-auto w-full max-w-6xl space-y-3.5 px-3 py-3 sm:space-y-5 sm:px-6 sm:py-5">
+      {/* Glassmorphic Animated-Orange Aurora Hero */}
+      <header className="kot-hero-glass rounded-2xl p-4 sm:rounded-3xl sm:p-7">
+        <div className="kot-hero-aurora" aria-hidden="true" />
+        <div className="kot-orange-beam" aria-hidden="true" />
+
+        <div className="relative grid items-center gap-4 sm:gap-5 lg:grid-cols-[1fr_minmax(0,440px)]">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 text-[#ff6e30]">
+              <KernelMark size={16} />
+              <span className="font-mono text-[10.5px] uppercase tracking-[0.14em] sm:text-[11px]">
+                Discovery Market · Mastery 100
+              </span>
+            </div>
+            <h1 className="kot-orange-gradient-text mt-1.5 font-display text-[24px] font-semibold leading-tight tracking-tight sm:mt-2 sm:text-[38px]">
+              Kernels of Truth
+            </h1>
+            <p className="mt-1.5 max-w-xl line-clamp-2 sm:line-clamp-none text-[12.5px] leading-relaxed text-[#B2B7C6] sm:mt-2 sm:text-[13px]">
+              Sponsor bounties on the 100 frontier quantum targets, prove answers locally with Groth16 receipts, and claim verified credit and payouts without ever exposing your private run.
+            </p>
+            <div className="mt-3 flex flex-wrap gap-2 sm:mt-4">
+              <button
+                type="button"
+                onClick={() => offer()}
+                className="kot-orange-btn inline-flex min-h-[40px] sm:h-9 items-center gap-1.5 rounded-xl px-3.5 text-xs font-semibold sm:px-4"
+              >
+                <Plus className="h-4 w-4" />
+                Offer problem
+              </button>
+              <Button
+                size="md"
+                icon={<Crosshair className="h-3.5 w-3.5 text-[#ff6e30]" />}
+                onClick={() => {
+                  setSection('bounties');
+                  setFilter('open');
+                }}
+              >
+                Hunt bounties
+              </Button>
+              <Button size="md" variant="ghost" icon={<ShieldCheck className="h-3.5 w-3.5" />} onClick={onOpenAudit}>
+                Receipts
+              </Button>
+            </div>
+            <dl className="mt-3.5 grid max-w-xl grid-cols-2 gap-2 sm:mt-5 sm:grid-cols-4 sm:gap-2.5">
+              {[
+                ['Bounty pool', formatUsdShort(counts.pool), 'text-[#ff6e30]'],
+                ['Open bounties', String(counts.open + counts.in_progress), 'text-white'],
+                ['Solved proofs', String(counts.solved), 'text-emerald-400'],
+                ['Awarded', formatUsdShort(counts.awarded), 'text-white'],
+              ].map(([k, v, cls]) => (
+                <div
+                  key={k}
+                  className="rounded-xl border border-white/[0.08] bg-black/30 px-2.5 py-2 backdrop-blur-sm sm:px-3"
+                >
+                  <dd className={`font-mono text-[16px] font-semibold tabular-nums sm:text-[18px] ${cls}`}>{v}</dd>
+                  <dt className="text-[10px] uppercase tracking-[0.08em] text-[#8E94A4]">{k}</dt>
+                </div>
+              ))}
+            </dl>
           </div>
-          <h1 className="mt-2 font-display text-[30px] font-semibold leading-tight tracking-tight text-white">Kernels of Truth</h1>
-          <p className="mt-1.5 max-w-xl text-[13.5px] leading-relaxed text-[#9499A8]">
-            Post a problem, put money behind it, and let anyone prove the answer on their own machine. Only the proof is shared, and the
-            credit goes to whoever earned it.
-          </p>
-          <div className="mt-4 flex flex-wrap gap-2">
-            <Button variant="primary" size="lg" icon={<Plus className="h-4 w-4" />} onClick={offer}>
-              Offer a problem
-            </Button>
-            <Button size="lg" icon={<Crosshair className="h-4 w-4" />} onClick={() => setFilter('open')}>
-              Find one to solve
-            </Button>
-            <Button size="lg" variant="ghost" icon={<ShieldCheck className="h-4 w-4" />} onClick={onOpenAudit}>
-              Receipts
-            </Button>
+          {/* Compact swipeable bounty cards on narrow phones; full 3D orbit on sm+ */}
+          <div className="sm:hidden -mx-1 flex gap-2 overflow-x-auto no-scrollbar px-1 pb-0.5 snap-x">
+            {orbit.slice(0, 6).map((k) => {
+              const total = totalPledgedCents(k);
+              return (
+                <button
+                  key={k.id}
+                  type="button"
+                  onClick={() => pick(k.id)}
+                  className="snap-start flex w-[168px] shrink-0 flex-col justify-between rounded-xl border border-white/[0.1] bg-[#161922]/95 p-2.5 text-left active:scale-[0.98]"
+                >
+                  <div className="flex items-center justify-between gap-1 font-mono text-[10.5px] tabular-nums">
+                    <span className={k.status === 'solved' ? 'text-emerald-400' : 'text-[#ff6e30]'}>
+                      {k.status === 'solved' ? 'Solved' : 'Open'}
+                    </span>
+                    <span className="font-semibold text-white">{total > 0 ? formatUsdShort(total) : 'Open'}</span>
+                  </div>
+                  <div className="mt-1.5 line-clamp-2 text-[12px] font-medium leading-snug text-[#E8EAF2]">
+                    {k.title}
+                  </div>
+                </button>
+              );
+            })}
           </div>
-          <dl className="mt-5 grid max-w-xl grid-cols-4 gap-3">
-            {[
-              ['Bounty pool', formatUsdShort(counts.pool)],
-              ['Open', String(counts.open + counts.in_progress)],
-              ['Solved', String(counts.solved)],
-              ['Awarded', formatUsdShort(counts.awarded)],
-            ].map(([k, v]) => (
-              <div key={k} className="min-w-0">
-                <dd className="font-mono text-[20px] font-semibold tabular-nums text-white">{v}</dd>
-                <dt className="text-[10.5px] uppercase tracking-[0.1em] text-[#7E8494]">{k}</dt>
-              </div>
-            ))}
-          </dl>
+          <div className="hidden sm:block">
+            <BountyOrbit kernels={orbit} onPick={pick} />
+          </div>
         </div>
-        <BountyOrbit kernels={orbit} onPick={pick} />
       </header>
+
+      {/* Primary Section View Switcher + Collapsible How It Works */}
+      <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3">
+        <div
+          role="tablist"
+          aria-label="Kernels of Truth sections"
+          className="kot-glass-bar no-scrollbar inline-flex max-w-full items-center gap-1 overflow-x-auto rounded-xl p-1 text-xs sm:rounded-2xl"
+        >
+          {(
+            [
+              { id: 'all', label: 'Unified View', short: 'All' },
+              { id: 'mastery', label: 'Mastery 100 Grid (100)', short: 'Mastery 100' },
+              { id: 'bounties', label: `Live Bounties & Proofs (${ks.length})`, short: `Bounties (${ks.length})` },
+            ] as const
+          ).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={section === tab.id}
+              onClick={() => setSection(tab.id)}
+              className={`min-h-[36px] sm:min-h-0 whitespace-nowrap rounded-lg px-3 py-1.5 font-medium transition-all sm:rounded-xl sm:px-3.5 ${
+                section === tab.id
+                  ? 'bg-gradient-to-r from-[#ff4d00] to-[#ff6e30] text-white shadow-[0_6px_18px_-8px_rgba(255,77,0,0.8)]'
+                  : 'text-[#9BA1B0] hover:text-white'
+              }`}
+            >
+              <span className="hidden sm:inline">{tab.label}</span>
+              <span className="sm:hidden">{tab.short}</span>
+            </button>
+          ))}
+        </div>
+
+        <span className="hidden sm:inline font-mono text-[11px] tabular-nums text-[#8E94A4]">
+          10 categories · 100 frontier targets · {candidates.length} local candidate{candidates.length === 1 ? '' : 's'}
+        </span>
+      </div>
 
       <HowItWorks />
 
@@ -1462,125 +1596,155 @@ export const KernelsOfTruthView: React.FC<Props> = ({ isSignedIn, displayName, o
         />
       )}
 
-      <div className="sticky top-0 z-10 -mx-1 space-y-2 rounded-xl bg-[#0f1014]/85 px-1 py-2 backdrop-blur">
-        <div className="flex flex-wrap items-center gap-2">
-          <label className="relative min-w-[200px] flex-1">
-            <span className="sr-only">Search kernels</span>
-            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#7E8494]" />
-            <input
-              ref={searchRef}
-              className={`${INPUT} pl-8 pr-8`}
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search problems, solvers, sponsors, tags"
-            />
-            <kbd className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 rounded border border-white/[0.1] px-1 font-mono text-[10px] text-[#6B7080]">/</kbd>
-          </label>
-          <Segmented
-            ariaLabel="Filter kernels"
-            value={filter}
-            onChange={setFilter}
-            options={[
-              { value: 'all', label: `All ${ks.length}` },
-              { value: 'open', label: `Open ${counts.open}` },
-              { value: 'in_progress', label: `Hunting ${counts.in_progress}` },
-              { value: 'solved', label: `Solved ${counts.solved}` },
-            ]}
-          />
-          <label className="flex items-center gap-1.5 text-[11.5px] text-[#8E94A4]">
-            <span className="sr-only sm:not-sr-only">Sort</span>
-            <select className={`${INPUT} w-auto py-1.5 text-[12px]`} value={sort} onChange={(e) => setSort(e.target.value as Sort)}>
-              <option value="bounty">Biggest bounty</option>
-              <option value="newest">Newest</option>
-              <option value="hunted">Most hunted</option>
-              <option value="closing">Closing soon</option>
-            </select>
-          </label>
-          <Segmented
-            ariaLabel="Layout"
-            size="sm"
-            value={layout}
-            onChange={setLayout}
-            options={[
-              { value: 'deck', label: <LayoutGrid className="h-3.5 w-3.5" />, title: 'Cards' },
-              { value: 'list', label: <List className="h-3.5 w-3.5" />, title: 'Detailed list' },
-            ]}
-          />
-        </div>
-        {allTags.length > 0 && (
-          <div className="flex flex-wrap gap-1">
-            {allTags.map((t) => (
-              <button
-                key={t}
-                type="button"
-                aria-pressed={tag === t}
-                onClick={() => setTag(tag === t ? null : t)}
-                className={`rounded-full border px-2 py-0.5 font-mono text-[10.5px] transition-colors hover:border-accent hover:text-accent ${FOCUS} ${
-                  tag === t ? 'border-line-strong bg-tint text-white' : 'border-white/[0.08] text-[#8E94A4]'
-                }`}
-              >
-                #{t}
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
+      {/* MASTERY 100 SEARCHABLE CATEGORY & TARGET GRID */}
+      {(section === 'all' || section === 'mastery') && (
+        <Mastery100KernelsGrid
+          kernels={ks}
+          onOfferBounty={(draft) => offer(draft)}
+          onHuntKernel={onHunt}
+          onPickKernel={pick}
+          onLaunchCapability={onLaunchMasteryCapability}
+        />
+      )}
 
-      {loadError && <InlineNotice tone="danger">{loadError}</InlineNotice>}
-
-      <div className="grid gap-5 lg:grid-cols-[1fr_290px]">
-        <div className="min-w-0">
-          {kernels === null && !loadError ? (
-            <div className="grid gap-4 sm:grid-cols-2" aria-busy="true">
-              {[0, 1, 2, 3].map((i) => (
-                <div key={i} className="h-[330px] animate-pulse rounded-xl border border-white/[0.06] bg-white/[0.02]" />
-              ))}
-            </div>
-          ) : visible.length === 0 ? (
-            <EmptyState
-              icon={<KernelMark size={28} solved={false} />}
-              title={filter === 'solved' ? 'No kernels solved yet' : 'Nothing matches'}
-              body={filter === 'solved' ? 'Run the simulation: the first verified window that meets a target solves it.' : 'Try another filter, tag or search.'}
-            />
-          ) : (
-            <div className={layout === 'deck' ? 'grid gap-4 sm:grid-cols-2' : 'space-y-3'}>
-              {visible.map((k) => (
-                <KernelTile
-                  key={k.id}
-                  kernel={k}
-                  focused={k.id === focus}
-                  isSignedIn={isSignedIn}
-                  displayName={displayName}
-                  solvedByMe={mine.has(k.id)}
-                  candidates={candidates}
-                  layout={layout}
-                  onUpdate={upsert}
-                  onRequireAuth={onRequireAuth}
-                  onHunt={onHunt}
-                  onTag={setTag}
-                  onClaimed={() => void refresh()}
+      {/* LIVE BOUNTY MARKET & VERIFIED KERNELS */}
+      {(section === 'all' || section === 'bounties') && (
+        <section aria-label="Live bounty market and verified proofs" className="space-y-3 sm:space-y-4">
+          <div className="kot-glass-bar md:sticky md:top-0 z-10 -mx-0.5 space-y-2 rounded-xl px-2.5 py-2 sm:-mx-1 sm:rounded-2xl sm:px-3 sm:py-2.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="relative min-w-[180px] flex-1">
+                <span className="sr-only">Search live bounties and kernels</span>
+                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#7E8494]" />
+                <input
+                  ref={searchRef}
+                  className={`${INPUT} pl-8 pr-8`}
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="Search live bounties, solvers, sponsors, tags"
                 />
-              ))}
+                <kbd className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 rounded border border-white/[0.1] px-1 font-mono text-[10px] text-[#6B7080]">/</kbd>
+              </label>
+              <Segmented
+                ariaLabel="Filter kernels"
+                size="sm"
+                value={filter}
+                onChange={setFilter}
+                options={[
+                  { value: 'all', label: `All ${ks.length}` },
+                  { value: 'open', label: `Open ${counts.open}` },
+                  { value: 'in_progress', label: `Hunting ${counts.in_progress}` },
+                  { value: 'solved', label: `Solved ${counts.solved}` },
+                ]}
+              />
+              <label className="flex items-center gap-1.5 text-[11.5px] text-[#8E94A4]">
+                <span className="sr-only sm:not-sr-only">Sort</span>
+                <select className={`${INPUT} w-auto py-1.5 text-[12px]`} value={sort} onChange={(e) => setSort(e.target.value as Sort)}>
+                  <option value="bounty">Biggest bounty</option>
+                  <option value="newest">Newest</option>
+                  <option value="hunted">Most hunted</option>
+                  <option value="closing">Closing soon</option>
+                </select>
+              </label>
+              <Segmented
+                ariaLabel="Layout"
+                size="sm"
+                value={layout}
+                onChange={setLayout}
+                options={[
+                  { value: 'deck', label: <LayoutGrid className="h-3.5 w-3.5" />, title: 'Cards' },
+                  { value: 'list', label: <List className="h-3.5 w-3.5" />, title: 'Detailed list' },
+                ]}
+              />
             </div>
-          )}
-        </div>
-        <aside className="space-y-4">
-          <CandidatesPanel candidates={candidates} onClaimed={() => void refresh()} />
-          <HallOfCredit kernels={ks} />
-          <Panel>
-            <div className="mb-2 flex items-center gap-2 text-[13px] font-medium text-white">
-              <Lock className="h-4 w-4 text-emphasis" /> Privacy and claim keys
-            </div>
-            <p className="mb-2 text-[11.5px] leading-snug text-[#8E94A4]">
-              A claim sends the proof, the 3-bit packets and the predicted states a receiver already holds. True states, the salt and your run
-              never leave the device.
-            </p>
-            <ClaimKeysTools />
-          </Panel>
-        </aside>
-      </div>
+            {allTags.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {allTags.map((t) => (
+                  <button
+                    key={t}
+                    type="button"
+                    aria-pressed={tag === t}
+                    onClick={() => setTag(tag === t ? null : t)}
+                    className={`rounded-lg border px-2 py-0.5 font-mono text-[10.5px] transition-colors hover:border-[#ff4d00]/60 hover:text-white ${FOCUS} ${
+                      tag === t
+                        ? 'border-[#ff4d00]/70 bg-[#ff4d00]/20 text-white'
+                        : 'border-white/[0.08] bg-white/[0.02] text-[#8E94A4]'
+                    }`}
+                  >
+                    #{t}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
 
-      {offering && <OfferProblemDialog displayName={displayName} onClose={() => setOffering(false)} onPosted={(k) => (upsert(k), pick(k.id))} />}
+          {loadError && <InlineNotice tone="danger">{loadError}</InlineNotice>}
+
+          <div className="grid gap-5 lg:grid-cols-[1fr_290px]">
+            <div className="min-w-0">
+              {kernels === null && !loadError ? (
+                <div className="py-8 text-center font-mono text-xs text-[#8E94A4]" aria-busy="true">
+                  Loading live kernels…
+                </div>
+              ) : visible.length === 0 ? (
+                <EmptyState
+                  icon={<KernelMark size={28} solved={false} />}
+                  title={filter === 'solved' ? 'No kernels solved yet' : 'Nothing matches'}
+                  body={filter === 'solved' ? 'Run the simulation: the first verified window that meets a target solves it.' : 'Try another filter, tag or search.'}
+                />
+              ) : (
+                <div className={layout === 'deck' ? 'grid gap-4 sm:grid-cols-2' : 'space-y-3'}>
+                  {visible.map((k) => (
+                    <KernelTile
+                      key={k.id}
+                      kernel={k}
+                      focused={k.id === focus}
+                      isSignedIn={isSignedIn}
+                      displayName={displayName}
+                      solvedByMe={mine.has(k.id)}
+                      candidates={candidates}
+                      layout={layout}
+                      onUpdate={upsert}
+                      onRequireAuth={onRequireAuth}
+                      onHunt={onHunt}
+                      onTag={setTag}
+                      onClaimed={() => void refresh()}
+                    />
+                  ))}
+                </div>
+              )}
+            </div>
+            <aside className="space-y-4">
+              <CandidatesPanel candidates={candidates} onClaimed={() => void refresh()} />
+              <HallOfCredit kernels={ks} />
+              <div className="kot-glass-card rounded-2xl p-4">
+                <div className="mb-2 flex items-center gap-2 text-[13px] font-medium text-white">
+                  <Lock className="h-4 w-4 text-[#ff4d00]" /> Privacy and claim keys
+                </div>
+                <p className="mb-2 text-[11.5px] leading-snug text-[#8E94A4]">
+                  A claim sends the proof, the 3-bit packets and the predicted states a receiver already holds. True states, the salt and your run
+                  never leave the device.
+                </p>
+                <ClaimKeysTools />
+              </div>
+            </aside>
+          </div>
+        </section>
+      )}
+
+      {offering && (
+        <OfferProblemDialog
+          displayName={displayName}
+          initialDraft={offerDraft}
+          onClose={() => {
+            setOffering(false);
+            setOfferDraft(null);
+          }}
+          onPosted={(k) => {
+            upsert(k);
+            pick(k.id);
+          }}
+        />
+      )}
     </div>
   );
 };

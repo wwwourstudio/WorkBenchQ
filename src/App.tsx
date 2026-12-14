@@ -283,14 +283,13 @@ export default function App() {
   // Kernels of Truth: discoveries waiting to be celebrated, and the kernel the hub should focus.
   const [kernelDiscoveries, setKernelDiscoveries] = useState<KernelDiscovery[]>([]);
   const [focusKernelId, setFocusKernelId] = useState<string | null>(null);
-  // The congratulations moment belongs to the Chat page: a discovery made anywhere else (the hub
-  // celebrates its own claims inline) is never queued to pop up later.
+  // Show discovery celebration modal on any workspace tab except the Hub (which celebrates inline).
   const activeTabRef = useRef(activeTab);
   activeTabRef.current = activeTab;
   useEffect(
     () =>
       onKernelDiscovered((d) => {
-        if (activeTabRef.current !== 'chat') return;
+        if (activeTabRef.current === 'kernels') return;
         setKernelDiscoveries((q) => (q.some((x) => x.kernel.id === d.kernel.id) ? q : [...q, d]));
       }),
     [],
@@ -1263,7 +1262,7 @@ export default function App() {
     async (
       selectedSystems: QpuCatalogSystem[],
       recommendation: JepaMeshRecommendation | null,
-      targetTab: 'mesh' | 'compiler',
+      targetTab: 'mesh' | 'compiler' | 'viewport',
     ) => {
       if (selectedSystems.length === 0) return;
       const ownerId = firebaseUser?.uid ?? 'local_session';
@@ -2265,6 +2264,7 @@ export default function App() {
       if (target === 'research') {
         const prompt = buildCapabilityResearchPrompt(cap);
         setKnowledgeStage('research');
+        simulationStore.setActiveTab('research');
         knowledgeResearchStore.resetForNewResearch(prompt);
         void (async () => {
           const billed = await handleBillTokenAction('research_launch');
@@ -2618,6 +2618,10 @@ export default function App() {
             setAuthModalMode('signin');
             setAuthModalOpen(true);
           }}
+          onOpenQpuConnect={() => setQpuWizardOpen(true)}
+          onOpenMeshSync={() => setMeshModalOpen(true)}
+          onOpenCommandPalette={() => setPaletteOpen(true)}
+          onOpenJepaInspector={() => openJepaInspector('chat')}
           wikiPaperCount={wikiPapers.length + savedReports.length}
           syncedQpuCount={fleetNodes.filter((n) => n.status === 'synced').length}
           releaseCount={jepaSnapshot.releases.length}
@@ -2632,8 +2636,8 @@ export default function App() {
           <main
             className={`flex-1 min-w-0 ${
               isFullHeightStudio
-                ? 'flex min-h-0 flex-col pb-[calc(3.75rem+env(safe-area-inset-bottom))] md:pb-0'
-                : 'pb-[calc(4.25rem+env(safe-area-inset-bottom))] md:pb-0'
+                ? 'flex min-h-0 flex-col pb-[calc(3.5rem+env(safe-area-inset-bottom))] md:pb-0'
+                : 'pb-[calc(4rem+env(safe-area-inset-bottom))] md:pb-0'
             }`}
           >
             {activeTab === 'chat' && (
@@ -2723,6 +2727,7 @@ export default function App() {
                     setAuthModalMode('signin');
                     setAuthModalOpen(true);
                   }}
+                  onLaunchMasteryCapability={handleLaunchMasteryCapability}
                 />
               </Suspense>
             )}
@@ -2798,6 +2803,9 @@ export default function App() {
                         setAuthModalOpen(true);
                       }}
                       onOpenPricing={() => setPricingOpen(true)}
+                      onOpenQpuConnect={() => setQpuWizardOpen(true)}
+                      onOpenMeshSync={() => setMeshModalOpen(true)}
+                      onDiscussInChat={handleOpenChatWithAttachment}
                       onNavigateTab={handleSelectTab}
                       onShowToast={showToast}
                     />
@@ -2813,9 +2821,12 @@ export default function App() {
                     <ConnectedCompilerTab
                       activeMesh={activeMesh}
                       meshNodes={meshNodes}
+                      onOpenQpuConnect={() => setQpuWizardOpen(true)}
                       onOpenMeshSync={() => setMeshModalOpen(true)}
                       onDispatchDistributedRun={handleDispatchDistributedRun}
                       onNavigateNeural={() => handleSelectTab('neural')}
+                      onNavigateTab={handleSelectTab}
+                      onDiscussInChat={handleOpenChatWithAttachment}
                     />
                   </JepaModuleShell>
                 )}
@@ -2854,6 +2865,7 @@ export default function App() {
                         simulationStore.loadQasmToComposer(qasm, false);
                         handleSelectTab('compiler');
                       }}
+                      onNavigateTab={handleSelectTab}
                       onDiscussInChat={handleOpenChatWithAttachment}
                       onShowToast={showToast}
                     />
@@ -2873,6 +2885,8 @@ export default function App() {
                       viewMode3D={viewMode3D}
                       onToggleViewMode3D={() => setViewMode3D((v) => !v)}
                       onNavigateTab={handleSelectTab}
+                      onDiscussInChat={handleOpenChatWithAttachment}
+                      onShowToast={showToast}
                     />
                   </JepaModuleShell>
                 )}
@@ -2912,7 +2926,6 @@ export default function App() {
                     setChatStreaming(false);
                   }}
                   onOpenChatWithAttachment={handleOpenChatWithAttachment}
-                  onLaunchMasteryCapability={handleLaunchMasteryCapability}
                 />
               </JepaModuleShell>
             )}
@@ -2961,6 +2974,7 @@ export default function App() {
                     <ConnectedAuditTab
                       userProfile={userProfile}
                       requestedSubTab={auditTabRequest}
+                      onOpenCompiler={() => handleSelectTab('compiler')}
                     />
                   </JepaModuleShell>
                 )}
@@ -3015,13 +3029,13 @@ export default function App() {
         </Suspense>
       )}
 
-      {activeTab === 'chat' && (
+      {activeTab !== 'kernels' && (
         <Suspense fallback={null}>
           <KernelCandidateChip onOpenHub={() => handleSelectTab('kernels')} />
         </Suspense>
       )}
 
-      {activeTab === 'chat' && kernelDiscoveries.length > 0 && !authModalOpen && (
+      {activeTab !== 'kernels' && kernelDiscoveries.length > 0 && !authModalOpen && (
         <Suspense fallback={null}>
           <KernelDiscoveryModal
             key={kernelDiscoveries[0].kernel.id}
