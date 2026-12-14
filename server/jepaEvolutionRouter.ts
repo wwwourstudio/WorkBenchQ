@@ -8,9 +8,9 @@ import type {
   BackendEvolutionSnapshot,
   BackendReleaseEntry,
   JepaFixCategory,
-} from '../src/types/workbench.ts';
+} from '../types/workbench.ts';
 
-import { mulQ15, Q15_MAX, quantizeQ15 } from '../src/engine/q15.ts';
+import { mulQ15, Q15_MAX, quantizeQ15 } from '../engine/q15.ts';
 const RING_SIZE = 64;
 const MAX_SERVER_CHANGES = 40;
 

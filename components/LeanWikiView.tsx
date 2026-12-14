@@ -1803,11 +1803,11 @@ export const LeanWikiView: React.FC<LeanWikiViewProps> = ({
       {/* Mobile Slide-Over Encyclopedia Index Drawer */}
       {mobileIndexOpen && (
         <div
-          className="fixed inset-0 z-50 flex justify-start bg-black/65 backdrop-blur-[2px] lg:hidden"
+          className="wb-lightbox-backdrop fixed inset-0 z-50 flex justify-start lg:hidden"
           onClick={() => setMobileIndexOpen(false)}
         >
           <aside
-            className="flex h-full w-[86vw] max-w-[340px] flex-col border-r border-white/[0.1] bg-[#12141B] shadow-2xl"
+            className="wb-lightbox-surface flex h-full w-[86vw] max-w-[340px] flex-col border-r shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between border-b border-white/[0.09] px-3.5 py-3">
@@ -1829,11 +1829,11 @@ export const LeanWikiView: React.FC<LeanWikiViewProps> = ({
       {/* Slide-Over Local Wiki Agent + local Wiki Research drawer */}
       {chatDrawerOpen && (
         <div
-          className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-[2px]"
+          className="wb-lightbox-backdrop fixed inset-0 z-50 flex justify-end"
           onClick={() => setChatDrawerOpen(false)}
         >
           <aside
-            className="flex h-full w-full max-w-[420px] flex-col border-l border-white/[0.1] bg-[#12141B] shadow-2xl"
+            className="wb-lightbox-surface flex h-full w-full max-w-[420px] flex-col border-l shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between border-b border-white/[0.09] px-4 py-3">

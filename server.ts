@@ -563,12 +563,20 @@ export function removeStyle(id) {
 export default {};
 `);
     });
-    const { createServer: createViteServer } = await import('vite');
-    const vite = await createViteServer({
-      server: { middlewareMode: true, hmr: false, ws: false },
-      appType: 'spa',
+    const viteReady = import('vite').then(({ createServer: createViteServer }) =>
+      createViteServer({
+        server: { middlewareMode: true, hmr: false, ws: false },
+        appType: 'spa',
+      }),
+    );
+    viteReady.catch((err) => {
+      console.error('Vite dev middleware failed to initialize:', err);
     });
-    app.use(vite.middlewares);
+    app.use((req, res, next) => {
+      viteReady
+        .then((vite) => vite.middlewares(req, res, next))
+        .catch(next);
+    });
   } else {
     const assetsPath = path.join(distPath, 'assets');
     // fallthrough:false makes a missing hashed chunk a real 404 instead of the SPA
@@ -601,9 +609,17 @@ export default {};
     );
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  const server = app.listen(PORT, '0.0.0.0', () => {
     console.log(`WorkBenchQ server listening on http://0.0.0.0:${PORT}`);
   });
+
+  const shutdown = () => {
+    zeptoProver.close();
+    server.close(() => process.exit(0));
+    setTimeout(() => process.exit(0), 1200).unref();
+  };
+  process.once('SIGTERM', shutdown);
+  process.once('SIGINT', shutdown);
 }
 
 startServer().catch((err) => {

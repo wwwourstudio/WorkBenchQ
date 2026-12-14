@@ -1,6 +1,6 @@
 import crypto from 'crypto';
 import express from 'express';
-import { PAYG_TOKEN_PACKS, TIER_DEFINITIONS } from '../src/config/tiers.ts';
+import { PAYG_TOKEN_PACKS, TIER_DEFINITIONS } from '../config/tiers.ts';
 import {
   QPU_API_PAYOUT_PCT,
   QPU_SYSTEM_BY_ID,
@@ -8,15 +8,15 @@ import {
   computeCustomBundlePricing,
   computeRevenueSplitForSystems,
   solveJepaProblemToMesh,
-} from '../src/engine/qpuCatalogAndPricing.ts';
-import { runQuantumCircuitSolver } from '../src/engine/quantumSolver.ts';
+} from '../engine/qpuCatalogAndPricing.ts';
+import { runQuantumCircuitSolver } from '../engine/quantumSolver.ts';
 import type {
   JepaRefinementMode,
   ModalityKind,
   QpuProviderId,
   SubscriptionTier,
   TokenPurchaseSettlementReceipt,
-} from '../src/types/workbench.ts';
+} from '../types/workbench.ts';
 import { getFirebaseUser, requireFirebaseUser } from './firebaseAuth.ts';
 import {
   createServerEntitlements,

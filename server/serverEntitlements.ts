@@ -1,4 +1,4 @@
-import type { BillingCycle, SubscriptionTier } from '../src/types/workbench.ts';
+import type { BillingCycle, SubscriptionTier } from '../types/workbench.ts';
 import type { HoldingLot, SubscriptionDoc } from './payments/service.ts';
 import { COL, type PayStore } from './payments/store.ts';
 

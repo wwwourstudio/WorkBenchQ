@@ -20,9 +20,7 @@ interface UniverseGymPanelProps {
   links: UniverseLink[];
   running: boolean;
   progress: number;
-  /** When these results were saved on this device (null = not saved). */
   savedAt?: number | null;
-  /** The live envelope; a proposed kernel's target uses its eps and clamp. */
   envelope?: { epsQ15: number; maxDeltaQ15: number };
   onLoadUniverse: (seed: number | null) => void;
   onRunGym: (opts: { count: number; ticks: number; baseSeed: number }) => void;
@@ -59,9 +57,9 @@ export const UniverseGymPanel: React.FC<UniverseGymPanelProps> = ({
     setProposalNote(null);
     try {
       const k = await submitKernelProposal('universe_gym', gymKernelProposal(proposalRun, envelope));
-      setProposalNote({ ok: true, text: `Posted "${k.title}" as an open kernel in Kernels of Truth.` });
+      setProposalNote({ ok: true, text: `Posted "${k.title}" to Kernels of Truth.` });
     } catch (err) {
-      setProposalNote({ ok: false, text: err instanceof Error ? err.message : 'Could not post the kernel.' });
+      setProposalNote({ ok: false, text: err instanceof Error ? err.message : 'Could not post kernel.' });
     } finally {
       setProposing(false);
     }
@@ -70,7 +68,7 @@ export const UniverseGymPanel: React.FC<UniverseGymPanelProps> = ({
   const loadFromInput = () => {
     const seed = parseUniverseCode(codeInput);
     if (seed === null) {
-      setCodeError('Use a code like U-4F2A9C or a number.');
+      setCodeError('Enter a seed like U-4F2A9C or a number.');
       return;
     }
     setCodeError(null);
@@ -78,22 +76,21 @@ export const UniverseGymPanel: React.FC<UniverseGymPanelProps> = ({
   };
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3.5">
       <div>
         <div className="font-display text-sm font-semibold text-white">Universe Gym</div>
-        <p className="mt-0.5 text-[11.5px] leading-snug text-[#8C919F]">
-          Every seed is a universe with its own hidden laws. Train across many, then test on ones the model never saw.
-          All local.
+        <p className="mt-0.5 text-[11px] text-[#8E98B0]">
+          Train across procedural physics seeds and evaluate held-out transfer.
         </p>
       </div>
 
-      <div className="rounded-lg border border-white/[0.07] bg-[#0F1117] p-3">
+      <div className="wb-lattice-subcard p-3">
         <div className="flex items-center justify-between gap-2">
           <div className="min-w-0">
-            <div className="text-[11px] text-[#8E94A4]">Current environment</div>
+            <div className="text-[10.5px] text-[#8E98B0]">Environment</div>
             <div className="truncate text-[13px] font-semibold text-white">
               {universe ? universe.name : 'Default universe'}
-              {universe && <span className="ml-2 font-mono text-[11px] font-normal text-[#9AA0B0]">{universe.code}</span>}
+              {universe && <span className="ml-2 font-mono text-[11px] font-normal text-[#9AA4BA]">{universe.code}</span>}
             </div>
           </div>
           {universe && (
@@ -103,26 +100,26 @@ export const UniverseGymPanel: React.FC<UniverseGymPanelProps> = ({
           )}
         </div>
         {universe && (
-          <div className="mt-2 font-mono text-[10.5px] leading-relaxed text-[#7E8494]">
+          <div className="mt-1.5 font-mono text-[10.5px] leading-snug text-[#7E89A1]">
             {universe.regime} · drift {universe.driftIntensity} · crosstalk {universe.crosstalk ? 'on' : 'off'}
             <br />
             {describeLaws(universe.laws)}
           </div>
         )}
-        <div className="mt-3 flex flex-wrap items-center gap-2">
+        <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
           <input
             value={codeInput}
             onChange={(e) => setCodeInput(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && loadFromInput()}
             placeholder="U-4F2A9C"
             aria-label="Universe code"
-            className="h-7 w-28 rounded-md border border-white/[0.1] bg-[#13161E] px-2 font-mono text-[11.5px] text-white placeholder:text-[#5E6372] focus:border-accent focus:outline-none"
+            className="h-7 w-24 rounded-md border border-white/[0.1] bg-[#0B1020] px-2 font-mono text-[11.5px] text-white placeholder:text-[#5E6372] focus:border-[#ff4d00] focus:outline-none"
           />
           <Button size="sm" icon={<LogIn className="h-3.5 w-3.5" />} onClick={loadFromInput} disabled={running}>
             Enter
           </Button>
           <Button size="sm" icon={<Dices className="h-3.5 w-3.5" />} onClick={() => onLoadUniverse(randomUniverseSeed())} disabled={running}>
-            New universe
+            Random
           </Button>
         </div>
         {codeError && <div className="mt-1.5 text-[11px] text-rose-300">{codeError}</div>}
@@ -136,7 +133,7 @@ export const UniverseGymPanel: React.FC<UniverseGymPanelProps> = ({
             mono
             value={count}
             onChange={(v) => setCount(v)}
-            options={COUNT_OPTIONS.map((c) => ({ value: c, label: `${c} universes` }))}
+            options={COUNT_OPTIONS.map((c) => ({ value: c, label: `${c} seeds` }))}
           />
           <Segmented
             ariaLabel="Ticks per universe"
@@ -147,70 +144,64 @@ export const UniverseGymPanel: React.FC<UniverseGymPanelProps> = ({
             options={TICK_OPTIONS.map((t) => ({ value: t, label: `${t} ticks` }))}
           />
         </div>
-        <Button
-          variant="primary"
-          className="w-full"
-          icon={<Dumbbell className="h-3.5 w-3.5" />}
-          busy={running}
+        <button
+          type="button"
+          disabled={running}
           onClick={() => onRunGym({ count, ticks, baseSeed: universe?.seed ?? randomUniverseSeed() })}
+          className="inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-lg bg-[#ff4d00] px-3 text-xs font-semibold text-white shadow-[0_8px_20px_-8px_rgba(255,77,0,0.7)] transition-colors hover:bg-[#ff621f] disabled:opacity-60"
         >
-          {running ? `Training… ${progress}%` : 'Run the gym'}
-        </Button>
+          <Dumbbell className="h-3.5 w-3.5" />
+          {running ? `Training… ${progress}%` : 'Run Gym'}
+        </button>
         {running && (
           <div className="h-1 w-full overflow-hidden rounded-full bg-white/[0.07]">
-            <div className="h-full bg-accent-muted transition-all" style={{ width: `${progress}%` }} />
+            <div className="h-full bg-[#ff4d00] transition-all" style={{ width: `${progress}%` }} />
           </div>
         )}
-        <p className="text-[10.5px] text-[#7E8494]">
-          One predictor carries over from universe to universe. Every 4th universe is held out: it never teaches the
-          model, and it runs twice (carried over and cold) so the gap shows what transferred.
-        </p>
       </div>
 
       {runs.length > 0 && (
         <div className="space-y-3">
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <div className="text-[11px] text-[#8E94A4]">Flattened</div>
-              <div className="font-mono text-[17px] font-semibold tabular-nums text-white">
+          <div className="grid grid-cols-2 gap-2">
+            <div className="wb-lattice-subcard px-2.5 py-2">
+              <div className="text-[10.5px] text-[#8E98B0]">Flattened</div>
+              <div className="font-mono text-base font-semibold tabular-nums text-white">
                 {summary.meanFlatteningPct >= 0 ? '' : '+'}
                 {Math.abs(summary.meanFlatteningPct).toFixed(0)}%
               </div>
-              <div className="font-mono text-[10.5px] text-[#7E8494]">mean, training</div>
+              <div className="font-mono text-[10px] text-[#78829A]">mean training</div>
             </div>
-            <div>
-              <div className="text-[11px] text-[#8E94A4]">Zero-shot</div>
-              <div className="font-mono text-[17px] font-semibold tabular-nums text-white">
+            <div className="wb-lattice-subcard px-2.5 py-2">
+              <div className="text-[10.5px] text-[#8E98B0]">Zero-shot</div>
+              <div className="font-mono text-base font-semibold tabular-nums text-white">
                 {summary.heldOut ? summary.heldOutStartCurvature.toFixed(2) : '—'}
               </div>
-              <div className="font-mono text-[10.5px] text-[#7E8494]">vs {summary.trainStartCurvature.toFixed(2)} first seen</div>
+              <div className="font-mono text-[10px] text-[#78829A]">vs {summary.trainStartCurvature.toFixed(2)}</div>
             </div>
-            <div>
-              <div className="text-[11px] text-[#8E94A4]">Carry-over</div>
-              <div className="font-mono text-[17px] font-semibold tabular-nums text-white">
+            <div className="wb-lattice-subcard px-2.5 py-2">
+              <div className="text-[10.5px] text-[#8E98B0]">Transfer gain</div>
+              <div className="font-mono text-base font-semibold tabular-nums text-emerald-300">
                 {summary.heldOutTransferGainPct === null
                   ? '—'
                   : `${summary.heldOutTransferGainPct >= 0 ? '−' : '+'}${Math.abs(summary.heldOutTransferGainPct).toFixed(0)}%`}
               </div>
-              <div className="font-mono text-[10.5px] text-[#7E8494]">
-                {summary.heldOutTransferGainPct === null
-                  ? 'turn the predictor on'
-                  : `early miss vs cold · ${summary.transferWins}/${summary.heldOut} better`}
+              <div className="font-mono text-[10px] text-[#78829A]">
+                {summary.heldOutTransferGainPct === null ? 'predictor off' : `${summary.transferWins}/${summary.heldOut} better`}
               </div>
             </div>
-            <div>
-              <div className="text-[11px] text-[#8E94A4]">Hardest</div>
+            <div className="wb-lattice-subcard px-2.5 py-2">
+              <div className="text-[10.5px] text-[#8E98B0]">Hardest</div>
               <div className="truncate font-mono text-[13px] font-semibold text-white">{summary.hardest?.code ?? '—'}</div>
-              <div className="font-mono text-[10.5px] text-[#7E8494]">{summary.hardest?.endCurvature.toFixed(2)} at end</div>
+              <div className="font-mono text-[10px] text-[#78829A]">{summary.hardest?.endCurvature.toFixed(2)} end</div>
             </div>
           </div>
 
-          <div className="overflow-hidden rounded-md border border-white/[0.07] bg-[#0F1117]">
-            <table className="w-full font-mono text-[11px] tabular-nums">
-              <thead className="border-b border-white/[0.06] bg-[#11141C] text-[#7E8494]">
+          <div className="wb-lattice-subcard overflow-x-auto">
+            <table className="w-full min-w-[260px] font-mono text-[11px] tabular-nums">
+              <thead className="border-b border-white/[0.06] bg-[#0C1223] text-[#7E89A1]">
                 <tr>
-                  <th className="px-2 py-1.5 text-left font-normal">Universe</th>
-                  <th className="px-2 py-1.5 text-right font-normal">Curvature</th>
+                  <th className="px-2 py-1.5 text-left font-normal">Seed</th>
+                  <th className="px-2 py-1.5 text-right font-normal">Curv.</th>
                   <th className="px-2 py-1.5 text-right font-normal">Δ</th>
                   <th className="px-2 py-1.5" />
                 </tr>
@@ -220,20 +211,10 @@ export const UniverseGymPanel: React.FC<UniverseGymPanelProps> = ({
                   <tr key={r.seed}>
                     <td className="px-2 py-1.5 text-[#C8CCD8]">
                       {r.code}
-                      <span className="ml-1 text-[#7E8494]">· {r.regime}</span>
-                      {r.heldOut && <span className="ml-1 text-[10px] text-emphasis">· held out</span>}
-                      {typeof r.transferGainPct === 'number' && (
-                        <span
-                          className="ml-1 text-[10px] text-[#9AA0B0]"
-                          title="Early curvature with the carried-over model versus a cold start (lower is better)"
-                        >
-                          · {r.transferGainPct >= 0 ? '−' : '+'}
-                          {Math.abs(r.transferGainPct).toFixed(0)}% vs cold
-                        </span>
-                      )}
+                      {r.heldOut && <span className="ml-1 text-[10px] text-[#ff6e30]">· held</span>}
                     </td>
                     <td className="px-2 py-1.5 text-right text-white">
-                      {r.startCurvature.toFixed(2)} → {r.endCurvature.toFixed(2)}
+                      {r.startCurvature.toFixed(1)}→{r.endCurvature.toFixed(1)}
                     </td>
                     <td className="px-2 py-1.5 text-right text-[#B4BAC8]">
                       {r.flatteningPct >= 0 ? '−' : '+'}
@@ -244,9 +225,9 @@ export const UniverseGymPanel: React.FC<UniverseGymPanelProps> = ({
                         type="button"
                         onClick={() => onLoadUniverse(r.seed)}
                         disabled={running}
-                        className="rounded px-1.5 py-0.5 text-[10.5px] text-[#9AA0B0] hover:text-accent focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent disabled:opacity-40"
+                        className="rounded px-1.5 py-0.5 text-[10.5px] text-[#9AA4BA] hover:text-[#ff6e30] disabled:opacity-40"
                       >
-                        Enter
+                        Load
                       </button>
                     </td>
                   </tr>
@@ -255,16 +236,15 @@ export const UniverseGymPanel: React.FC<UniverseGymPanelProps> = ({
             </table>
           </div>
 
-          <div className="space-y-1.5 rounded-md border border-white/[0.07] bg-[#0F1117] p-2.5">
+          <div className="wb-lattice-subcard space-y-1.5 p-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="min-w-0 text-[11.5px] text-[#C8CCD8]">
                 {proposalRun ? (
                   <>
-                    Hardest {proposalRun.heldOut ? 'held-out ' : ''}universe:{' '}
-                    <span className="font-mono text-white">{proposalRun.code}</span>
+                    Hardest: <span className="font-mono text-white">{proposalRun.code}</span>
                   </>
                 ) : (
-                  'No universe to propose yet.'
+                  'No seed yet.'
                 )}
               </div>
               <Button
@@ -272,39 +252,31 @@ export const UniverseGymPanel: React.FC<UniverseGymPanelProps> = ({
                 onClick={() => void proposeKernel()}
                 disabled={!proposalRun || !envelope || proposing || running}
               >
-                <Gem className="h-3.5 w-3.5" />
-                {proposing ? 'Posting…' : 'Propose as kernel'}
+                <Gem className="h-3.5 w-3.5 text-[#ff6e30]" />
+                {proposing ? 'Posting…' : 'Propose kernel'}
               </Button>
             </div>
-            <p className="text-[10.5px] leading-snug text-[#7E8494]">
-              Opens a challenge in Kernels of Truth: beat this model's silent-lane share with a verified window. Only the
-              title, a one-line summary and the target are sent. Your runs stay on this device.
-            </p>
             {proposalNote && (
-              <p role="status" className={`text-[10.5px] ${proposalNote.ok ? 'text-[#C8CCD8]' : 'text-emphasis'}`}>
+              <p role="status" className={`text-[10.5px] ${proposalNote.ok ? 'text-emerald-300' : 'text-[#ff6e30]'}`}>
                 {proposalNote.text}
               </p>
             )}
             {savedAt !== null && (
-              <p className="font-mono text-[10px] text-[#6E7484]">Saved on this device {new Date(savedAt).toLocaleString()}</p>
+              <p className="font-mono text-[10px] text-[#78829A]">Saved {new Date(savedAt).toLocaleTimeString()}</p>
             )}
           </div>
 
-          <div>
-            <div className="mb-1.5 flex items-center justify-between">
-              <div className="flex items-center gap-1.5 text-[12px] font-medium text-white">
-                <Link2 className="h-3.5 w-3.5 text-emphasis" />
-                Linked universes
+          {links.length > 0 && (
+            <div>
+              <div className="mb-1.5 flex items-center justify-between">
+                <div className="flex items-center gap-1.5 text-xs font-medium text-white">
+                  <Link2 className="h-3.5 w-3.5 text-[#ff6e30]" />
+                  Linked universes
+                </div>
+                <span className="font-mono text-[10.5px] text-[#7E89A1]">|r| ≥ 0.5</span>
               </div>
-              <span className="font-mono text-[10.5px] text-[#7E8494]">ER=EPR · |r| ≥ 0.5</span>
-            </div>
-            {links.length === 0 ? (
-              <div className="rounded-md border border-white/[0.07] bg-[#0F1117] px-3 py-2 font-mono text-[10.5px] text-[#7E8494]">
-                {running ? 'Links appear when the run finishes.' : 'No two universes share a surprise map yet.'}
-              </div>
-            ) : (
-              <ul className="divide-y divide-white/[0.05] rounded-md border border-white/[0.07] bg-[#0F1117]">
-                {links.slice(0, 6).map((l) => (
+              <ul className="wb-lattice-subcard divide-y divide-white/[0.05]">
+                {links.slice(0, 5).map((l) => (
                   <li
                     key={`${l.seedA}-${l.seedB}`}
                     className="flex items-center justify-between px-3 py-1.5 font-mono text-[11px] tabular-nums"
@@ -316,12 +288,8 @@ export const UniverseGymPanel: React.FC<UniverseGymPanelProps> = ({
                   </li>
                 ))}
               </ul>
-            )}
-            <p className="mt-1.5 text-[10.5px] leading-snug text-[#7E8494]">
-              Two universes are linked when their black holes sit in the same places. A strong link hints at a shared
-              law worth turning into a kernel.
-            </p>
-          </div>
+            </div>
+          )}
         </div>
       )}
     </div>

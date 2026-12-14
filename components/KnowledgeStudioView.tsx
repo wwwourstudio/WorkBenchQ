@@ -2191,7 +2191,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
         </MobileBottomSheet>
 
         {/* Center Main Stage Canvas */}
-        <div className="min-w-0 flex-1 overflow-y-auto px-3 py-3 sm:px-5 sm:py-4 lg:px-6">
+        <div className="min-w-0 flex-1 overflow-y-auto px-3 pt-2.5 pb-24 sm:px-5 sm:py-4 lg:px-6">
           {/* STAGE 1: DEEP RESEARCH */}
           {stage === 'research' && (
             <div className="mx-auto w-full max-w-5xl space-y-5">
@@ -3032,19 +3032,24 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
           {/* STAGE 3: LEAN 4 COMPILER & SELF-REPAIR STUDIO */}
           {stage === 'compiler' && (
             <div className="mx-auto w-full max-w-5xl space-y-5">
-              <div className="rounded-xl border border-white/[0.08] bg-[#151821]/92 p-5 space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <h1 className="font-display text-lg font-semibold text-white">
-                      Lean 4 Compiler & CEGIS Auto-Repair Studio
+              <div className="rounded-xl border border-white/[0.08] bg-[#151821]/92 p-4 sm:p-6 space-y-5">
+                <div className="space-y-3 border-b border-white/[0.07] pb-4">
+                  <div className="space-y-1">
+                    <div className="font-mono text-[10.5px] uppercase tracking-[0.12em] text-[#FF8C5A]">
+                      Pure Lean 4 Core · Tier-1 Gate
+                    </div>
+                    <h1 className="font-display text-lg font-semibold leading-snug tracking-tight text-white sm:text-xl">
+                      Lean 4 Compiler &amp; CEGIS Auto-Repair Studio
                     </h1>
-                    <p className="mt-0.5 text-xs text-[#9BA1B0]">
-                      Write a theorem, let CEGIS repair it, and publish it once it passes the Tier-1 gate.
-                      Nothing with a `sorry` can be published.
+                    <p className="text-xs leading-relaxed text-[#9BA1B0]">
+                      Draft or auto-repair Pure Lean 4 Core theorems under Tier-1 axioms (
+                      <code className="font-mono text-[11px] text-cyan-300">propext</code>,{' '}
+                      <code className="font-mono text-[11px] text-cyan-300">Quot.sound</code>) and publish once zero{' '}
+                      <code className="font-mono text-[11px] text-amber-300">sorry</code> placeholders remain.
                     </p>
                   </div>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="font-mono text-[10.5px] text-[#7D8291]">Samples:</span>
+                  <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                    <span className="font-mono text-[10.5px] text-[#7D8291]">Load sample:</span>
                     <button
                       type="button"
                       onClick={() => {
@@ -3053,7 +3058,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
                         setStudioWitnessSource('');
                         setStudioResult(null);
                       }}
-                      className="h-8 rounded-lg border border-white/[0.1] bg-[#0D0F14] px-2.5 text-xs text-[#C8CDD8] hover:text-white"
+                      className="h-8 rounded-lg border border-white/[0.1] bg-[#0D0F14] px-2.5 text-xs text-[#C8CDD8] whitespace-nowrap hover:border-white/25 hover:text-white"
                     >
                       Repairable draft
                     </button>
@@ -3065,15 +3070,15 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
                         setStudioWitnessSource('');
                         setStudioResult(null);
                       }}
-                      className="h-8 rounded-lg border border-white/[0.1] bg-[#0D0F14] px-2.5 text-xs text-[#C8CDD8] hover:text-white"
+                      className="h-8 rounded-lg border border-white/[0.1] bg-[#0D0F14] px-2.5 text-xs text-[#C8CDD8] whitespace-nowrap hover:border-white/25 hover:text-white"
                     >
                       Unsound probe
                     </button>
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                  <label className="sm:col-span-2 block space-y-1">
+                <div className="grid grid-cols-1 gap-3 md:grid-cols-12">
+                  <label className="md:col-span-7 block space-y-1">
                     <span className="font-mono text-[10.5px] text-[#8C919F]">Paper Title</span>
                     <input
                       type="text"
@@ -3082,7 +3087,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
                       className="h-9 w-full rounded-lg border border-white/[0.1] bg-[#0D0F14] px-3 text-xs text-white focus:border-accent/60 focus:outline-none"
                     />
                   </label>
-                  <label className="block space-y-1">
+                  <label className="md:col-span-5 block space-y-1">
                     <span className="font-mono text-[10.5px] text-[#8C919F]">Domain</span>
                     <select
                       value={studioDomain}

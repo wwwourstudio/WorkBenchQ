@@ -491,11 +491,11 @@ const ChatAxiomVerificationPanel: React.FC<ChatAxiomVerificationPanelProps> = me
         <div
           className={`overflow-hidden rounded-xl border transition-colors duration-500 ${
             isWorking
-              ? 'border-white/[0.08] bg-[#111319]/90'
+              ? 'border-white/[0.11] bg-[#0B1020]/65 backdrop-blur-md'
               : isPerfect
                 ? 'border-emerald-400/20 bg-emerald-400/[0.035]'
                 : isPass
-                  ? 'border-amber-300/15 bg-[#111319]/90'
+                  ? 'border-amber-300/15 bg-[#0D1221]/80'
                   : 'border-rose-400/25 bg-rose-500/[0.05]'
           }`}
         >
@@ -1074,12 +1074,22 @@ const ChatMessageRow: React.FC<ChatMessageRowProps> = memo(
           </div>
 
           <div
-            className={`rounded-xl border p-3.5 sm:p-5 text-[14px] sm:text-[14.5px] ${
+            className={`p-3.5 sm:p-5 text-[14px] sm:text-[14.5px] ${
               msg.error
-                ? 'border-rose-500/40 bg-[#241217] text-rose-200'
-                : 'border-white/[0.08] bg-[#161820]/95 text-[#E8EAF0]'
+                ? 'rounded-2xl border border-rose-500/40 bg-[#241217] text-rose-200'
+                : streaming && isLatestMessage
+                  ? 'wb-chat-box wb-chat-box--thinking text-[#E8EAF0]'
+                  : 'wb-chat-reply-glass rounded-2xl text-[#E8EAF0]'
             }`}
           >
+            {streaming && isLatestMessage && !msg.error && (
+              <>
+                <div aria-hidden="true" className="wb-chat-blur-a" />
+                <div aria-hidden="true" className="wb-chat-blur-b" />
+                <div aria-hidden="true" className="wb-chat-blur-c" />
+              </>
+            )}
+            <div className="relative z-10">
             {/* Clean Collapsible Thinking -> Planning -> Solving & Lean 4 Verification Bar */}
             {msg.axiomReport && !msg.error && (
               <ChatAxiomVerificationPanel
@@ -1342,6 +1352,7 @@ const ChatMessageRow: React.FC<ChatMessageRowProps> = memo(
                 )}
               </div>
             )}
+            </div>
           </div>
 
           {/* Post Footer Actions: Deep Research, Formalize to Wiki, Regenerate & Copy */}
@@ -2414,7 +2425,7 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
       {citePickerOpen && (
         <div
           ref={citePopoverRef}
-          className="absolute bottom-full left-0 z-30 mb-2 w-full max-w-[420px] rounded-xl border border-white/[0.12] bg-[#141720] p-3 shadow-2xl"
+          className="absolute bottom-full left-0 z-30 mb-2 w-full max-w-[420px] rounded-xl border border-white/[0.14] bg-[#0D1324]/95 p-3 shadow-2xl backdrop-blur-xl"
         >
           <div className="flex items-center justify-between gap-2 pb-2">
             <span className="text-xs font-semibold text-white">
@@ -2500,7 +2511,7 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
       {attachMenuOpen && (
         <div
           ref={attachMenuRef}
-          className="absolute bottom-full left-0 z-30 mb-2 w-60 rounded-xl border border-white/[0.12] bg-[#141720] p-1.5 shadow-2xl"
+          className="absolute bottom-full left-0 z-30 mb-2 w-60 rounded-xl border border-white/[0.14] bg-[#0D1324]/95 p-1.5 shadow-2xl backdrop-blur-xl"
         >
           <button
             type="button"
@@ -2558,7 +2569,7 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
       {settingsPopoverOpen && (
         <div
           ref={settingsPopoverRef}
-          className="absolute bottom-full right-0 z-30 mb-2 max-h-[min(70vh,520px)] w-[290px] max-w-[calc(100vw-2rem)] overflow-y-auto rounded-xl border border-white/[0.12] bg-[#141720] p-3.5 shadow-2xl"
+          className="absolute bottom-full right-0 z-30 mb-2 max-h-[min(70vh,520px)] w-[290px] max-w-[calc(100vw-2rem)] overflow-y-auto rounded-xl border border-white/[0.14] bg-[#0D1324]/95 p-3.5 shadow-2xl backdrop-blur-xl"
         >
           <div className="text-[11px] font-medium text-[#8C919F]">Reasoning depth</div>
           <div className="mt-2 grid grid-cols-3 gap-1 rounded-lg border border-white/[0.08] bg-[#0D0F15] p-0.5">
@@ -2636,18 +2647,22 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
           setComposerDragOver(false);
           void handleQuickLocalUpload(e.dataTransfer.files);
         }}
-        className={`rounded-2xl border transition-colors duration-150 ${
-          composerDragOver
-            ? 'border-line-strong bg-tint'
-            : composerMode === 'research'
-            ? 'border-line-strong bg-[#181B24]/95 focus-within:border-accent'
-            : 'border-white/[0.11] bg-[#161922]/95 focus-within:border-white/[0.24]'
+        className={`wb-chat-box ${
+          streaming ? 'wb-chat-box--thinking' : ''
+        } ${
+          composerDragOver ? 'wb-chat-box--drag' : ''
         } ${
           variant === 'hero'
-            ? 'p-2.5 sm:p-4 shadow-[0_14px_40px_rgba(0,0,0,0.34)]'
-            : 'p-2 sm:p-3'
+            ? 'p-3 sm:p-4'
+            : 'p-2.5 sm:p-3.5'
         }`}
       >
+        {/* Ambient Animated Gradient Blurs (orbit smoothly around when thinking/streaming) */}
+        <div aria-hidden="true" className="wb-chat-blur-a" />
+        <div aria-hidden="true" className="wb-chat-blur-b" />
+        <div aria-hidden="true" className="wb-chat-blur-c" />
+
+        <div className="relative z-10">
         {/* Attached Runnable Files & Cited Knowledge Strip (shown only when populated) */}
         {(attachedFiles.length > 0 || attachedKnowledge.length > 0) && (
           <div className="mb-2 flex flex-wrap items-center gap-1.5">
@@ -2774,8 +2789,8 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
               title="Upload files, connect GitHub, or cite Wiki"
               className={`flex h-10 w-10 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-lg border transition-colors ${
                 attachMenuOpen || attachedFiles.length > 0 || attachedKnowledge.length > 0
-                  ? 'border-line-strong bg-tint text-emphasis'
-                  : 'border-white/[0.09] bg-[#111319] text-[#A2A8B8] hover:border-white/20 hover:text-white'
+                  ? 'border-[#ff4d00]/55 bg-[#ff4d00]/16 text-emphasis'
+                  : 'border-white/[0.11] bg-[#0B1020]/75 text-[#B4BCD0] hover:border-white/25 hover:text-white'
               }`}
             >
               <Plus className="h-4 w-4" />
@@ -2784,7 +2799,7 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
             {/* Clean Chat | Research Switch */}
             {onRunInlineResearch && (
               <div
-                className="inline-flex h-9 sm:h-8 shrink-0 items-center rounded-lg border border-white/[0.08] bg-[#101218] p-0.5 text-[11.5px]"
+                className="inline-flex h-9 sm:h-8 shrink-0 items-center rounded-lg border border-white/[0.1] bg-[#0A0F1D]/80 p-0.5 text-[11.5px]"
                 role="group"
                 aria-label="Composer mode"
               >
@@ -2793,8 +2808,8 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
                   onClick={() => setComposerMode('chat')}
                   className={`flex h-full items-center gap-1 rounded-md px-2.5 font-medium whitespace-nowrap transition-colors ${
                     composerMode === 'chat'
-                      ? 'bg-[#242836] text-white'
-                      : 'text-[#8C919F] hover:text-white'
+                      ? 'bg-[#1D2640] text-white shadow-sm'
+                      : 'text-[#8E96AB] hover:text-white'
                   }`}
                 >
                   <span>Chat</span>
@@ -2804,8 +2819,8 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
                   onClick={() => setComposerMode('research')}
                   className={`flex h-full items-center gap-1 rounded-md px-2.5 font-medium whitespace-nowrap transition-colors ${
                     composerMode === 'research'
-                      ? 'bg-control text-white'
-                      : 'text-[#8C919F] hover:text-white'
+                      ? 'bg-[#ff4d00] text-white shadow-[0_0_14px_-4px_rgba(255,77,0,0.65)]'
+                      : 'text-[#8E96AB] hover:text-white'
                   }`}
                 >
                   <Compass className="h-3 w-3 hidden sm:inline" />
@@ -2828,8 +2843,8 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
                 aria-label="Configure reasoning depth and workspace context"
                 className={`flex h-10 sm:h-8 shrink-0 items-center gap-1 rounded-lg border px-2.5 text-[11.5px] font-medium whitespace-nowrap transition-colors ${
                   settingsPopoverOpen
-                    ? 'border-line-strong bg-tint text-white'
-                    : 'border-white/[0.08] bg-[#101218] text-[#A2A8B8] hover:border-white/20 hover:text-white'
+                    ? 'border-[#ff4d00]/55 bg-[#ff4d00]/16 text-white'
+                    : 'border-white/[0.11] bg-[#0B1020]/75 text-[#B4BCD0] hover:border-white/25 hover:text-white'
                 }`}
               >
                 <Sliders className="h-3 w-3 shrink-0 text-emphasis" />
@@ -2844,7 +2859,7 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
                 onClick={onStopStreaming}
                 aria-label="Stop generating"
                 title="Stop generating"
-                className="flex h-10 w-10 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-xl bg-white text-[#050505] transition-colors hover:bg-[#E4E4EA]"
+                className="flex h-10 w-10 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-xl border border-white/20 bg-white text-[#080B14] shadow-[0_6px_18px_-6px_rgba(255,255,255,0.45)] transition-colors hover:bg-[#E4E8F2]"
               >
                 <Square className="h-3.5 w-3.5 fill-current" />
               </button>
@@ -2855,7 +2870,7 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
                 onClick={() => void submitPrompt()}
                 aria-label={composerMode === 'research' ? 'Run inline Deep Research' : 'Send message'}
                 title={composerMode === 'research' ? 'Run inline Deep Research' : 'Send message'}
-                className="flex h-10 w-10 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-xl bg-control text-white transition-colors duration-150 hover:bg-accent disabled:bg-white/[0.08] disabled:text-[#6B6B76]"
+                className="flex h-10 w-10 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-xl bg-[#ff4d00] text-white shadow-[0_6px_20px_-6px_rgba(255,77,0,0.72)] transition-colors duration-150 hover:bg-[#ff621f] disabled:bg-white/[0.08] disabled:text-[#6B6B76] disabled:shadow-none"
               >
                 {composerMode === 'research' ? (
                   <Sparkles className="h-4 w-4" />
@@ -2865,6 +2880,7 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
               </button>
             )}
           </div>
+        </div>
         </div>
       </div>
 
@@ -2915,10 +2931,10 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
           aria-label="Conversations and workspaces"
         >
           <div
-            className="fixed inset-0 bg-black/65 backdrop-blur-xs"
+            className="wb-lightbox-backdrop fixed inset-0"
             onClick={() => setMobileDrawerOpen(false)}
           />
-          <aside className="relative z-10 flex h-full w-[84vw] max-w-[320px] flex-col border-r border-white/[0.1] bg-[#13151B] pb-[env(safe-area-inset-bottom)] shadow-2xl">
+          <aside className="wb-lightbox-surface relative z-10 flex h-full w-[84vw] max-w-[320px] flex-col border-r pb-[env(safe-area-inset-bottom)] shadow-2xl">
             {renderRailContent(true)}
           </aside>
         </div>
@@ -3164,7 +3180,7 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
             )}
 
             {/* Bottom Docked Compact Unified Composer */}
-            <div className="border-t border-white/[0.07] bg-[#13151B]/95 px-2.5 py-1.5 backdrop-blur-sm sm:px-6 sm:py-3">
+            <div className="border-t border-white/[0.08] bg-[#0B1020]/75 px-2.5 py-2 backdrop-blur-md sm:px-6 sm:py-3">
               <div className="mx-auto w-full max-w-5xl">{renderUnifiedComposer('docked')}</div>
             </div>
           </>

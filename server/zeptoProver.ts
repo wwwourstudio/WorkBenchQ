@@ -17,7 +17,7 @@ import fs from 'fs';
 import path from 'path';
 import { poseidon4, poseidon5 } from 'poseidon-lite';
 import { requireFirebaseUser } from './firebaseAuth.ts';
-import { applyResidual3 } from '../src/engine/q15.ts';
+import { applyResidual3 } from '../engine/q15.ts';
 import {
   buildWindowInput,
   receiptField,
@@ -25,7 +25,7 @@ import {
   ZEPTO_WINDOW,
   type ZeptoEnvelope,
   type ZeptoTransition,
-} from '../src/engine/zeptoWire.ts';
+} from '../engine/zeptoWire.ts';
 
 
 export class ZeptoBusyError extends Error {

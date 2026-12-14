@@ -779,7 +779,7 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
   const composerCols = Math.min(24, Math.max(8, gridData.maxCols + 1 + extraCols));
 
   return (
-    <div className="space-y-5 pb-24">
+    <div className="space-y-5">
       {/* ===================================================================== */}
       {/* BOLD EDITORIAL HERO HEADER & STAGE TABS                               */}
       {/* ===================================================================== */}
