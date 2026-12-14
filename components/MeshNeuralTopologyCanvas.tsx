@@ -12,7 +12,6 @@ interface MeshNeuralTopologyCanvasProps {
   onSelectNode: (nodeId: string) => void;
   onSyncAllOnline: () => void;
   onOpenQpuWizard: () => void;
-  onOpenMatchmaker?: () => void;
 }
 
 const MAX_QPU_INSTANCES = 32;
@@ -39,11 +38,11 @@ const _pointer = new THREE.Vector2();
 const _raycaster = new THREE.Raycaster();
 
 function patchColorHex(patch: SuperQpuPatch): string {
-  if (patch.thresholdBreached) return '#AA816B';
-  if (patch.violatedCount > 0 || patch.recoveringTicks > 0) return '#ff6e30';
-  if (patch.status === 'offline' || patch.status === 'degraded') return '#6F737A';
-  if (patch.logicalParity === 1) return '#ff4d00';
-  return '#83A793';
+  if (patch.thresholdBreached) return '#EF4444';
+  if (patch.violatedCount > 0 || patch.recoveringTicks > 0) return '#F59E0B';
+  if (patch.status === 'offline' || patch.status === 'degraded') return '#64748B';
+  if (patch.logicalParity === 1) return '#FF5516';
+  return '#10B981';
 }
 
 export const MeshNeuralTopologyCanvas: React.FC<MeshNeuralTopologyCanvasProps> = ({
@@ -52,7 +51,6 @@ export const MeshNeuralTopologyCanvas: React.FC<MeshNeuralTopologyCanvasProps> =
   onSelectNode,
   onSyncAllOnline,
   onOpenQpuWizard,
-  onOpenMatchmaker,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const [webglLost, setWebglLost] = useState(false);
@@ -600,27 +598,27 @@ export const MeshNeuralTopologyCanvas: React.FC<MeshNeuralTopologyCanvasProps> =
   }, []);
 
   const statusText = superState.anyThresholdBreached
-    ? { glyph: '✖', label: 'Threshold breach detected', cls: 'text-rose-400' }
+    ? { glyph: '✖', label: 'Threshold Breach Detected', cls: 'text-rose-400' }
     : superState.anySyndromeDecoding
       ? {
           glyph: '▲',
           label:
             superState.decoderMode === 'mwpm'
-              ? 'Exact MWPM syndrome decoding'
-              : 'JEPA syndrome decoding',
+              ? 'Exact MWPM Syndrome Decoding'
+              : 'JEPA Syndrome Decoding',
           cls: 'text-amber-300',
         }
       : superState.logicalWaveTicksRemaining > 0
-        ? { glyph: '◆', label: 'Logical X_L inversion wave', cls: 'text-emphasis' }
+        ? { glyph: '◆', label: 'Logical X_L Inversion Wave', cls: 'text-[#FF5516]' }
         : superState.syncedNodeCount > 0
-          ? { glyph: '●', label: 'Unified neural lockstep', cls: 'text-emerald-400' }
-          : { glyph: '○', label: 'Mesh cluster offline', cls: 'text-[#8C919F]' };
+          ? { glyph: '●', label: 'Unified Neural Lockstep', cls: 'text-emerald-400' }
+          : { glyph: '○', label: 'Awaiting Online QPUs', cls: 'text-[#8C919F]' };
 
   return (
-    <div className="grid grid-rows-[auto_minmax(260px,1fr)_auto] sm:grid-rows-[auto_minmax(340px,1fr)_auto] h-full min-h-[340px] sm:min-h-[430px] w-full overflow-hidden rounded-xl border border-white/[0.08] bg-[#101218]">
-      {/* Row 1: Dedicated Controls & Active Node Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.07] bg-[#13161E] px-3.5 py-2.5">
-        <div className="flex flex-wrap items-center gap-2.5">
+    <div className="grid grid-rows-[auto_minmax(260px,1fr)_auto] sm:grid-rows-[auto_minmax(340px,1fr)_auto] h-full min-h-[340px] sm:min-h-[430px] w-full overflow-hidden rounded-xl border border-white/[0.08] bg-[#12141A]">
+      {/* Row 1: Dedicated Controls & Active Node Bar (Zero Canvas Overlap) */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.07] bg-[#151820] px-3 py-2">
+        <div className="flex flex-wrap items-center gap-2">
           <span className={`font-mono text-[11px] font-semibold whitespace-nowrap ${statusText.cls}`}>
             {statusText.glyph} {statusText.label}
           </span>
@@ -666,7 +664,7 @@ export const MeshNeuralTopologyCanvas: React.FC<MeshNeuralTopologyCanvasProps> =
         </div>
 
         {(hoveredPatch || selectedPatch) && (
-          <div className="flex items-center gap-2 font-mono text-[11px] tabular-nums text-[#C8CCD6] whitespace-nowrap">
+          <div className="flex items-center gap-2 font-mono text-[11px] text-[#C8CCD6] whitespace-nowrap">
             <span className="font-semibold text-white">
               {(hoveredPatch ?? selectedPatch)!.backendId}
             </span>
@@ -679,7 +677,7 @@ export const MeshNeuralTopologyCanvas: React.FC<MeshNeuralTopologyCanvasProps> =
       </div>
 
       {/* Row 2: Unobstructed 3D WebGL Viewport */}
-      <div className="relative h-full min-h-[180px] sm:min-h-[340px] w-full overflow-hidden">
+      <div className="relative h-full min-h-[260px] sm:min-h-[340px] w-full overflow-hidden">
         <div
           ref={mountRef}
           className="h-full w-full"
@@ -688,8 +686,8 @@ export const MeshNeuralTopologyCanvas: React.FC<MeshNeuralTopologyCanvasProps> =
 
         {/* WebGL Unavailable or Context Lost Graceful Fallback */}
         {(webglUnsupported || webglLost) && (
-          <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-[#101218]/95 p-6 text-center">
-            <Network className="mb-3 h-8 w-8 text-cyan-400" />
+          <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-[#12141A]/95 p-6 text-center">
+            <Network className="mb-3 h-9 w-9 text-cyan-400" />
             <div className="text-sm font-semibold text-white">
               {webglLost ? 'WebGL Context Suspended — Recovering Canvas' : '2D Neural Topology Telemetry Mode'}
             </div>
@@ -699,61 +697,50 @@ export const MeshNeuralTopologyCanvas: React.FC<MeshNeuralTopologyCanvasProps> =
           </div>
         )}
 
-        {/* Flat Zero-State Scrim (No nested modal card) */}
+        {/* Zero-State Onboarding Overlay */}
         {superState.patches.length === 0 && !webglUnsupported && !webglLost && (
-          <div className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-[#101218]/85 p-6 text-center">
-            <div className="max-w-md space-y-3">
-              <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-lg border border-white/[0.1] bg-[#161923] text-emphasis">
+          <div className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-[#12141A]/80 p-6 text-center backdrop-blur-xs">
+            <div className="max-w-md rounded-xl border border-white/10 bg-[#181A21]/95 p-6">
+              <div className="mx-auto mb-3 flex h-10 w-10 items-center justify-center rounded-lg border border-[#FF5516]/35 bg-[#FF5516]/15 text-[#FF5516]">
                 <Network className="h-5 w-5" />
               </div>
-              <div className="space-y-1.5">
-                <h3 className="text-sm font-semibold text-white">Mesh Cluster Offline</h3>
-                <p className="text-xs leading-relaxed text-[#9AA0B0]">
-                  Sync starter processors, attach a custom API endpoint, or pick hardware in the Matchmaker to render the 3D surface-code constellation and inject live Pauli faults.
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+              <h3 className="text-sm font-semibold text-white">No Online QPUs Bridged Yet</h3>
+              <p className="mt-1.5 text-xs leading-relaxed text-[#8C919F]">
+                Sync multiple quantum computers into one unified WebGPU JEPA neural network with distributed Surface Code error correction.
+              </p>
+              <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
                 <button
                   type="button"
                   onClick={onSyncAllOnline}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-control px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-accent whitespace-nowrap"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#FF5516] px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#e5490e]"
                 >
                   <Zap className="h-3.5 w-3.5" />
-                  Sync Cluster QPUs
+                  Sync All QPUs Online
                 </button>
                 <button
                   type="button"
                   onClick={onOpenQpuWizard}
-                  className="rounded-lg border border-white/15 bg-[#161923] px-3 py-2 text-xs font-medium text-white hover:bg-white/[0.08] whitespace-nowrap"
+                  className="rounded-lg border border-white/15 bg-white/[0.04] px-3 py-2 text-xs font-medium text-white hover:bg-white/[0.09]"
                 >
                   Link Custom QPU
                 </button>
-                {onOpenMatchmaker && (
-                  <button
-                    type="button"
-                    onClick={onOpenMatchmaker}
-                    className="rounded-lg border border-white/[0.1] bg-transparent px-3 py-2 text-xs font-medium text-[#C8CCD8] hover:border-white/25 hover:text-white whitespace-nowrap"
-                  >
-                    Open Matchmaker
-                  </button>
-                )}
               </div>
             </div>
           </div>
         )}
       </div>
 
-      {/* Row 3: Dedicated Topology Legend Footer */}
-      <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3 border-t border-white/[0.07] bg-[#13161E] px-3.5 py-2 text-[10.5px] font-mono text-[#C8CCD6]">
+      {/* Row 3: Dedicated Topology Legend Footer (Zero Canvas Overlap) */}
+      <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3 border-t border-white/[0.07] bg-[#151820] px-3 py-2 sm:py-1.5 text-[10.5px] font-mono text-[#C8CCD6]">
         <div className="flex flex-wrap items-center gap-x-3 sm:gap-x-4 gap-y-1">
           <span className="text-emerald-400">● |0⟩_L Synced</span>
-          <span className="text-emphasis">● |1⟩_L Flipped</span>
+          <span className="text-[#FF875A]">● |1⟩_L Flipped</span>
           <span className="text-cyan-300">● JEPA Hub &amp; Cuts</span>
           <span className="text-amber-300">▲ Syndrome</span>
           <span className="text-rose-400">✖ Breach</span>
         </div>
         <span className="text-[#8C919F] sm:whitespace-nowrap">
-          Drag to orbit · Scroll to zoom · Click QPU to inspect
+          Drag to orbit · Pinch/scroll to zoom · Tap QPU to inspect
         </span>
       </div>
     </div>

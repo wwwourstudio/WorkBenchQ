@@ -23,7 +23,7 @@ export const OverviewTelemetryD3Chart: React.FC<OverviewTelemetryD3ChartProps> =
         {
           id: 'gpu_us',
           label: 'WebGPU Pass',
-          color: '#B8BDC5',
+          color: '#22D3EE',
           unit: ' µs',
           decimals: 1,
           areaFill: true,
@@ -34,7 +34,7 @@ export const OverviewTelemetryD3Chart: React.FC<OverviewTelemetryD3ChartProps> =
         {
           id: 'cpu_us',
           label: 'CPU Parity',
-          color: '#ff4d00',
+          color: '#FF5516',
           unit: ' µs',
           decimals: 1,
           values: slice.map((r) =>
@@ -48,7 +48,7 @@ export const OverviewTelemetryD3Chart: React.FC<OverviewTelemetryD3ChartProps> =
       {
         id: 'savings',
         label: 'QPU Savings',
-        color: '#83A793',
+        color: '#10B981',
         unit: '%',
         decimals: 1,
         areaFill: true,
@@ -57,7 +57,7 @@ export const OverviewTelemetryD3Chart: React.FC<OverviewTelemetryD3ChartProps> =
       {
         id: 'divergence',
         label: 'Q15 Divergence',
-        color: '#ff4d00',
+        color: '#FF5516',
         unit: '%',
         decimals: 1,
         areaFill: true,
@@ -95,7 +95,7 @@ export const OverviewTelemetryD3Chart: React.FC<OverviewTelemetryD3ChartProps> =
               onClick={() => setMetricView('gating')}
               className={`rounded px-2.5 py-1 transition-colors whitespace-nowrap shrink-0 ${
                 metricView === 'gating'
-                  ? 'bg-control font-semibold text-white'
+                  ? 'bg-[#FF5516] font-semibold text-white'
                   : 'text-[#8C919F] hover:text-white'
               }`}
             >
@@ -106,7 +106,7 @@ export const OverviewTelemetryD3Chart: React.FC<OverviewTelemetryD3ChartProps> =
               onClick={() => setMetricView('latency')}
               className={`rounded px-2.5 py-1 transition-colors whitespace-nowrap shrink-0 ${
                 metricView === 'latency'
-                  ? 'bg-control font-semibold text-white'
+                  ? 'bg-[#FF5516] font-semibold text-white'
                   : 'text-[#8C919F] hover:text-white'
               }`}
             >

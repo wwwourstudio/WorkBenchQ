@@ -24,14 +24,15 @@ interface QuantumComputeStudioProps {
 
 const STUDIO_STAGES: Array<{
   id: QuantumComputeTab;
+  step: number;
   label: string;
   shortLabel: string;
   icon: React.FC<{ className?: string }>;
 }> = [
-  { id: 'qpus', label: 'Hardware', shortLabel: 'Hardware', icon: Cpu },
-  { id: 'compiler', label: 'Compiler', shortLabel: 'Compiler', icon: Code2 },
-  { id: 'mesh', label: 'Mesh Scale', shortLabel: 'Mesh', icon: Network },
-  { id: 'viewport', label: '4D Lattice', shortLabel: '4D Lattice', icon: Box },
+  { id: 'qpus', step: 1, label: 'Hardware & Matchmaker', shortLabel: 'Hardware', icon: Cpu },
+  { id: 'compiler', step: 2, label: 'Compiler & QIR', shortLabel: 'Compiler', icon: Code2 },
+  { id: 'mesh', step: 3, label: 'Mesh & FTQC Scale', shortLabel: 'Mesh', icon: Network },
+  { id: 'viewport', step: 4, label: '4D Lattice', shortLabel: '4D Lattice', icon: Box },
 ];
 
 export const QuantumComputeStudio: React.FC<QuantumComputeStudioProps> = ({
@@ -51,13 +52,12 @@ export const QuantumComputeStudio: React.FC<QuantumComputeStudioProps> = ({
 
   return (
     <div className="flex flex-col">
-      {/* Unified Quantum Studio Top Stage Header (matches Knowledge Studio pattern) */}
-      <div className="border-b border-white/[0.08] bg-[#13151B]/85 backdrop-blur-sm">
-        <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-2 px-2.5 py-1.5 sm:px-6 sm:py-2">
-          <div
-            role="tablist"
-            aria-label="Quantum Compute stages"
-            className="no-scrollbar flex min-w-0 items-center gap-0.5 overflow-x-auto rounded-lg border border-white/[0.08] bg-[#0D0F14] p-0.5"
+      {/* Unified Zero-Logo Studio Pipeline Navigation Strip */}
+      <div className="border-b border-white/[0.07] bg-[#0F1117]/95">
+        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-2 px-4 py-2 sm:px-6">
+          <nav
+            aria-label="Quantum Compute pipeline stages"
+            className="no-scrollbar flex min-w-0 flex-1 items-center gap-1 overflow-x-auto"
           >
             {STUDIO_STAGES.map((stage) => {
               const Icon = stage.icon;
@@ -66,28 +66,28 @@ export const QuantumComputeStudio: React.FC<QuantumComputeStudioProps> = ({
                 <button
                   key={stage.id}
                   type="button"
-                  role="tab"
-                  aria-selected={isActive}
                   onClick={() => onSelectTab(stage.id)}
-                  className={`flex h-8 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium whitespace-nowrap transition-colors ${
+                  aria-current={isActive ? 'step' : undefined}
+                  className={`inline-flex min-h-[34px] shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium whitespace-nowrap transition-colors ${
                     isActive
-                      ? 'bg-[#ff4d00] text-white shadow-[0_0_16px_-4px_rgba(255,77,0,0.65)]'
-                      : 'text-[#9BA1B0] hover:bg-white/[0.04] hover:text-white'
+                      ? 'border-[#FF5516]/60 bg-[#FF5516] text-white'
+                      : 'border-transparent bg-transparent text-[#9BA1B0] hover:border-white/[0.08] hover:bg-white/[0.04] hover:text-white'
                   }`}
                 >
-                  <Icon className="h-3.5 w-3.5 shrink-0" />
-                  <span className="hidden sm:inline">{stage.label}</span>
-                  <span className="sm:hidden">{stage.shortLabel}</span>
+                  <Icon className={`h-3.5 w-3.5 shrink-0 ${isActive ? 'text-white' : 'text-[#7C8293]'}`} />
+                  <span className="font-mono text-[10.5px] opacity-80">{stage.step}.</span>
+                  <span className="hidden xl:inline">{stage.label}</span>
+                  <span className="xl:hidden">{stage.shortLabel}</span>
                 </button>
               );
             })}
-          </div>
+          </nav>
 
           <div className="flex shrink-0 items-center gap-2 font-mono text-[11px] tabular-nums">
             <button
               type="button"
               onClick={onOpenMeshSync}
-              className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-white/[0.09] bg-[#181B24] px-2.5 text-[#D4D6DF] whitespace-nowrap transition-colors hover:border-white/25 hover:text-white"
+              className="inline-flex min-h-[32px] shrink-0 items-center gap-1.5 rounded-lg border border-white/[0.09] bg-[#161922] px-2.5 text-[#D6DAE6] whitespace-nowrap transition-colors hover:border-white/25 hover:text-white"
               title="Manage synced QPU fleet and cloud mesh room"
             >
               <span
@@ -96,25 +96,22 @@ export const QuantumComputeStudio: React.FC<QuantumComputeStudioProps> = ({
                   syncedNodes.length > 0 ? 'bg-emerald-400' : 'bg-[#6E7485]'
                 }`}
               />
-              <span className="hidden xs:inline sm:inline">
+              <span>
                 {fleetNodes.length > 0
                   ? `${syncedNodes.length}/${fleetNodes.length} QPUs · ${totalFleetQubits.toLocaleString('en-US')}Q`
                   : activeMesh
                     ? activeMesh.name
-                    : 'No Fleet'}
-              </span>
-              <span className="xs:hidden sm:hidden">
-                {fleetNodes.length > 0 ? `${syncedNodes.length}/${fleetNodes.length}` : 'Mesh'}
+                    : 'No Fleet Synced'}
               </span>
             </button>
 
             <button
               type="button"
               onClick={onOpenPricing}
-              className="hidden md:inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-white/[0.09] bg-[#181B24] px-2.5 text-[#9BA1B0] whitespace-nowrap transition-colors hover:border-[#ff4d00]/50 hover:text-white"
+              className="hidden sm:inline-flex min-h-[32px] shrink-0 items-center gap-1.5 rounded-lg border border-white/[0.09] bg-[#161922] px-2.5 text-[#9BA1B0] whitespace-nowrap transition-colors hover:border-[#FF5516]/50 hover:text-white"
               title="View plan QPU pooling allowance and upgrade options"
             >
-              <span className="text-[#ff6e30]">{allowance.tierName}</span>
+              <span className="text-[#FF8C5A]">{allowance.tierName}</span>
               <span className="text-white/20" aria-hidden="true">·</span>
               <span>{allowance.maxMeshQpus} QPU cap</span>
             </button>
@@ -122,11 +119,8 @@ export const QuantumComputeStudio: React.FC<QuantumComputeStudioProps> = ({
         </div>
       </div>
 
-      {/* Active Studio Stage Content — Equal Top/Bottom & Side Padding */}
-      <div
-        key={activeTab}
-        className="wb-stage-enter mx-auto w-full max-w-[1440px] px-3 py-3 sm:px-6 sm:py-6"
-      >
+      {/* Active Studio Stage Content */}
+      <div key={activeTab} className="wb-stage-enter">
         {children}
       </div>
     </div>

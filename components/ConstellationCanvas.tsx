@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { webgpuPipelineCache } from '../engine/webgpuPipelineCache';
 import { isSoftwareWebGL } from '../lib/webglCapability';
 import { TileFrame4D, TileStatus } from '../types/workbench';
 
@@ -21,7 +20,6 @@ interface ConstellationCanvasProps {
   autoOrbit?: boolean;
   snapshotSeq?: number;
   onSnapshotReady?: (dataUrl: string) => void;
-  onUserInteract?: () => void;
   heroMode?: boolean;
   hideInternalHud?: boolean;
   externalCameraCommand?: { preset: CameraPreset; seq: number } | null;
@@ -38,11 +36,11 @@ const STATUS_LIST: readonly TileStatus[] = [
 ];
 
 const STATUS_COLORS: Record<TileStatus, string> = {
-  nominal: '#CBD5E1',
-  divergent: '#FF4D00',
-  resync: '#FFB020',
-  anchored: '#34D399',
-  rolled_back: '#FB7185',
+  nominal: '#D4D4DC',
+  divergent: '#FF5516',
+  resync: '#F59E0B',
+  anchored: '#10B981',
+  rolled_back: '#EF4444',
 };
 
 const STATUS_INDEX: Record<TileStatus, number> = {
@@ -84,40 +82,13 @@ const _projScreenMatrix = new THREE.Matrix4();
 const _sphere = new THREE.Sphere();
 const _raycaster = new THREE.Raycaster();
 const _pointer = new THREE.Vector2();
-const _coordIdxMap = new Map<number, number>();
-
-function packCoordKey(x: number, y: number, z: number, t: number): number {
-  return ((t & 0xff) * 16777216) + ((x & 0xff) << 16) + ((y & 0xff) << 8) + (z & 0xff);
-}
-
-/**
- * Unified 3-stop Ricci / surprise thermal ramp in sRGB [0..1]:
- * 0.00 -> #38BDF8 (sky cyan, flat)
- * 0.45 -> #818CF8 (indigo, rising curvature)
- * 1.00 -> #FF4D00 (WorkBenchQ molten orange, peak deficit)
- */
-function sampleRicciSrgb(heatRaw: number): [number, number, number] {
-  const h = Math.max(0, Math.min(1, heatRaw));
-  if (h < 0.45) {
-    const u = h / 0.45;
-    return [
-      0.22 + u * (0.506 - 0.22),
-      0.741 + u * (0.549 - 0.741),
-      0.973 + u * (0.973 - 0.973),
-    ];
-  }
-  const u = (h - 0.45) / 0.55;
-  return [
-    0.506 + u * (1.0 - 0.506),
-    0.549 + u * (0.302 - 0.549),
-    0.973 + u * (0.0 - 0.973),
-  ];
-}
 
 function ricciHeatCss(res: number, eps: number): string {
   const heat = Math.min(1, res / Math.max(1, eps * 2.5));
-  const [r, g, b] = sampleRicciSrgb(heat);
-  return `rgb(${Math.round(r * 255)}, ${Math.round(g * 255)}, ${Math.round(b * 255)})`;
+  const r = Math.round((0.18 + heat * 0.82) * 255);
+  const g = Math.round((0.35 + (1 - heat) * 0.45) * 255);
+  const b = Math.round((0.9 - heat * 0.72) * 255);
+  return `rgb(${r}, ${g}, ${b})`;
 }
 
 export const ConstellationCanvas: React.FC<ConstellationCanvasProps> = ({
@@ -133,7 +104,6 @@ export const ConstellationCanvas: React.FC<ConstellationCanvasProps> = ({
   autoOrbit = false,
   snapshotSeq = 0,
   onSnapshotReady,
-  onUserInteract,
   heroMode = false,
   hideInternalHud = false,
   externalCameraCommand = null,
@@ -182,7 +152,6 @@ export const ConstellationCanvas: React.FC<ConstellationCanvasProps> = ({
     showRicciOverlay: effectiveRicciOverlay,
     onSelectTile,
     onSnapshotReady,
-    onUserInteract,
   });
   dataRef.current = {
     filtered: filteredTiles,
@@ -195,7 +164,6 @@ export const ConstellationCanvas: React.FC<ConstellationCanvasProps> = ({
     showRicciOverlay: effectiveRicciOverlay,
     onSelectTile,
     onSnapshotReady,
-    onUserInteract,
   };
 
   const sceneHandlersRef = useRef<{
@@ -235,13 +203,13 @@ export const ConstellationCanvas: React.FC<ConstellationCanvasProps> = ({
     renderer.toneMappingExposure = 1.18;
     renderer.setPixelRatio(currentDpr);
     renderer.setSize(currentWidth, currentHeight, false);
-    renderer.domElement.className = 'block h-full w-full cursor-grab active:cursor-grabbing touch-none';
+    renderer.domElement.className = 'block h-full w-full cursor-crosshair touch-none';
     container.replaceChildren(renderer.domElement);
 
     const scene = new THREE.Scene();
-    const bgHex = dataRef.current.heroMode ? 0x050812 : 0x080d1a;
+    const bgHex = dataRef.current.heroMode ? 0x050505 : 0x07070a;
     scene.background = new THREE.Color(bgHex);
-    scene.fog = new THREE.FogExp2(bgHex, 0.056);
+    scene.fog = new THREE.FogExp2(bgHex, 0.072);
 
     const pmrem = new THREE.PMREMGenerator(renderer);
     const roomEnv = new RoomEnvironment();
@@ -251,7 +219,7 @@ export const ConstellationCanvas: React.FC<ConstellationCanvasProps> = ({
     pmrem.dispose();
 
     const camera = new THREE.PerspectiveCamera(42, currentWidth / currentHeight, 0.1, 80);
-    camera.position.set(3.05, 2.25, 3.8);
+    camera.position.set(3.0, 2.25, 3.75);
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = !isSoftwareGl;
@@ -262,125 +230,81 @@ export const ConstellationCanvas: React.FC<ConstellationCanvasProps> = ({
     controls.autoRotate = (dataRef.current.heroMode || dataRef.current.autoOrbit) && !isSoftwareGl;
     controls.autoRotateSpeed = 0.65;
 
-    // Midnight studio key + cool sky fill + WorkBenchQ orange rim accent
-    const hemi = new THREE.HemisphereLight(0x93c5fd, 0x0a1126, 0.68);
+    // Warm key + cool sky/ground fill + rim accent
+    const hemi = new THREE.HemisphereLight(0x9ec5ff, 0x1a1412, 0.58);
     scene.add(hemi);
-    const keyLight = new THREE.DirectionalLight(0xfff1e0, 1.45);
-    keyLight.position.set(4.5, 6.2, 4.2);
+    const keyLight = new THREE.DirectionalLight(0xfff0dd, 1.4);
+    keyLight.position.set(4.5, 6.0, 4.0);
     scene.add(keyLight);
-    const fillLight = new THREE.DirectionalLight(0x38bdf8, 0.42);
-    fillLight.position.set(-3.2, 3.5, 3.8);
-    scene.add(fillLight);
-    const rimLight = new THREE.DirectionalLight(0xff5514, 0.85);
-    rimLight.position.set(-4.2, -1.8, -3.8);
+    const rimLight = new THREE.DirectionalLight(0xff6b35, 0.68);
+    rimLight.position.set(-4.0, -2.0, -3.5);
     scene.add(rimLight);
 
-    // Subtle midnight blueprint pedestal disc + coordinate grid (polygonOffset prevents z-fighting)
-    const groundDiscGeo = new THREE.PlaneGeometry(5.8, 5.8);
-    const groundDiscMat = new THREE.MeshBasicMaterial({
-      color: 0x0c152c,
-      transparent: true,
-      opacity: 0.42,
-      depthWrite: false,
-    });
-    const groundDisc = new THREE.Mesh(groundDiscGeo, groundDiscMat);
-    groundDisc.rotation.x = -Math.PI / 2;
-    groundDisc.position.y = -1.625;
-    groundDisc.visible = !dataRef.current.heroMode;
-    scene.add(groundDisc);
-
-    const gridHelper = new THREE.GridHelper(5.6, 16, 0x2a406e, 0x13203b);
-    gridHelper.position.y = -1.62;
+    // Subtle ground reference grid in instrument mode
+    const gridHelper = new THREE.GridHelper(5.2, 16, 0x2a2a36, 0x16161e);
+    gridHelper.position.y = -1.55;
     gridHelper.visible = !dataRef.current.heroMode;
-    const applyGridMat = (m: THREE.Material) => {
-      m.polygonOffset = true;
-      m.polygonOffsetFactor = 1;
-      m.transparent = true;
-      m.opacity = 0.72;
-    };
-    if (Array.isArray(gridHelper.material)) {
-      gridHelper.material.forEach(applyGridMat);
-    } else {
-      applyGridMat(gridHelper.material);
-    }
     scene.add(gridHelper);
 
-    // Pre-allocated 4D Temporal Slab reference frames & frosted glass plates (shown when slabExplode > 0.05)
-    const slabFrameGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(2.74, 0.012, 2.74));
+    // Pre-allocated 4D Temporal Slab reference frames (shown when slabExplode > 0.08)
+    const slabFrameGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(2.68, 0.01, 2.68));
     const slabFrameMat = new THREE.LineBasicMaterial({
-      color: 0x38bdf8,
+      color: 0x3b82f6,
       transparent: true,
-      opacity: 0.34,
+      opacity: 0.22,
       depthWrite: false,
-    });
-    const slabPlateGeo = new THREE.PlaneGeometry(2.72, 2.72);
-    const slabPlateMat = new THREE.MeshBasicMaterial({
-      color: 0x1e3a8a,
-      transparent: true,
-      opacity: 0.055,
-      depthWrite: false,
-      side: THREE.DoubleSide,
     });
     const slabFrames: THREE.LineSegments[] = [];
-    const slabPlates: THREE.Mesh[] = [];
     for (let s = 0; s < MAX_SLAB_FRAMES; s++) {
       const frame = new THREE.LineSegments(slabFrameGeo, slabFrameMat);
       frame.visible = false;
       scene.add(frame);
       slabFrames.push(frame);
-
-      const plate = new THREE.Mesh(slabPlateGeo, slabPlateMat);
-      plate.rotation.x = -Math.PI / 2;
-      plate.visible = false;
-      scene.add(plate);
-      slabPlates.push(plate);
     }
 
-    // Shared GPU geometries & materials for hardware-instanced nodes, anchor rings, and lattice struts
-    const nodeGeo = new THREE.IcosahedronGeometry(0.058, 1);
+    // Shared GPU geometries & materials for hardware-instanced nodes, anchor rings, and Regge struts
+    const nodeGeo = new THREE.IcosahedronGeometry(0.056, 1);
     const nodeMat = new THREE.MeshPhysicalMaterial({
       color: 0xffffff,
-      roughness: 0.2,
-      metalness: 0.48,
-      clearcoat: 0.74,
-      clearcoatRoughness: 0.16,
-      envMapIntensity: 1.25,
+      roughness: 0.26,
+      metalness: 0.45,
+      clearcoat: 0.5,
     });
 
-    // Dedicated metallic octagonal collar for 50Q physical anchors
-    const anchorRingGeo = new THREE.TorusGeometry(0.102, 0.009, 6, 8);
+    // Dedicated composite metallic diamond-ring badge for 50Q physical anchors
+    const anchorRingGeo = new THREE.TorusGeometry(0.095, 0.0085, 6, 4);
     const anchorRingMat = new THREE.MeshStandardMaterial({
-      color: 0x34d399,
-      roughness: 0.18,
-      metalness: 0.82,
+      color: 0x10b981,
+      roughness: 0.25,
+      metalness: 0.72,
       transparent: true,
-      opacity: 0.9,
+      opacity: 0.85,
     });
 
-    const strutGeo = new THREE.CylinderGeometry(0.0046, 0.0046, 1, 4, 1, true);
+    const strutGeo = new THREE.CylinderGeometry(0.0044, 0.0044, 1, 4, 1, true);
     const regStrutMat = new THREE.MeshBasicMaterial({
-      color: 0x3b588c,
+      color: 0x6b7280,
       transparent: true,
-      opacity: 0.34,
+      opacity: 0.28,
       depthWrite: false,
     });
     const wormStrutMat = new THREE.MeshBasicMaterial({
       color: 0xffffff,
       transparent: true,
-      opacity: 0.72,
+      opacity: 0.76,
       depthWrite: false,
     });
 
-    // Selection reticle assembly (inner crisp white core + outer WorkBenchQ orange precision ring)
+    // Selection reticle assembly (inner crisp halo + outer subtle precision ring)
     const haloGroup = new THREE.Group();
-    const haloGeo = new THREE.TorusGeometry(0.118, 0.011, 10, 32);
+    const haloGeo = new THREE.TorusGeometry(0.115, 0.012, 10, 32);
     const haloMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
     const haloInner = new THREE.Mesh(haloGeo, haloMat);
-    const haloOuterGeo = new THREE.TorusGeometry(0.17, 0.0055, 8, 36);
+    const haloOuterGeo = new THREE.TorusGeometry(0.165, 0.0045, 8, 36);
     const haloOuterMat = new THREE.MeshBasicMaterial({
-      color: 0xff4d00,
+      color: 0xff5516,
       transparent: true,
-      opacity: 0.88,
+      opacity: 0.75,
     });
     const haloOuter = new THREE.Mesh(haloOuterGeo, haloOuterMat);
     haloGroup.add(haloInner, haloOuter);
@@ -389,7 +313,7 @@ export const ConstellationCanvas: React.FC<ConstellationCanvasProps> = ({
 
     // Dynamic capacity buffers + InstancedMeshes
     let nodeCapacity = nextPow2(Math.max(512, dataRef.current.filtered.length), 512, MAX_NODE_CAPACITY);
-    let strutCapacity = nextPow2(Math.max(512, dataRef.current.filtered.length * 4), 512, MAX_STRUT_CAPACITY);
+    let strutCapacity = nextPow2(Math.max(512, dataRef.current.filtered.length * 2), 512, MAX_STRUT_CAPACITY);
 
     const createNodeInstanced = (cap: number): THREE.InstancedMesh => {
       const mesh = new THREE.InstancedMesh(nodeGeo, nodeMat, cap);
@@ -412,7 +336,7 @@ export const ConstellationCanvas: React.FC<ConstellationCanvasProps> = ({
     const createWormStrutInstanced = (cap: number): THREE.InstancedMesh => {
       const mesh = new THREE.InstancedMesh(strutGeo, wormStrutMat, cap);
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-      mesh.setColorAt(0, _color.setHex(0xff4d00));
+      mesh.setColorAt(0, _color.setHex(0xff5516));
       if (mesh.instanceColor) mesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
       mesh.count = 0;
       mesh.frustumCulled = true;
@@ -536,7 +460,6 @@ export const ConstellationCanvas: React.FC<ConstellationCanvasProps> = ({
       bIdx: number,
       ricciOn: boolean,
       eps: number,
-      isTemporalLink = false,
     ) => {
       const ax = nodePosX[aIdx];
       const ay = nodePosY[aIdx];
@@ -557,11 +480,11 @@ export const ConstellationCanvas: React.FC<ConstellationCanvasProps> = ({
       _vec3A.set(mx, my, mz);
       _vec3B.set(dx / len, dy / len, dz / len);
       _quat.setFromUnitVectors(_upAxis, _vec3B);
-      _vec3C.set(isTemporalLink ? 1.3 : 1, len, isTemporalLink ? 1.3 : 1);
+      _vec3C.set(1, len, 1);
       _mat4.compose(_vec3A, _quat, _vec3C);
 
-      const isHot = nodeIsHot[aIdx] !== 0 || nodeIsHot[bIdx] !== 0 || isTemporalLink;
-      if (isHot || ricciOn) {
+      const isHot = nodeIsHot[aIdx] !== 0 || nodeIsHot[bIdx] !== 0;
+      if (isHot) {
         if (totalWormStruts >= strutCapacity) return;
         const w = totalWormStruts;
         wormMidX[w] = mx;
@@ -573,23 +496,14 @@ export const ConstellationCanvas: React.FC<ConstellationCanvasProps> = ({
         if (ricciOn) {
           const avgRes = (nodeRes[aIdx] + nodeRes[bIdx]) * 0.5;
           const heat = Math.min(1, avgRes / Math.max(1, eps * 2.5));
-          const [sr, sg, sb] = sampleRicciSrgb(heat);
-          _color.setRGB(sr, sg, sb, THREE.SRGBColorSpace);
-          wormColorsSrc[colOff] = _color.r;
-          wormColorsSrc[colOff + 1] = _color.g;
-          wormColorsSrc[colOff + 2] = _color.b;
-        } else if (isTemporalLink && nodeIsHot[aIdx] === 0 && nodeIsHot[bIdx] === 0) {
-          // Calm vertical temporal tether: crisp sapphire cyan
-          _color.setRGB(0.22, 0.58, 0.92, THREE.SRGBColorSpace);
-          wormColorsSrc[colOff] = _color.r;
-          wormColorsSrc[colOff + 1] = _color.g;
-          wormColorsSrc[colOff + 2] = _color.b;
+          wormColorsSrc[colOff] = 0.96;
+          wormColorsSrc[colOff + 1] = 0.62 - heat * 0.29;
+          wormColorsSrc[colOff + 2] = 0.04 + (1 - heat) * 0.08;
         } else {
-          // Hot / anchor / divergent filament: WorkBenchQ orange
-          _color.setRGB(1.0, 0.34, 0.04, THREE.SRGBColorSpace);
-          wormColorsSrc[colOff] = _color.r;
-          wormColorsSrc[colOff + 1] = _color.g;
-          wormColorsSrc[colOff + 2] = _color.b;
+          // #FF5516 in linear sRGB
+          wormColorsSrc[colOff] = 1.0;
+          wormColorsSrc[colOff + 1] = 0.0908;
+          wormColorsSrc[colOff + 2] = 0.0075;
         }
         totalWormStruts += 1;
       } else {
@@ -618,50 +532,43 @@ export const ConstellationCanvas: React.FC<ConstellationCanvasProps> = ({
       const explode = Math.max(0, Math.min(1, explodeRaw));
       const count = Math.min(MAX_NODE_CAPACITY, filtered.length);
       ensureNodeCapacity(count);
-      ensureStrutCapacity(Math.min(MAX_STRUT_CAPACITY, Math.max(512, count * 4)));
+
+      const edgeAnchorCount = Math.min(count, 1024);
+      const maxExpectedStruts = edgeAnchorCount * 2;
+      ensureStrutCapacity(Math.min(MAX_STRUT_CAPACITY, maxExpectedStruts));
 
       totalNodes = count;
       totalRegStruts = 0;
       totalWormStruts = 0;
       hasSelectedHalo = false;
-      _coordIdxMap.clear();
 
-      let maxCoordX = 1;
-      let maxCoordY = 1;
-      let maxCoordZ = 1;
+      let maxCoord = 1;
       let minT = Infinity;
       let maxT = -Infinity;
       for (let i = 0; i < count; i++) {
         const c = filtered[i].coord;
-        if (c[0] > maxCoordX) maxCoordX = c[0];
-        if (c[1] > maxCoordY) maxCoordY = c[1];
-        if (c[2] > maxCoordZ) maxCoordZ = c[2];
+        if (c[0] > maxCoord) maxCoord = c[0];
+        if (c[1] > maxCoord) maxCoord = c[1];
+        if (c[2] > maxCoord) maxCoord = c[2];
         if (c[3] < minT) minT = c[3];
         if (c[3] > maxT) maxT = c[3];
       }
       const spanT = Number.isFinite(minT) && maxT > minT ? maxT - minT : 0;
 
-      // Update translucent 4D t-slab reference frames & glass plates when exploded
+      // Update translucent 4D t-slab reference frames when exploded
       for (let s = 0; s < MAX_SLAB_FRAMES; s++) {
         slabFrames[s].visible = false;
-        slabPlates[s].visible = false;
       }
-      if (!hero && explode > 0.04 && spanT > 0) {
+      if (!hero && explode > 0.08 && spanT > 0) {
         const distinctSlabs = Math.min(MAX_SLAB_FRAMES, spanT + 1);
         for (let s = 0; s < distinctSlabs; s++) {
           const frac = distinctSlabs > 1 ? s / (distinctSlabs - 1) - 0.5 : 0;
-          const planeY = frac * explode * 2.55;
-          slabFrames[s].position.set(0, planeY, 0);
+          slabFrames[s].position.set(0, frac * explode * 2.55, 0);
           slabFrames[s].visible = true;
-          slabPlates[s].position.set(0, planeY, 0);
-          slabPlates[s].visible = true;
         }
-        const gridY = -1.62 - explode * 0.62;
-        gridHelper.position.y = gridY;
-        groundDisc.position.y = gridY - 0.005;
+        gridHelper.position.y = -1.55 - explode * 0.55;
       } else {
-        gridHelper.position.y = -1.62;
-        groundDisc.position.y = -1.625;
+        gridHelper.position.y = -1.55;
       }
 
       let minX = Infinity;
@@ -679,8 +586,6 @@ export const ConstellationCanvas: React.FC<ConstellationCanvasProps> = ({
 
       for (let i = 0; i < count; i++) {
         const t = filtered[i];
-        _coordIdxMap.set(packCoordKey(t.coord[0], t.coord[1], t.coord[2], t.coord[3]), i);
-
         let x: number;
         let y: number;
         let z: number;
@@ -693,17 +598,12 @@ export const ConstellationCanvas: React.FC<ConstellationCanvasProps> = ({
           y = Math.sin(theta) * Math.sin(phi) * rOff;
           z = Math.cos(phi) * rOff;
         } else {
-          x = (t.coord[0] / maxCoordX - 0.5) * 2.4;
-          const intraSlabSpan = spanT > 0 ? 1.85 - explode * 1.45 : 2.0;
-          const tNorm = spanT > 0 ? (t.coord[3] - minT) / spanT - 0.5 : 0;
+          x = (t.coord[0] / maxCoord - 0.5) * 2.45;
+          const intraSlabSpan = spanT > 0 ? 2.1 - explode * 1.45 : 2.1;
           const slabOffset =
-            spanT > 0
-              ? explode > 0.02
-                ? tNorm * explode * 2.55
-                : tNorm * 0.28 // subtle depth cue even at 0% explode so slabs don't overlap identically
-              : 0;
-          y = (t.coord[1] / maxCoordY - 0.5) * intraSlabSpan + slabOffset;
-          z = (t.coord[2] / maxCoordZ - 0.5) * 2.4;
+            spanT > 0 ? ((t.coord[3] - minT) / spanT - 0.5) * explode * 2.55 : 0;
+          y = (t.coord[1] / maxCoord - 0.5) * intraSlabSpan + slabOffset;
+          z = (t.coord[2] / maxCoord - 0.5) * 2.45;
         }
 
         if (x < minX) minX = x;
@@ -718,17 +618,17 @@ export const ConstellationCanvas: React.FC<ConstellationCanvasProps> = ({
         const prox = Math.max(res * invEps, t.ticksSinceAnchor * invMaxR);
         const scale =
           t.tileId === selId
-            ? 1.82
+            ? 1.78
             : isAnchor
-            ? 1.44
+            ? 1.42
             : t.status !== 'nominal'
-            ? 1.38
-            : 0.92;
+            ? 1.32
+            : 0.9;
 
         nodePosX[i] = x;
         nodePosY[i] = y;
         nodePosZ[i] = z;
-        nodeBoundR[i] = 0.064 * scale;
+        nodeBoundR[i] = 0.062 * scale;
         nodeTileId[i] = t.tileId;
         nodeCoordX[i] = t.coord[0];
         nodeCoordY[i] = t.coord[1];
@@ -746,7 +646,7 @@ export const ConstellationCanvas: React.FC<ConstellationCanvasProps> = ({
         _mat4.compose(_vec3A, _quat, _vec3B);
         nodeMatricesSrc.set(_mat4.elements, i * 16);
 
-        // Place distinct octagonal emerald collar around 50Q physical anchors
+        // Place distinct diamond collar around 50Q physical anchors
         if (isAnchor && !hero && anchorCount < MAX_ANCHOR_CAPACITY) {
           _quat.setFromAxisAngle(_upAxis, Math.PI * 0.25);
           _vec3B.set(1, 1, 1);
@@ -758,8 +658,7 @@ export const ConstellationCanvas: React.FC<ConstellationCanvasProps> = ({
         const colOff = i * 3;
         if (ricciOn) {
           const heat = Math.min(1, res * invRicci);
-          const [sr, sg, sb] = sampleRicciSrgb(heat);
-          _color.setRGB(sr, sg, sb, THREE.SRGBColorSpace);
+          _color.setRGB(0.18 + heat * 0.82, 0.35 + (1 - heat) * 0.45, 0.9 - heat * 0.72);
           nodeColorsSrc[colOff] = _color.r;
           nodeColorsSrc[colOff + 1] = _color.g;
           nodeColorsSrc[colOff + 2] = _color.b;
@@ -793,47 +692,21 @@ export const ConstellationCanvas: React.FC<ConstellationCanvasProps> = ({
         const dy = maxY - cy;
         const dz = maxZ - cz;
         latticeSphere.center.set(cx, cy, cz);
-        latticeSphere.radius = Math.sqrt(dx * dx + dy * dy + dz * dz) + 0.22;
+        latticeSphere.radius = Math.sqrt(dx * dx + dy * dy + dz * dz) + 0.18;
       } else {
         latticeSphere.center.set(0, 0, 0);
         latticeSphere.radius = 0.25;
       }
 
-      // Build clean 4D spatial lattice neighbor struts (+x, +y, +z) + cross-slab causal t-filaments (+t)
+      // Build instanced Regge regular & wormhole struts across full lattice (strided if >1024 tiles)
       if (count > 1) {
-        const stride = count > 768 ? Math.ceil(count / 768) : 1;
-        let linkedSpatial = 0;
+        const stride = count > 1024 ? Math.ceil(count / 1024) : 1;
         for (let i = 0; i < count; i += stride) {
-          const c = filtered[i].coord;
-          const nx = _coordIdxMap.get(packCoordKey(c[0] + 1, c[1], c[2], c[3]));
-          const ny = _coordIdxMap.get(packCoordKey(c[0], c[1] + 1, c[2], c[3]));
-          const nz = _coordIdxMap.get(packCoordKey(c[0], c[1], c[2] + 1, c[3]));
-          if (nx !== undefined) {
-            pushStrut(i, nx, ricciOn, eps, false);
-            linkedSpatial += 1;
-          }
-          if (ny !== undefined) {
-            pushStrut(i, ny, ricciOn, eps, false);
-            linkedSpatial += 1;
-          }
-          if (nz !== undefined) {
-            pushStrut(i, nz, ricciOn, eps, false);
-            linkedSpatial += 1;
-          }
-
-          if (explode > 0.08 || ricciOn || nodeIsHot[i] !== 0) {
-            const nt = _coordIdxMap.get(packCoordKey(c[0], c[1], c[2], c[3] + 1));
-            if (nt !== undefined) {
-              pushStrut(i, nt, ricciOn, eps, true);
-              linkedSpatial += 1;
-            }
-          }
-        }
-
-        // Fallback if user filtered to sparse disjoint subset (e.g. only Divergent tiles)
-        if (linkedSpatial === 0) {
-          for (let i = 0; i < count - 1; i++) {
-            pushStrut(i, i + 1, ricciOn, eps, true);
+          const b1 = (i + stride) % count;
+          const b2 = (i + 7 * stride) % count;
+          pushStrut(i, b1, ricciOn, eps);
+          if (b2 !== b1 && b2 !== i) {
+            pushStrut(i, b2, ricciOn, eps);
           }
         }
       }
@@ -979,7 +852,7 @@ export const ConstellationCanvas: React.FC<ConstellationCanvasProps> = ({
         return;
       }
 
-      // Partial frustum intersection -> per-instance sphere culling & packed GPU upload
+      // Fast Path C: partial frustum intersection -> per-instance sphere culling & packed GPU upload
       fullUploadActive = false;
 
       const nodeDstMat = nodeInstanced.instanceMatrix.array as Float32Array;
@@ -1087,7 +960,7 @@ export const ConstellationCanvas: React.FC<ConstellationCanvasProps> = ({
     };
 
     // Smooth camera preset & look-target damping + GPU sync lifecycle
-    const camTargetPos = new THREE.Vector3(3.05, 2.25, 3.8);
+    const camTargetPos = new THREE.Vector3(3.0, 2.25, 3.75);
     const camLookTarget = new THREE.Vector3(0, 0, 0);
     const camTransition = { active: false };
     let disposed = false;
@@ -1242,13 +1115,13 @@ export const ConstellationCanvas: React.FC<ConstellationCanvasProps> = ({
         camTargetPos.set(selectedPos.x + 1.15, selectedPos.y + 0.8, selectedPos.z + 1.35);
       } else if (preset === 'top') {
         camLookTarget.set(0, 0, 0);
-        camTargetPos.set(0.01, 4.75, 0.01);
+        camTargetPos.set(0.01, 4.7, 0.01);
       } else if (preset === 'front') {
         camLookTarget.set(0, 0, 0);
         camTargetPos.set(0, 0.35, 4.55);
       } else {
         camLookTarget.set(0, 0, 0);
-        camTargetPos.set(3.05, 2.25, 3.8);
+        camTargetPos.set(3.0, 2.25, 3.75);
       }
       camTransition.active = true;
       requestRender();
@@ -1256,7 +1129,6 @@ export const ConstellationCanvas: React.FC<ConstellationCanvasProps> = ({
 
     const handleControlStart = () => {
       camTransition.active = false;
-      dataRef.current.onUserInteract?.();
     };
     const handleControlChange = () => {
       requestRender();
@@ -1328,11 +1200,10 @@ export const ConstellationCanvas: React.FC<ConstellationCanvasProps> = ({
       pointerDownY = e.clientY;
     };
 
-    // Throttled pointermove hover raycast & dynamic cursor feedback
+    // Throttled pointermove hover raycast & click pick against frustum-culled instances
     let lastMoveMs = 0;
     const onPointerMove = (e: PointerEvent) => {
       if (!nodeInstanced.visible || nodeInstanced.count === 0) {
-        renderer.domElement.style.cursor = 'grab';
         if (lastHoverSigRef.current !== '') {
           lastHoverSigRef.current = '';
           setHoveredInfo(null);
@@ -1351,7 +1222,6 @@ export const ConstellationCanvas: React.FC<ConstellationCanvasProps> = ({
       if (hits.length > 0 && hits[0].instanceId !== undefined) {
         const origIdx = visibleNodeMap[hits[0].instanceId];
         if (origIdx >= 0 && origIdx < totalNodes) {
-          renderer.domElement.style.cursor = 'pointer';
           const tileId = nodeTileId[origIdx];
           const status = STATUS_LIST[nodeStatusIdx[origIdx]] ?? 'nominal';
           const res = nodeRes[origIdx];
@@ -1377,7 +1247,6 @@ export const ConstellationCanvas: React.FC<ConstellationCanvasProps> = ({
           return;
         }
       }
-      renderer.domElement.style.cursor = 'grab';
       if (lastHoverSigRef.current !== '') {
         lastHoverSigRef.current = '';
         setHoveredInfo(null);
@@ -1385,7 +1254,6 @@ export const ConstellationCanvas: React.FC<ConstellationCanvasProps> = ({
     };
 
     const onPointerLeave = () => {
-      renderer.domElement.style.cursor = 'grab';
       if (lastHoverSigRef.current !== '') {
         lastHoverSigRef.current = '';
         setHoveredInfo(null);
@@ -1394,7 +1262,7 @@ export const ConstellationCanvas: React.FC<ConstellationCanvasProps> = ({
 
     const onClick = (e: MouseEvent) => {
       const dragDist = Math.hypot(e.clientX - pointerDownX, e.clientY - pointerDownY);
-      if (dragDist > 6) return;
+      if (dragDist > 6) return; // Ignore orbit/pan release
       if (!nodeInstanced.visible || nodeInstanced.count === 0) return;
       const rect = getCanvasRect();
       if (rect.width <= 0 || rect.height <= 0) return;
@@ -1460,77 +1328,10 @@ export const ConstellationCanvas: React.FC<ConstellationCanvasProps> = ({
 
     syncInstances();
     cullToFrustum();
-    void webgpuPipelineCache.prewarmPriority('critical');
-
     if (!isSoftwareGl) {
-      const prevNodeVis = nodeInstanced.visible;
-      const prevNodeCount = nodeInstanced.count;
-      const prevAnchorVis = anchorInstanced.visible;
-      const prevAnchorCount = anchorInstanced.count;
-      const prevRegVis = regStrutInstanced.visible;
-      const prevRegCount = regStrutInstanced.count;
-      const prevWormVis = wormStrutInstanced.visible;
-      const prevWormCount = wormStrutInstanced.count;
-      const prevSlabVis = slabFrames[0]?.visible ?? false;
-      const prevPlateVis = slabPlates[0]?.visible ?? false;
-      const prevHaloVis = haloGroup.visible;
-
-      nodeInstanced.visible = true;
-      nodeInstanced.count = Math.max(1, prevNodeCount);
-      anchorInstanced.visible = true;
-      anchorInstanced.count = Math.max(1, prevAnchorCount);
-      regStrutInstanced.visible = true;
-      regStrutInstanced.count = Math.max(1, prevRegCount);
-      wormStrutInstanced.visible = true;
-      wormStrutInstanced.count = Math.max(1, prevWormCount);
-      if (slabFrames[0]) slabFrames[0].visible = true;
-      if (slabPlates[0]) slabPlates[0].visible = true;
-      haloGroup.visible = true;
-
-      const restoreVisibility = () => {
-        if (disposed) return;
-        nodeInstanced.visible = prevNodeVis;
-        nodeInstanced.count = prevNodeCount;
-        anchorInstanced.visible = prevAnchorVis;
-        anchorInstanced.count = prevAnchorCount;
-        regStrutInstanced.visible = prevRegVis;
-        regStrutInstanced.count = prevRegCount;
-        wormStrutInstanced.visible = prevWormVis;
-        wormStrutInstanced.count = prevWormCount;
-        if (slabFrames[0]) slabFrames[0].visible = prevSlabVis;
-        if (slabPlates[0]) slabPlates[0].visible = prevPlateVis;
-        haloGroup.visible = prevHaloVis;
-      };
-
-      const maybeCompileAsync = (
-        renderer as THREE.WebGLRenderer & {
-          compileAsync?: (s: THREE.Object3D, c: THREE.Camera) => Promise<THREE.Object3D>;
-        }
-      ).compileAsync;
-
-      if (typeof maybeCompileAsync === 'function') {
-        void maybeCompileAsync
-          .call(renderer, scene, camera)
-          .catch(() => {
-            if (!disposed && !contextLost) {
-              renderer.compile(scene, camera);
-            }
-          })
-          .finally(() => {
-            restoreVisibility();
-            if (!disposed && !contextLost) {
-              cullToFrustum();
-              requestRender();
-            }
-          });
-      } else {
-        renderer.compile(scene, camera);
-        restoreVisibility();
-        requestRender();
-      }
-    } else {
-      requestRender();
+      renderer.compile(scene, camera);
     }
+    requestRender();
 
     return () => {
       disposed = true;
@@ -1568,10 +1369,6 @@ export const ConstellationCanvas: React.FC<ConstellationCanvasProps> = ({
       haloOuterMat.dispose();
       slabFrameGeo.dispose();
       slabFrameMat.dispose();
-      slabPlateGeo.dispose();
-      slabPlateMat.dispose();
-      groundDiscGeo.dispose();
-      groundDiscMat.dispose();
       envTex.dispose();
       renderer.dispose();
       container.replaceChildren();
@@ -1625,7 +1422,7 @@ export const ConstellationCanvas: React.FC<ConstellationCanvasProps> = ({
     }
   }, [snapshotSeq, viewMode3D]);
 
-  // 2D Matrix Heatmap fallback when viewMode3D === false (with midnight-blue blueprint background & unified ramp)
+  // 2D Matrix Heatmap fallback when viewMode3D === false (with Ricci heatmap & anchor badges)
   useEffect(() => {
     if (viewMode3D) return;
     const canvas = canvas2DRef.current;
@@ -1654,28 +1451,12 @@ export const ConstellationCanvas: React.FC<ConstellationCanvasProps> = ({
       }
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-      // Midnight-blue blueprint background + subtle coordinate grid
-      ctx.fillStyle = '#080D1A';
+      ctx.fillStyle = '#07070A';
       ctx.fillRect(0, 0, w, h);
-
-      ctx.strokeStyle = 'rgba(148, 179, 255, 0.05)';
-      ctx.lineWidth = 1;
-      for (let gx = 24; gx < w; gx += 32) {
-        ctx.beginPath();
-        ctx.moveTo(gx, 0);
-        ctx.lineTo(gx, h);
-        ctx.stroke();
-      }
-      for (let gy = 24; gy < h; gy += 32) {
-        ctx.beginPath();
-        ctx.moveTo(0, gy);
-        ctx.lineTo(w, gy);
-        ctx.stroke();
-      }
 
       const cols = Math.max(4, Math.ceil(Math.sqrt(Math.max(1, filtered.length))));
       const rows = Math.max(1, Math.ceil(filtered.length / cols));
-      const pad = 14;
+      const pad = 16;
       const cellW = Math.max(6, (w - pad * 2) / cols);
       const cellH = Math.max(6, (h - pad * 2) / rows);
       const showIds = cellW >= 34 && cellH >= 24;
@@ -1692,8 +1473,8 @@ export const ConstellationCanvas: React.FC<ConstellationCanvasProps> = ({
         const row = Math.floor(idx / cols);
         const cx = pad + col * cellW;
         const cy = pad + row * cellH;
-        const rw = Math.max(2, cellW - 2.5);
-        const rh = Math.max(2, cellH - 2.5);
+        const rw = Math.max(2, cellW - 2);
+        const rh = Math.max(2, cellH - 2);
         const res = Math.abs(t.actualQ15 - t.predQ15);
         const isAnchor = t.status === 'anchored' || t.anchorSourceQubit !== null;
 
@@ -1701,37 +1482,28 @@ export const ConstellationCanvas: React.FC<ConstellationCanvasProps> = ({
           ctx.fillStyle = ricciHeatCss(res, eps);
         } else if (t.status === 'nominal') {
           ctx.fillStyle = isAnchor
-            ? 'rgba(52, 211, 153, 0.45)'
-            : `rgba(148, 179, 255, ${Math.min(0.28, 0.08 + res / 1100)})`;
+            ? 'rgba(16,185,129,0.52)'
+            : `rgba(212,212,220,${Math.min(0.28, 0.07 + res / 1100)})`;
         } else {
           ctx.fillStyle = STATUS_COLORS[t.status];
         }
+        ctx.fillRect(cx + 1, cy + 1, rw, rh);
 
-        if (typeof ctx.roundRect === 'function' && rw >= 8 && rh >= 8) {
-          ctx.beginPath();
-          ctx.roundRect(cx + 1, cy + 1, rw, rh, 3);
-          ctx.fill();
-        } else {
-          ctx.fillRect(cx + 1, cy + 1, rw, rh);
-        }
-
+        // Corner diamond accent on 50Q physical anchor cells
         if (isAnchor && rw >= 8 && rh >= 8) {
           ctx.fillStyle = '#34D399';
           ctx.fillRect(cx + rw - 4, cy + 2, 3, 3);
         }
 
         if (showIds) {
-          ctx.fillStyle = t.status === 'nominal' && !ricciOn ? 'rgba(226,232,240,0.75)' : '#090D18';
+          ctx.fillStyle = t.status === 'nominal' && !ricciOn ? 'rgba(255,255,255,0.65)' : '#09090D';
           ctx.fillText(`#${t.tileId}`, cx + 1 + rw * 0.5, cy + 1 + rh * 0.5);
         }
 
         if (selId === t.tileId) {
-          ctx.strokeStyle = '#FF4D00';
-          ctx.lineWidth = 2;
-          ctx.strokeRect(cx + 0.5, cy + 0.5, rw + 1, rh + 1);
           ctx.strokeStyle = '#FFFFFF';
-          ctx.lineWidth = 1;
-          ctx.strokeRect(cx + 2, cy + 2, Math.max(1, rw - 2), Math.max(1, rh - 2));
+          ctx.lineWidth = 2;
+          ctx.strokeRect(cx + 1, cy + 1, rw, rh);
         }
       }
     };
@@ -1766,7 +1538,7 @@ export const ConstellationCanvas: React.FC<ConstellationCanvasProps> = ({
     const ly = clientY - rect.top;
     const cols = Math.max(4, Math.ceil(Math.sqrt(Math.max(1, filteredTiles.length))));
     const rows = Math.max(1, Math.ceil(filteredTiles.length / cols));
-    const pad = 14;
+    const pad = 16;
     const cellW = Math.max(6, (rect.width - pad * 2) / cols);
     const cellH = Math.max(6, (rect.height - pad * 2) / rows);
     const col = Math.floor((lx - pad) / cellW);
@@ -1788,14 +1560,12 @@ export const ConstellationCanvas: React.FC<ConstellationCanvasProps> = ({
   const handle2DPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const hit = resolve2DTileAt(e.clientX, e.clientY, e.currentTarget);
     if (!hit) {
-      e.currentTarget.style.cursor = 'crosshair';
       if (lastHoverSigRef.current !== '') {
         lastHoverSigRef.current = '';
         setHoveredInfo(null);
       }
       return;
     }
-    e.currentTarget.style.cursor = 'pointer';
     const t = hit.tile;
     const res = Math.abs(t.actualQ15 - t.predQ15);
     const isAnchor = t.status === 'anchored' || t.anchorSourceQubit !== null;
@@ -1817,8 +1587,7 @@ export const ConstellationCanvas: React.FC<ConstellationCanvasProps> = ({
     }
   };
 
-  const handle2DPointerLeave = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    e.currentTarget.style.cursor = 'crosshair';
+  const handle2DPointerLeave = () => {
     if (lastHoverSigRef.current !== '') {
       lastHoverSigRef.current = '';
       setHoveredInfo(null);
@@ -1831,7 +1600,7 @@ export const ConstellationCanvas: React.FC<ConstellationCanvasProps> = ({
   };
 
   return (
-    <div className={`relative w-full overflow-hidden bg-[#080D1A] ${heightClass}`}>
+    <div className={`relative w-full overflow-hidden bg-[#07070A] ${heightClass}`}>
       {/* Isolated WebGL mount container outside sibling HUD */}
       {viewMode3D ? (
         <div ref={mountRef} className="h-full w-full" />
@@ -1847,16 +1616,16 @@ export const ConstellationCanvas: React.FC<ConstellationCanvasProps> = ({
 
       {/* Minimal top-left static legend (no backdrop-filter over WebGL) */}
       {!heroMode && !hideInternalHud && (
-        <div className="pointer-events-none absolute left-3 top-3 flex flex-wrap items-center gap-3 rounded border border-white/[0.08] bg-[#080D1A]/92 px-2.5 py-1.5 font-mono text-[11px] text-[#8E95A6]">
-          <span className="inline-flex items-center gap-1.5 text-slate-200">
-            <span className="h-1.5 w-1.5 rounded-full bg-slate-300" aria-hidden="true" />
+        <div className="pointer-events-none absolute left-3 top-3 flex flex-wrap items-center gap-3 rounded border border-white/[0.08] bg-[#09090D]/90 px-2.5 py-1.5 font-mono text-[11px] text-[#8E8E98]">
+          <span className="inline-flex items-center gap-1.5 text-white">
+            <span className="h-1.5 w-1.5 rounded-full bg-white" aria-hidden="true" />
             Nominal
           </span>
-          <span className="inline-flex items-center gap-1.5 text-[#ff6e30]">
-            <span className="h-1.5 w-1.5 rounded-full bg-[#ff4d00]" aria-hidden="true" />
+          <span className="inline-flex items-center gap-1.5 text-[#FF5516]">
+            <span className="h-1.5 w-1.5 rounded-full bg-[#FF5516]" aria-hidden="true" />
             Divergent
           </span>
-          <span className="inline-flex items-center gap-1.5 text-amber-300">
+          <span className="inline-flex items-center gap-1.5 text-amber-400">
             <span className="h-1.5 w-1.5 rounded-full bg-amber-400" aria-hidden="true" />
             Resync
           </span>
@@ -1877,13 +1646,13 @@ export const ConstellationCanvas: React.FC<ConstellationCanvasProps> = ({
           <button
             type="button"
             onClick={() => setDockCollapsed((v) => !v)}
-            className="mb-1 rounded border border-white/[0.1] bg-[#0B1020]/95 px-2.5 py-0.5 font-mono text-[10px] text-[#8E95A6] hover:text-white"
+            className="mb-1 rounded border border-white/[0.1] bg-[#0B0B10]/95 px-2.5 py-0.5 font-mono text-[10px] text-[#8E8E98] hover:text-white"
           >
             {dockCollapsed ? 'Show Controls' : 'Hide Controls'}
           </button>
 
           {!dockCollapsed && (
-            <div className="flex flex-nowrap items-center gap-1.5 whitespace-nowrap rounded-lg border border-white/[0.1] bg-[#0B1020]/95 px-2.5 py-1.5 font-mono text-[11px]">
+            <div className="flex flex-nowrap items-center gap-1.5 whitespace-nowrap rounded-lg border border-white/[0.1] bg-[#0B0B10]/95 px-2.5 py-1.5 font-mono text-[11px]">
               {(['perspective', 'top', 'front', 'focus', 'reset'] as CameraPreset[]).map((p) => (
                 <button
                   key={p}
@@ -1891,8 +1660,8 @@ export const ConstellationCanvas: React.FC<ConstellationCanvasProps> = ({
                   onClick={() => selectPreset(p)}
                   className={`rounded px-2 py-0.5 capitalize transition-colors ${
                     cameraPreset === p
-                      ? 'bg-[#ff4d00] text-white'
-                      : 'text-[#8E95A6] hover:text-white'
+                      ? 'bg-[#FF5516] text-white'
+                      : 'text-[#8E8E98] hover:text-white'
                   }`}
                 >
                   {p === 'top' ? 't-Slab Top' : p === 'front' ? 'Front Lattice' : p}
@@ -1904,11 +1673,11 @@ export const ConstellationCanvas: React.FC<ConstellationCanvasProps> = ({
                 onClick={() => setShowRicciOverlay((v) => !v)}
                 className={`rounded px-2 py-0.5 transition-colors ${
                   showRicciOverlay
-                    ? 'border border-[#ff4d00]/50 bg-[#ff4d00]/20 text-[#ff8a4c]'
-                    : 'text-[#8E95A6] hover:text-white'
+                    ? 'border border-amber-500/40 bg-amber-500/20 text-amber-300'
+                    : 'text-[#8E8E98] hover:text-white'
                 }`}
               >
-                {showRicciOverlay ? 'Ricci: ON' : 'Ricci Heatmap'}
+                {showRicciOverlay ? 'Regge Ricci: ON' : 'Regge Ricci Overlay'}
               </button>
             </div>
           )}
@@ -1917,7 +1686,7 @@ export const ConstellationCanvas: React.FC<ConstellationCanvasProps> = ({
 
       {hoveredInfo && (
         <div
-          className="pointer-events-none absolute z-20 rounded-md border border-[#94B3FF]/20 bg-[#090F21]/95 px-2.5 py-1.5 font-mono text-[11px] text-white tabular-nums shadow-xl"
+          className="pointer-events-none absolute z-20 rounded-md border border-white/[0.16] bg-[#0B0B10]/95 px-2.5 py-1.5 font-mono text-[11px] text-white tabular-nums shadow-xl"
           style={{
             left: Math.max(8, Math.min(hoveredInfo.x + 14, Math.max(8, hoveredInfo.containerWidth - 236))),
             top: Math.max(8, hoveredInfo.y - 54),
@@ -1925,12 +1694,12 @@ export const ConstellationCanvas: React.FC<ConstellationCanvasProps> = ({
         >
           <div className="flex items-center gap-1.5">
             <span className="font-semibold">Tile #{hoveredInfo.tileId}</span>
-            <span className="text-[#8E95A6]">
+            <span className="text-[#7E8494]">
               ({hoveredInfo.coord[0]},{hoveredInfo.coord[1]},{hoveredInfo.coord[2]},t{hoveredInfo.coord[3]})
             </span>
             {hoveredInfo.isAnchor && <span className="text-emerald-400">50Q</span>}
           </div>
-          <div className="text-[#A4B0C8]">
+          <div className="text-[#9AA0B0]">
             <span className="capitalize text-white">{hoveredInfo.status.replace('_', ' ')}</span>
             {' · '}|res| {hoveredInfo.residual} Q15 ({Math.round(hoveredInfo.thresholdProximity * 100)}%)
           </div>

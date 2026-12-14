@@ -9,7 +9,6 @@ export type NavTab =
   | 'compiler'
   | 'audit'
   | 'releases'
-  | 'kernels'
   | 'account';
 
 export interface UserWorkspacePrefs {
@@ -59,8 +58,6 @@ export interface TileFrame4D {
   activeBranchId: number;
   anchorSourceQubit: number | null;
   status: TileStatus;
-  /** What the model missed at prediction time (actual - pred before correction), set after a step. */
-  missQ15?: number;
 }
 
 export interface SpeculativeBranchState {
@@ -74,8 +71,6 @@ export interface SpeculativeBranchState {
 
 export interface StepBatchReport {
   tick: number;
-  /** Lanes that advanced on the 3-bit wire this tick (rollback lanes resync exactly instead). */
-  wireTransitions?: WireTransition[];
   backend: ComputeBackendKind;
   parityVerified: boolean;
   gpuDigestHex: string;
@@ -116,27 +111,8 @@ export interface SealedWindowHeader {
   tampered: boolean;
   byzantineInjected: boolean;
   verificationValid: boolean;
-  /**
-   * Groth16 receipt for this window's 3-bit wire (zk/circuits/zepto_window.circom).
-   * proving: sent to the prover. verified: the proof checked and the receiver's own commitments
-   * matched. rejected: the proof, the commitments or the witness failed. skipped: not sampled
-   * (the prover was busy). unavailable: no prover reachable. Only `verified` windows are final.
-   */
-  snarkStatus: 'proving' | 'verified' | 'rejected' | 'skipped' | 'unavailable';
-  /** Measured proving time on the server; 0 until a proof exists. */
+  snarkStatus: 'verified' | 'proving' | 'rejected';
   proofLatencyMs: number;
-  /** 3-bit lanes covered by the receipt (non-rollback lanes of the sealing tick, at most 64). */
-  snarkLanes?: number;
-  /** Why the window is not verified, when it is not. */
-  snarkNote?: string;
-}
-
-/** One lane of the 3-bit wire on one tick: what the sender predicted, saw, and sent. */
-export interface WireTransition {
-  tileId: number;
-  pred: number;
-  actual: number;
-  code: number;
 }
 
 export interface FederatedNodeState {
@@ -343,8 +319,9 @@ export type ChatModelId =
   | 'workbench-jepa-q15-fast'
   | 'workbench-jepa-q15-balanced'
   | 'workbench-jepa-q15-deep'
-  /** A small language model running on the user's device (WebGPU), with the JEPA engine as verifier. */
-  | 'workbench-local-llm';
+  | 'gemini-4-hydrogen'
+  | 'gemini-4-neon'
+  | 'gemini-4-carbon';
 
 export interface ChatThreadDoc {
   id: string;
@@ -363,9 +340,6 @@ export interface ChatMessageDoc {
   content: string;
   modelId: string;
   createdAtMs: number;
-  /** Answer written by the small on-device model, grounded in `content` (the engine answer). */
-  localModelAnswer?: string;
-  localModelId?: string;
 }
 
 export type ChatAxiomTodoStatus = 'pending' | 'creating' | 'verified' | 'flagged' | 'repaired';
@@ -448,9 +422,6 @@ export interface WgpuAdapterDiagnostics {
   parityVerified: boolean;
   gpuDigestHex: string;
   cpuDigestHex: string;
-  /** Lanes in the probe's challenge window, and how many of them were divergent (digested). */
-  probeLanes?: number;
-  probeDivergentLanes?: number;
   note: string;
 }
 
@@ -545,8 +516,6 @@ export interface QpuDispatchLogEntry {
   gpuFilterUs: number;
   windowHash: string;
   status: 'dispatched' | 'cached_on_wgpu' | 'rerouted';
-  /** Shots paid from your QPU market holdings (the rest were billed as platform tokens). */
-  fundedShots?: number;
 }
 
 export type ResearchAgentModel =
@@ -746,11 +715,6 @@ export interface ReggeCurvatureReport {
   zenoHorizonBoundNs: number;
   zenoAdmissible: boolean;
   strutRicciValues: Array<{ tileA: number; tileB: number; kind: 'regular' | 'wormhole'; ricci: number }>;
-  /** Share of tiles predicted within the envelope (Surprise Spacetime). */
-  flatnessPct?: number;
-  linkCount?: number;
-  meanSurpriseQ15?: number;
-  hotspots?: Array<{ tileId: number; coord: [number, number, number, number]; surprise: number; depth: number }>;
 }
 
 export interface ErEprAuditResult {
@@ -826,12 +790,7 @@ export interface ChatToolTraceItem {
   detail: string;
 }
 
-export type KnowledgeStudioStage =
-  | 'research'
-  | 'article'
-  | 'compiler'
-  | 'army'
-  | 'rna';
+export type KnowledgeStudioStage = 'research' | 'article' | 'compiler' | 'army';
 
 export interface ChatKnowledgeAttachment {
   kind: 'wiki' | 'report';
@@ -1193,30 +1152,10 @@ export interface QpuProviderSplitShare {
   apiConfigured: boolean;
 }
 
-export interface QpuTelemetryHistoryPoint {
-  day: string;
-  fullDate: string;
-  pricePer1kUsd: number;
-  twoQubitErrorPct: number;
-  fidelityPct: number;
-  t1Us: number;
-  queueLatencyMs: number;
-}
-
-export interface Qpu7DayHistorySummary {
-  points: QpuTelemetryHistoryPoint[];
-  spotPriceUsd: number;
-  minPriceUsd: number;
-  maxPriceUsd: number;
-  priceDeltaPct: number;
-  avgErrorPct: number;
-  fidelityDeltaPct: number;
-}
-
 export interface TokenPurchaseSettlementReceipt {
   settlementId: string;
   createdAtIso: string;
-  kind: 'token_purchase' | 'token_sell' | 'qpu_api_dispatch';
+  kind: 'token_purchase' | 'qpu_api_dispatch';
   packId?: string;
   tokensAmount: number;
   grossUsd: number;
