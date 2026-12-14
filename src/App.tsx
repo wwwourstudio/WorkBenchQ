@@ -1,5 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { buildApiHeaders } from './lib/authHeaders';
+import type { PaidReceipt } from './services/paymentsService';
 import { isVerifiedAccount } from './lib/accountTrust';
 import {
   createUserWithEmailAndPassword,
@@ -1211,6 +1212,29 @@ export default function App() {
       }
     },
     [firebaseUser, isAdminAccount, showToast, userProfile],
+  );
+
+  /** QPUs in the current fleet (or a default trio): a token pack's 75% goes to their companies. */
+  const currentPaygSystemIds = useCallback((): string[] => {
+    const fleet = activeMesh ? meshNodesRef.current : simulationStore.getState().localFleetNodes;
+    const ids = fleet
+      .map((n) => QPU_CATALOG_SYSTEMS.find((sys) => sys.backendId === n.backendId || sys.providerId === n.providerId)?.id)
+      .filter((id): id is string => Boolean(id));
+    return ids.length > 0 ? [...new Set(ids)] : ['ibm_marrakesh_156q', 'quantinuum_h2_1', 'quera_aquila_256q'];
+  }, [activeMesh]);
+
+  /** A real card payment finished (PayPal): the server already updated the profile; reload it. */
+  const handlePaymentComplete = useCallback(
+    (receipt: PaidReceipt) => {
+      setSandboxBillingMode(false);
+      showToast(`Payment received: ${receipt.title}. Receipt ${receipt.id.slice(-8).toUpperCase()}.`);
+      if (firebaseUser) {
+        void ensureUserProfile(firebaseUser)
+          .then((p) => setUserProfile(p))
+          .catch(() => {});
+      }
+    },
+    [firebaseUser, showToast],
   );
 
   const handleBuyPaygTokens = useCallback(
@@ -3035,6 +3059,8 @@ export default function App() {
             onCancelMembership={handleCancelMembership}
             onBuyPaygTokens={handleBuyPaygTokens}
             isSandboxBilling={sandboxBillingMode || !isAdminAccount}
+            paygSystemIds={pricingOpen ? currentPaygSystemIds() : undefined}
+            onPaymentComplete={handlePaymentComplete}
           />
         </Suspense>
       )}

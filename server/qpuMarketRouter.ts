@@ -17,6 +17,10 @@ export interface QpuMarketRouterOptions {
   limiter?: express.RequestHandler;
   now?: () => number;
   maxOpenPerUser?: number;
+  /** Card payments on: paid listings join the book and simulated buys/listings are refused. */
+  paid?: {
+    listingsFor(systemId: string): Promise<Array<{ id: string; ownerUid: string; sellerTag: string; systemId: string; shots: number; askPer1kCents: number; createdAtMs: number; lotId: string }>>;
+  };
 }
 
 interface StoredListing extends MarketListing {
@@ -62,10 +66,29 @@ export function createQpuMarketRouter(opts: QpuMarketRouterOptions): express.Rou
     const asks = [...listings.values()]
       .filter((l) => l.systemId === systemId)
       .map((l) => publicView(l, viewer?.uid ?? null));
+    if (opts.paid) {
+      for (const l of await opts.paid.listingsFor(systemId).catch(() => [])) {
+        if (l.shots <= 0) continue;
+        asks.push({
+          id: l.id,
+          systemId: l.systemId,
+          lotId: viewer?.uid === l.ownerUid ? l.lotId : undefined,
+          seller: viewer?.uid === l.ownerUid ? 'you' : 'peer',
+          sellerTag: l.sellerTag,
+          shots: l.shots,
+          askPer1kCents: l.askPer1kCents,
+          createdAtMs: l.createdAtMs,
+        });
+      }
+    }
     res.json({ ok: true, book: buildOrderBook(sys, asks, now()) });
   });
 
   router.post('/listings', limit, async (req, res) => {
+    if (opts.paid) {
+      res.status(409).json({ error: 'List shots you own through Billing: card payments are on.', paymentsEnabled: true });
+      return;
+    }
     const user = await opts.identify(req).catch(() => null);
     if (!user) {
       res.status(401).json({ error: 'Sign in to list shots for resale.' });
@@ -120,6 +143,10 @@ export function createQpuMarketRouter(opts: QpuMarketRouterOptions): express.Rou
   });
 
   router.post('/fill', limit, async (req, res) => {
+    if (opts.paid) {
+      res.status(409).json({ error: 'Card payments are on: buy resale shots through checkout.', paymentsEnabled: true });
+      return;
+    }
     const user = await opts.identify(req).catch(() => null);
     if (!user) {
       res.status(401).json({ error: 'Sign in to buy resale shots.' });
