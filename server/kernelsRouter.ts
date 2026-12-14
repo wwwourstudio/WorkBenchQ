@@ -15,8 +15,8 @@ import crypto from 'crypto';
 import express from 'express';
 import fs from 'fs';
 import path from 'path';
-import { ZEPTO_WINDOW, receiptField, type ZeptoEnvelope } from '../engine/zeptoWire.ts';
-import { NO_PAYMENT } from '../engine/paymentsCore.ts';
+import { ZEPTO_WINDOW, receiptField, type ZeptoEnvelope } from '../src/engine/zeptoWire.ts';
+import { NO_PAYMENT } from '../src/engine/paymentsCore.ts';
 import {
   checkKernelProposal,
   cleanKernelText as cleanText,
@@ -32,7 +32,7 @@ import {
   type KernelLicense,
   type KernelTarget,
   type PublicKernel,
-} from '../engine/kernelsOfTruth.ts';
+} from '../src/engine/kernelsOfTruth.ts';
 import type { ZeptoProver } from './zeptoProver.ts';
 
 /** A kernel as stored: the public view plus private fields that never leave the server. */

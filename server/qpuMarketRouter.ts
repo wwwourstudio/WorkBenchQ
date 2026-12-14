@@ -1,7 +1,7 @@
 import crypto from 'crypto';
 import express from 'express';
-import { QPU_SYSTEM_BY_ID } from '../engine/qpuCatalogAndPricing.ts';
-import { buildOrderBook, MAX_SHOTS_PER_ORDER, type MarketListing } from '../engine/qpuMarket.ts';
+import { QPU_SYSTEM_BY_ID } from '../src/engine/qpuCatalogAndPricing.ts';
+import { buildOrderBook, MAX_SHOTS_PER_ORDER, type MarketListing } from '../src/engine/qpuMarket.ts';
 
 /**
  * Shared peer-to-peer order book for QPU shot allocations.

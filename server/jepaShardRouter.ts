@@ -4,7 +4,7 @@ import fs from 'fs';
 import path from 'path';
 import { getFirebaseUser, requireFirebaseUser } from './firebaseAuth.ts';
 import { applyScopedCors } from './security.ts';
-import { jepaBatchClosedLoopCpu } from '../engine/q15.ts';
+import { jepaBatchClosedLoopCpu } from '../src/engine/q15.ts';
 
 const SHARD_MAX_DOMAINS = 1024;
 const SHARD_GENESIS_HASH = '0'.repeat(64);

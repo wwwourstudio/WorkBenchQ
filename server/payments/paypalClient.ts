@@ -7,7 +7,7 @@
  * Every money-moving call sends a `PayPal-Request-Id`, so a retried call (network drop, second
  * Cloud Run instance, webhook racing the browser) never charges, refunds or pays twice.
  */
-import type { Cents } from '../../engine/paymentsCore.ts';
+import type { Cents } from '../../src/engine/paymentsCore.ts';
 
 export type PayPalEnv = 'sandbox' | 'live';
 

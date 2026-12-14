@@ -923,14 +923,17 @@ const CandidatesPanel: React.FC<{ candidates: KernelCandidate[]; onClaimed(): vo
 
 // --- Hall of credit -------------------------------------------------------------------------
 
-const HallOfCredit: React.FC<{ kernels: PublicKernel[] }> = ({ kernels }) => {
+const HallOfCredit: React.FC<{ kernels: PublicKernel[]; onFilterByPerson?(name: string): void }> = ({
+  kernels,
+  onFilterByPerson,
+}) => {
   const [tab, setTab] = useState<'solvers' | 'sponsors'>('solvers');
   const rows = useMemo(() => {
-    const m = new Map<string, { n: number; cents: number }>();
+    const m = new Map<string, { n: number; cents: number; shotsK: number }>();
     if (tab === 'solvers') {
       for (const k of kernels) {
         if (k.status !== 'solved' || !k.solvedBy) continue;
-        const r = m.get(k.solvedBy) ?? { n: 0, cents: 0 };
+        const r = m.get(k.solvedBy) ?? { n: 0, cents: 0, shotsK: 0 };
         r.n += 1;
         r.cents += bountyPayout(k).net;
         m.set(k.solvedBy, r);
@@ -939,14 +942,23 @@ const HallOfCredit: React.FC<{ kernels: PublicKernel[] }> = ({ kernels }) => {
       for (const k of kernels)
         for (const b of k.bounties) {
           if (b.state === 'refunded') continue;
-          const r = m.get(b.sponsor) ?? { n: 0, cents: 0 };
+          const r = m.get(b.sponsor) ?? { n: 0, cents: 0, shotsK: 0 };
           r.n += 1;
           r.cents += b.amountCents;
+          r.shotsK += b.shotsK ?? 0;
           m.set(b.sponsor, r);
         }
     }
-    return [...m.entries()].sort((a, b) => b[1].cents - a[1].cents || b[1].n - a[1].n).slice(0, 6);
+    return [...m.entries()]
+      .map(([name, r]) => ({ name, ...r }))
+      .sort((a, b) => b.cents - a.cents || b.n - a.n)
+      .slice(0, 8);
   }, [kernels, tab]);
+  const podium = rows.slice(0, 3);
+  const rest = rows.slice(3);
+  const maxCents = Math.max(100, rows[0]?.cents ?? 100);
+  const unit = (n: number) =>
+    tab === 'solvers' ? (n === 1 ? 'kernel' : 'kernels') : n === 1 ? 'pledge' : 'pledges';
 
   return (
     <Panel>
@@ -968,20 +980,60 @@ const HallOfCredit: React.FC<{ kernels: PublicKernel[] }> = ({ kernels }) => {
       {rows.length === 0 ? (
         <p className="mt-3 text-[12px] text-[#7E8494]">{tab === 'solvers' ? 'No one has solved a kernel yet. Be first.' : 'No sponsors yet.'}</p>
       ) : (
-        <ol className="mt-3 space-y-1.5">
-          {rows.map(([name, r], i) => (
-            <li key={name} className="flex items-center gap-2.5">
-              <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full font-mono text-[10px] ${i === 0 ? 'bg-control text-white' : 'text-[#7E8494]'}`}>
-                {i + 1}
-              </span>
-              <span className="min-w-0 flex-1 truncate text-[12.5px] text-[#D6DAE4]">{name}</span>
-              <span className="font-mono text-[11px] text-[#8E94A4]">
-                {r.n} {tab === 'solvers' ? (r.n === 1 ? 'kernel' : 'kernels') : r.n === 1 ? 'pledge' : 'pledges'}
-              </span>
-              <span className="w-14 text-right font-mono text-[11.5px] text-white">{r.cents > 0 ? formatUsdShort(r.cents) : '—'}</span>
-            </li>
-          ))}
-        </ol>
+        <>
+          {/* Podium: top three, bar length = share of the leader's total. Click a name to filter the board. */}
+          <div className="mt-3 space-y-1.5">
+            {podium.map((r, i) => (
+              <button
+                key={r.name}
+                type="button"
+                onClick={() => onFilterByPerson?.(r.name)}
+                title={`Show kernels for ${r.name}`}
+                className={`block w-full rounded-lg border px-2.5 py-2 text-left transition-colors hover:border-accent/50 ${FOCUS} ${
+                  i === 0 ? 'border-white/[0.16] bg-white/[0.05]' : 'border-white/[0.07] bg-white/[0.02]'
+                }`}
+              >
+                <div className="flex items-center gap-2">
+                  <span className={`font-mono text-[11px] ${i === 0 ? 'text-white' : 'text-[#8E94A4]'}`}>#{i + 1}</span>
+                  <span className="min-w-0 flex-1 truncate text-[12.5px] font-medium text-[#E4E6EE]">{r.name}</span>
+                  <span className="font-mono text-[12px] text-white">{r.cents > 0 ? formatUsdShort(r.cents) : 'Credit'}</span>
+                </div>
+                <div className="mt-1 flex items-center gap-2">
+                  <div className="h-1 flex-1 overflow-hidden rounded-full bg-white/[0.06]">
+                    <div
+                      className={`h-full rounded-full ${i === 0 ? 'bg-[#C9CDD6]' : 'bg-[#6E7482]'}`}
+                      style={{ width: `${Math.max(8, Math.round((r.cents / maxCents) * 100))}%` }}
+                    />
+                  </div>
+                  <span className="font-mono text-[10.5px] text-[#8E94A4]">
+                    {r.n} {unit(r.n)}
+                    {r.shotsK > 0 ? ` · ${r.shotsK}k shots` : ''}
+                  </span>
+                </div>
+              </button>
+            ))}
+          </div>
+          {rest.length > 0 && (
+            <ol className="mt-2 space-y-1">
+              {rest.map((r, i) => (
+                <li key={r.name}>
+                  <button
+                    type="button"
+                    onClick={() => onFilterByPerson?.(r.name)}
+                    className={`flex w-full items-center gap-2.5 rounded px-1 py-0.5 text-left hover:bg-white/[0.03] ${FOCUS}`}
+                  >
+                    <span className="w-5 shrink-0 font-mono text-[10px] text-[#7E8494]">#{i + 4}</span>
+                    <span className="min-w-0 flex-1 truncate text-[12.5px] text-[#D6DAE4]">{r.name}</span>
+                    <span className="font-mono text-[11px] text-[#8E94A4]">
+                      {r.n} {unit(r.n)}
+                    </span>
+                    <span className="w-14 text-right font-mono text-[11.5px] text-white">{r.cents > 0 ? formatUsdShort(r.cents) : '—'}</span>
+                  </button>
+                </li>
+              ))}
+            </ol>
+          )}
+        </>
       )}
     </Panel>
   );
@@ -1715,7 +1767,14 @@ export const KernelsOfTruthView: React.FC<Props> = ({
             </div>
             <aside className="space-y-4">
               <CandidatesPanel candidates={candidates} onClaimed={() => void refresh()} />
-              <HallOfCredit kernels={ks} />
+              <HallOfCredit
+                kernels={ks}
+                onFilterByPerson={(name) => {
+                  setQuery(name);
+                  setFilter('all');
+                  searchRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                }}
+              />
               <div className="kot-glass-card rounded-2xl p-4">
                 <div className="mb-2 flex items-center gap-2 text-[13px] font-medium text-white">
                   <Lock className="h-4 w-4 text-[#ff4d00]" /> Privacy and claim keys

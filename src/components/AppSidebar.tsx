@@ -3,8 +3,12 @@ import {
   BookOpen,
   Box,
   BrainCircuit,
+  Code2,
+  Command,
   Cpu,
+  Gem,
   History,
+  LayoutGrid,
   Loader2,
   LogIn,
   LogOut,
@@ -12,11 +16,12 @@ import {
   Network,
   PanelLeftClose,
   PanelLeftOpen,
-  Server,
+  Plug,
   Settings,
   ShieldCheck,
 } from 'lucide-react';
 import { NavTab } from '../types/workbench';
+import { MobileBottomSheet } from './mobile/MobilePrimitives';
 
 interface AppSidebarProps {
   activeTab: NavTab;
@@ -24,6 +29,10 @@ interface AppSidebarProps {
   isSignedIn: boolean;
   onSignOut: () => void;
   onOpenAuth: () => void;
+  onOpenQpuConnect?: () => void;
+  onOpenMeshSync?: () => void;
+  onOpenCommandPalette?: () => void;
+  onOpenJepaInspector?: () => void;
   wikiPaperCount?: number;
   syncedQpuCount?: number;
   releaseCount?: number;
@@ -48,21 +57,22 @@ const RAIL_GROUPS: Array<{
     items: [
       { id: 'chat', label: 'Chat', shortLabel: 'Chat', shortcutDigit: '1', icon: MessageSquare, group: 'Knowledge' },
       { id: 'overview', label: 'Knowledge Studio', shortLabel: 'Knowledge', shortcutDigit: '2', icon: BookOpen, group: 'Knowledge' },
+      { id: 'kernels', label: 'Kernels of Truth', shortLabel: 'Kernels', shortcutDigit: '0', icon: Gem, group: 'Knowledge' },
     ],
   },
   {
     name: 'Quantum Compute',
     items: [
-      { id: 'qpus', label: 'Quantum Hardware', shortLabel: 'QPUs', shortcutDigit: '3', icon: Server, group: 'Quantum Compute' },
-      { id: 'mesh', label: 'Mesh & FTQC Scale', shortLabel: 'Mesh', shortcutDigit: '4', icon: Network, group: 'Quantum Compute' },
-      { id: 'viewport', label: '4D Viewport', shortLabel: '4D', shortcutDigit: '5', icon: Box, group: 'Quantum Compute' },
-      { id: 'compiler', label: 'Compiler & QPU', shortLabel: 'Compiler', shortcutDigit: '6', icon: Cpu, group: 'Quantum Compute' },
+      { id: 'qpus', label: 'Hardware & Matchmaker', shortLabel: 'QPUs', shortcutDigit: '3', icon: Cpu, group: 'Quantum Compute' },
+      { id: 'compiler', label: 'Compiler & QIR', shortLabel: 'Compiler', shortcutDigit: '4', icon: Code2, group: 'Quantum Compute' },
+      { id: 'mesh', label: 'Mesh & FTQC Scale', shortLabel: 'Mesh', shortcutDigit: '5', icon: Network, group: 'Quantum Compute' },
+      { id: 'viewport', label: '4D Lattice Viewport', shortLabel: '4D View', shortcutDigit: '6', icon: Box, group: 'Quantum Compute' },
     ],
   },
   {
     name: 'Agents & Proof',
     items: [
-      { id: 'neural', label: 'JEPA & Neural Engine', shortLabel: 'JEPA', shortcutDigit: '7', icon: BrainCircuit, group: 'Agents & Proof' },
+      { id: 'neural', label: 'Neural Engine', shortLabel: 'JEPA', shortcutDigit: '7', icon: BrainCircuit, group: 'Agents & Proof' },
       { id: 'audit', label: 'Proof, Sweeps & Stress', shortLabel: 'Proof', shortcutDigit: '8', icon: ShieldCheck, group: 'Agents & Proof' },
       { id: 'releases', label: 'Releases & Backups', shortLabel: 'Releases', shortcutDigit: '9', icon: History, group: 'Agents & Proof' },
     ],
@@ -87,11 +97,16 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
   isSignedIn,
   onSignOut,
   onOpenAuth,
+  onOpenQpuConnect,
+  onOpenMeshSync,
+  onOpenCommandPalette,
+  onOpenJepaInspector,
   wikiPaperCount,
   syncedQpuCount,
   releaseCount,
   researchRunning = false,
 }) => {
+  const [moreSheetOpen, setMoreSheetOpen] = useState(false);
   const [expanded, setExpanded] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
     try {
@@ -120,19 +135,6 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
       }
 
       if (e.altKey && !e.metaKey && !e.ctrlKey) {
-        const quantumShortcutMap: Record<string, NavTab> = {
-          h: 'qpus',
-          H: 'qpus',
-          '3': 'qpus',
-          '4': 'mesh',
-          '5': 'viewport',
-          '6': 'compiler',
-        };
-        if (quantumShortcutMap[e.key]) {
-          e.preventDefault();
-          onSelectTab(quantumShortcutMap[e.key]);
-          return;
-        }
         const match = FLAT_RAIL_ITEMS.find((item) => item.shortcutDigit === e.key);
         if (match) {
           e.preventDefault();
@@ -162,8 +164,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
   }, []);
 
   useEffect(() => {
-    const mappedTab: NavTab = activeTab === 'research' ? 'overview' : activeTab;
-    const activeEl = mobileItemRefs.current[mappedTab];
+    const activeEl = mobileItemRefs.current[activeTab];
     if (activeEl && typeof window !== 'undefined' && window.innerWidth < 768) {
       activeEl.scrollIntoView({ behavior: 'smooth', inline: 'nearest', block: 'nearest' });
     }
@@ -228,7 +229,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                 }}
                 aria-label={expanded ? 'Collapse sidebar ([)' : 'Expand sidebar ([)'}
                 aria-expanded={expanded}
-                className="flex h-8 w-8 items-center justify-center rounded-lg text-[#8C919F] transition-colors duration-150 hover:bg-white/[0.07] hover:text-white focus-visible:outline-2 focus-visible:outline-[#FF5516]"
+                className="flex h-8 w-8 items-center justify-center rounded-lg text-[#8C919F] transition-colors duration-150 hover:bg-white/[0.07] hover:text-white focus-visible:outline-2 focus-visible:outline-accent"
               >
                 {expanded ? (
                   <PanelLeftClose className="h-4 w-4" />
@@ -269,8 +270,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                   {group.items.map((item) => {
                     const Icon = item.icon;
                     const active =
-                      activeTab === item.id ||
-                      (item.id === 'overview' && activeTab === 'research');
+                      activeTab === item.id || (item.id === 'overview' && activeTab === 'research');
                     const numericCue = getNumericCue(item.id);
                     const showResearchSpinner = item.id === 'overview' && researchRunning;
 
@@ -281,7 +281,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                       >
                         {active && (
                           <span
-                            className={`absolute h-5 w-[2.5px] rounded-r bg-[#FF5516] ${
+                            className={`absolute h-5 w-[2.5px] rounded-r bg-accent-muted ${
                               expanded ? '-left-2.5' : '-left-2'
                             }`}
                             aria-hidden="true"
@@ -297,7 +297,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                           }}
                           aria-label={`${item.label} (Alt+${item.shortcutDigit})`}
                           aria-current={active ? 'page' : undefined}
-                          className={`flex items-center rounded-lg transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-[#FF5516] ${
+                          className={`flex items-center rounded-lg transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-accent ${
                             expanded
                               ? 'h-9 w-full justify-between px-2.5 text-left'
                               : 'h-10 w-10 justify-center'
@@ -309,11 +309,11 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                         >
                           <span className="flex min-w-0 items-center gap-2.5">
                             {showResearchSpinner && !expanded ? (
-                              <Loader2 className="h-[18px] w-[18px] shrink-0 animate-spin text-[#FF5516]" />
+                              <Loader2 className="h-[18px] w-[18px] shrink-0 animate-spin text-emphasis" />
                             ) : (
                               <Icon
                                 className={`h-[18px] w-[18px] shrink-0 ${
-                                  active ? 'text-[#FF5516]' : ''
+                                  active ? 'text-emphasis' : ''
                                 }`}
                               />
                             )}
@@ -328,12 +328,12 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                             <span className="ml-2 flex shrink-0 items-center gap-1.5 font-mono text-[10.5px] tabular-nums text-[#7C8293]">
                               {showResearchSpinner && (
                                 <Loader2
-                                  className="h-3 w-3 animate-spin text-[#FF5516]"
+                                  className="h-3 w-3 animate-spin text-emphasis"
                                   aria-label="Research running"
                                 />
                               )}
                               {numericCue !== null && (
-                                <span className={active ? 'text-[#FF8C5A]' : 'text-cyan-300/90'}>
+                                <span className={active ? 'text-emphasis' : 'text-cyan-300/90'}>
                                   {numericCue}
                                 </span>
                               )}
@@ -349,7 +349,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                           >
                             <span>{item.label}</span>
                             {showResearchSpinner && (
-                              <span className="font-mono text-[10px] text-[#FF8C5A]">· Running</span>
+                              <span className="font-mono text-[10px] text-emphasis">· Running</span>
                             )}
                             {numericCue !== null && (
                               <span className="font-mono text-[10.5px] tabular-nums text-cyan-300">
@@ -381,7 +381,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
               <div className={`relative flex items-center ${expanded ? 'w-full' : 'justify-center'}`}>
                 {activeTab === 'account' && (
                   <span
-                    className={`absolute h-5 w-[2.5px] rounded-r bg-[#FF5516] ${
+                    className={`absolute h-5 w-[2.5px] rounded-r bg-accent-muted ${
                       expanded ? '-left-2.5' : '-left-2'
                     }`}
                     aria-hidden="true"
@@ -397,7 +397,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                   }}
                   aria-label="Account, Systems & Settings"
                   aria-current={activeTab === 'account' ? 'page' : undefined}
-                  className={`flex items-center rounded-lg transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-[#FF5516] ${
+                  className={`flex items-center rounded-lg transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-accent ${
                     expanded
                       ? 'h-9 w-full gap-2.5 px-2.5 text-left'
                       : 'h-10 w-10 justify-center'
@@ -409,7 +409,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                 >
                   <Settings
                     className={`h-[18px] w-[18px] shrink-0 ${
-                      activeTab === 'account' ? 'text-[#FF5516]' : ''
+                      activeTab === 'account' ? 'text-emphasis' : ''
                     }`}
                   />
                   {expanded && (
@@ -438,7 +438,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                     onSignOut();
                   }}
                   aria-label="Sign out"
-                  className={`flex items-center rounded-lg text-[#8C919F] transition-colors duration-150 hover:bg-white/[0.06] hover:text-rose-300 focus-visible:outline-2 focus-visible:outline-[#FF5516] ${
+                  className={`flex items-center rounded-lg text-[#8C919F] transition-colors duration-150 hover:bg-white/[0.06] hover:text-rose-300 focus-visible:outline-2 focus-visible:outline-accent ${
                     expanded
                       ? 'h-9 w-full gap-2.5 px-2.5 text-left'
                       : 'h-10 w-10 justify-center'
@@ -472,7 +472,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                   onOpenAuth();
                 }}
                 aria-label="Sign in for cloud mesh & wiki sync"
-                className={`flex items-center rounded-lg text-cyan-300 transition-colors duration-150 hover:bg-white/[0.06] hover:text-white focus-visible:outline-2 focus-visible:outline-[#FF5516] ${
+                className={`flex items-center rounded-lg text-cyan-300 transition-colors duration-150 hover:bg-white/[0.06] hover:text-white focus-visible:outline-2 focus-visible:outline-accent ${
                   expanded
                     ? 'h-9 w-full gap-2.5 px-2.5 text-left'
                     : 'h-10 w-10 justify-center'
@@ -498,87 +498,281 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
         </div>
       </aside>
 
-      {/* Mobile bottom icon rail with >=44px touch targets, safe-area inset & scroll edge cue */}
-      <div className="fixed inset-x-0 bottom-0 z-40 md:hidden border-t border-white/[0.09] bg-[#14161B]/95 backdrop-blur-md pb-[env(safe-area-inset-bottom)]">
-        <div className="relative">
-          <nav
-            aria-label="Mobile workspace navigation"
-            className="no-scrollbar flex items-center gap-1 overflow-x-auto snap-x px-2 py-1 pr-7"
-          >
-            {FLAT_RAIL_ITEMS.map((item) => {
-              const Icon = item.icon;
-              const active =
-                activeTab === item.id ||
-                (item.id === 'overview' && activeTab === 'research');
-              const showResearchSpinner = item.id === 'overview' && researchRunning;
-              return (
-                <button
-                  key={item.id}
-                  ref={(el) => {
-                    mobileItemRefs.current[item.id] = el;
-                  }}
-                  type="button"
-                  onClick={() => onSelectTab(item.id)}
-                  aria-label={item.label}
-                  aria-current={active ? 'page' : undefined}
-                  title={item.label}
-                  className={`snap-start flex min-h-[44px] min-w-[52px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-lg px-2 transition-colors ${
-                    active ? 'bg-[#FF5516]/15 text-[#FF5516]' : 'text-[#8E8E98] hover:text-white'
-                  }`}
-                >
-                  {showResearchSpinner ? (
-                    <Loader2 className="h-[18px] w-[18px] animate-spin text-[#FF5516]" />
-                  ) : (
-                    <Icon className="h-[18px] w-[18px]" />
-                  )}
-                  <span className="whitespace-nowrap text-[10px] font-medium leading-none">
-                    {item.shortLabel}
-                  </span>
-                </button>
-              );
-            })}
-            {isSignedIn ? (
+      {/* Mobile 4-tab fixed thumb bar + slide-up "All Workspaces" sheet */}
+      <div className="fixed inset-x-0 bottom-0 z-40 md:hidden border-t border-white/[0.09] bg-[#12141A]/95 backdrop-blur-md pb-[env(safe-area-inset-bottom)]">
+        <nav
+          aria-label="Mobile workspace navigation"
+          className="grid h-14 grid-cols-4 items-center px-1.5"
+        >
+          {(
+            [
+              {
+                id: 'chat' as const,
+                label: 'Chat',
+                icon: MessageSquare,
+                isActive: activeTab === 'chat',
+                onClick: () => {
+                  setMoreSheetOpen(false);
+                  onSelectTab('chat');
+                },
+              },
+              {
+                id: 'overview' as const,
+                label: 'Studio',
+                icon: BookOpen,
+                isActive: activeTab === 'overview' || activeTab === 'research',
+                spinning: researchRunning,
+                onClick: () => {
+                  setMoreSheetOpen(false);
+                  onSelectTab('overview');
+                },
+              },
+              {
+                id: 'qpus' as const,
+                label: 'Compute',
+                icon: Cpu,
+                isActive:
+                  activeTab === 'qpus' ||
+                  activeTab === 'compiler' ||
+                  activeTab === 'mesh' ||
+                  activeTab === 'viewport',
+                onClick: () => {
+                  setMoreSheetOpen(false);
+                  if (
+                    activeTab === 'qpus' ||
+                    activeTab === 'compiler' ||
+                    activeTab === 'mesh' ||
+                    activeTab === 'viewport'
+                  ) {
+                    setMoreSheetOpen(true);
+                  } else {
+                    onSelectTab('qpus');
+                  }
+                },
+              },
+              {
+                id: 'more' as const,
+                label: 'More',
+                icon: LayoutGrid,
+                isActive:
+                  moreSheetOpen ||
+                  activeTab === 'kernels' ||
+                  activeTab === 'neural' ||
+                  activeTab === 'audit' ||
+                  activeTab === 'releases' ||
+                  activeTab === 'account',
+                onClick: () => setMoreSheetOpen((prev) => !prev),
+              },
+            ] as Array<{
+              id: string;
+              label: string;
+              icon: React.ComponentType<{ className?: string }>;
+              isActive: boolean;
+              spinning?: boolean;
+              onClick: () => void;
+            }>
+          ).map((tab) => {
+            const Icon = tab.icon;
+            return (
               <button
-                ref={(el) => {
-                  mobileItemRefs.current.account = el;
-                }}
+                key={tab.id}
                 type="button"
-                onClick={() => onSelectTab('account')}
-                aria-label="Account & Systems"
-                aria-current={activeTab === 'account' ? 'page' : undefined}
-                title="Account & Systems"
-                className={`snap-start flex min-h-[44px] min-w-[52px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-lg px-2 transition-colors ${
-                  activeTab === 'account'
-                    ? 'bg-[#FF5516]/15 text-[#FF5516]'
-                    : 'text-[#8E8E98] hover:text-white'
+                onClick={tab.onClick}
+                aria-label={tab.label}
+                aria-current={tab.isActive && tab.id !== 'more' ? 'page' : undefined}
+                aria-expanded={tab.id === 'more' ? moreSheetOpen : undefined}
+                className={`relative flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-xl px-1 transition-colors active:scale-[0.97] ${
+                  tab.isActive ? 'text-[#ff6e30]' : 'text-[#8E94A4] hover:text-white'
                 }`}
               >
-                <Settings className="h-[18px] w-[18px]" />
-                <span className="whitespace-nowrap text-[10px] font-medium leading-none">
-                  Account
+                {tab.isActive && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute top-0.5 h-0.5 w-6 rounded-full bg-[#ff4d00]"
+                  />
+                )}
+                {tab.spinning ? (
+                  <Loader2 className="h-[19px] w-[19px] animate-spin text-[#ff6e30]" />
+                ) : (
+                  <Icon className="h-[19px] w-[19px]" />
+                )}
+                <span className="whitespace-nowrap text-[10px] font-medium leading-none tracking-tight">
+                  {tab.label}
                 </span>
               </button>
-            ) : (
-              <button
-                type="button"
-                onClick={onOpenAuth}
-                aria-label="Sign in"
-                title="Sign in"
-                className="snap-start flex min-h-[44px] min-w-[52px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-lg px-2 text-cyan-300 transition-colors hover:text-white"
-              >
-                <LogIn className="h-[18px] w-[18px]" />
-                <span className="whitespace-nowrap text-[10px] font-medium leading-none">
-                  Sign in
-                </span>
-              </button>
-            )}
-          </nav>
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-y-0 right-0 w-7 bg-gradient-to-l from-[#14161B] via-[#14161B]/80 to-transparent"
-          />
-        </div>
+            );
+          })}
+        </nav>
       </div>
+
+      {/* Slide-up "All Workspaces" sheet giving 1-tap access to all 11 pages & global tools */}
+      <MobileBottomSheet
+        open={moreSheetOpen}
+        onClose={() => setMoreSheetOpen(false)}
+        title="Workspaces"
+        subtitle="All 11 quantum, research & proof modules"
+      >
+        <div className="space-y-4 pb-1">
+          {RAIL_GROUPS.map((group) => (
+            <div key={group.name} className="space-y-2">
+              <div className="px-0.5 text-[11px] font-semibold tracking-wide text-[#8E94A4]">
+                {group.name}
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                {group.items.map((item) => {
+                  const Icon = item.icon;
+                  const active =
+                    activeTab === item.id ||
+                    (item.id === 'overview' && activeTab === 'research');
+                  const countText =
+                    item.id === 'overview' && typeof wikiPaperCount === 'number' && wikiPaperCount > 0
+                      ? `${wikiPaperCount}`
+                      : item.id === 'qpus' && typeof syncedQpuCount === 'number' && syncedQpuCount > 0
+                      ? `${syncedQpuCount} live`
+                      : item.id === 'releases' && typeof releaseCount === 'number' && releaseCount > 0
+                      ? `${releaseCount}`
+                      : null;
+
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        setMoreSheetOpen(false);
+                        onSelectTab(item.id);
+                      }}
+                      className={`flex min-h-[48px] items-center gap-2.5 rounded-xl border px-3 py-2 text-left transition-colors active:scale-[0.98] ${
+                        active
+                          ? 'border-[#ff4d00]/50 bg-[#ff4d00]/12 text-white'
+                          : 'border-white/[0.08] bg-[#181B24] text-[#D4D6DF] hover:border-white/20 hover:text-white'
+                      }`}
+                    >
+                      <Icon
+                        className={`h-[18px] w-[18px] shrink-0 ${
+                          active ? 'text-[#ff6e30]' : 'text-[#8E94A4]'
+                        }`}
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-[12.5px] font-medium leading-tight">
+                          {item.shortLabel}
+                        </div>
+                        {countText && (
+                          <div className="mt-0.5 truncate font-mono text-[10px] tabular-nums text-[#8E94A4]">
+                            {countText}
+                          </div>
+                        )}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+
+          {/* Quick Actions & Account */}
+          <div className="space-y-2 border-t border-white/[0.08] pt-3">
+            <div className="px-0.5 text-[11px] font-semibold tracking-wide text-[#8E94A4]">
+              Hardware &amp; System
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              {onOpenMeshSync && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMoreSheetOpen(false);
+                    onOpenMeshSync();
+                  }}
+                  className="flex min-h-[44px] items-center gap-2 rounded-xl border border-white/[0.08] bg-[#181B24] px-3 text-[12px] font-medium text-[#D4D6DF] active:scale-[0.98]"
+                >
+                  <Network className="h-4 w-4 shrink-0 text-[#ff6e30]" />
+                  <span className="truncate">Online Mesh</span>
+                </button>
+              )}
+              {onOpenQpuConnect && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMoreSheetOpen(false);
+                    onOpenQpuConnect();
+                  }}
+                  className="flex min-h-[44px] items-center gap-2 rounded-xl border border-white/[0.08] bg-[#181B24] px-3 text-[12px] font-medium text-[#D4D6DF] active:scale-[0.98]"
+                >
+                  <Plug className="h-4 w-4 shrink-0 text-[#ff6e30]" />
+                  <span className="truncate">Link QPU</span>
+                </button>
+              )}
+              {onOpenCommandPalette && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMoreSheetOpen(false);
+                    onOpenCommandPalette();
+                  }}
+                  className="flex min-h-[44px] items-center gap-2 rounded-xl border border-white/[0.08] bg-[#181B24] px-3 text-[12px] font-medium text-[#D4D6DF] active:scale-[0.98]"
+                >
+                  <Command className="h-4 w-4 shrink-0 text-[#8E94A4]" />
+                  <span className="truncate">Commands</span>
+                </button>
+              )}
+              {onOpenJepaInspector && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMoreSheetOpen(false);
+                    onOpenJepaInspector();
+                  }}
+                  className="flex min-h-[44px] items-center gap-2 rounded-xl border border-white/[0.08] bg-[#181B24] px-3 text-[12px] font-medium text-[#D4D6DF] active:scale-[0.98]"
+                >
+                  <Cpu className="h-4 w-4 shrink-0 text-emerald-400" />
+                  <span className="truncate">JEPA Status</span>
+                </button>
+              )}
+              {isSignedIn ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMoreSheetOpen(false);
+                      onSelectTab('account');
+                    }}
+                    className={`flex min-h-[44px] items-center gap-2 rounded-xl border px-3 text-[12px] font-medium active:scale-[0.98] ${
+                      activeTab === 'account'
+                        ? 'border-[#ff4d00]/50 bg-[#ff4d00]/12 text-white'
+                        : 'border-white/[0.08] bg-[#181B24] text-[#D4D6DF]'
+                    }`}
+                  >
+                    <Settings className="h-4 w-4 shrink-0 text-[#8E94A4]" />
+                    <span className="truncate">Account</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMoreSheetOpen(false);
+                      onSignOut();
+                    }}
+                    className="flex min-h-[44px] items-center gap-2 rounded-xl border border-white/[0.08] bg-[#181B24] px-3 text-[12px] font-medium text-rose-300 active:scale-[0.98]"
+                  >
+                    <LogOut className="h-4 w-4 shrink-0" />
+                    <span className="truncate">Sign out</span>
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMoreSheetOpen(false);
+                    onOpenAuth();
+                  }}
+                  className="col-span-2 flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-[#ff4d00] px-3 text-[13px] font-semibold text-white active:scale-[0.98]"
+                >
+                  <LogIn className="h-4 w-4" />
+                  <span>Sign in for Cloud Sync</span>
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      </MobileBottomSheet>
     </>
   );
 };
