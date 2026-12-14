@@ -52,6 +52,7 @@ import { QpuCardMarketTelemetry } from './QpuCardMarketTelemetry';
 import { QuantumHeroHeader } from './QuantumHeroHeader';
 import { getVendorBrandMeta, QpuVendorLogo } from './QpuVendorBrand';
 import { WorkloadMatchmakerDrawer } from './WorkloadMatchmakerDrawer';
+import { MobileBottomSheet } from './mobile/MobilePrimitives';
 import type {
   ChatKnowledgeAttachment,
   ConnectedQpuNode,
@@ -230,6 +231,7 @@ export const QuantumHardwareView: React.FC<QuantumHardwareViewProps> = ({
   const [ledgerExpanded, setLedgerExpanded] = useState<boolean>(false);
   const [purchasing, setPurchasing] = useState<boolean>(false);
   const [deployingTarget, setDeployingTarget] = useState<'mesh' | 'compiler' | 'viewport' | null>(null);
+  const [mobileCheckoutOpen, setMobileCheckoutOpen] = useState<boolean>(false);
 
   const matchedPreset = useMemo(
     () =>
@@ -896,7 +898,7 @@ export const QuantumHardwareView: React.FC<QuantumHardwareViewProps> = ({
       : 'balanced';
 
   return (
-    <div className="space-y-5 pb-24">
+    <div className="space-y-3.5 pb-10 sm:space-y-5 sm:pb-24">
       {/* ===================================================================== */}
       {/* BOLD CONVERSION-FOCUSED HARDWARE MARKETPLACE HERO                     */}
       {/* ===================================================================== */}
@@ -994,8 +996,31 @@ export const QuantumHardwareView: React.FC<QuantumHardwareViewProps> = ({
       {/* ===================================================================== */}
       {/* QPU CATALOG (8 COLS) + ULTRA-COMPACT CHECKOUT SIDEBAR (4 COLS)        */}
       {/* ===================================================================== */}
-      <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
+      <div className="grid grid-cols-1 gap-4 sm:gap-5 xl:grid-cols-12">
         <div className="min-w-0 space-y-3.5 xl:col-span-8">
+          {/* Compact Mobile Mesh & Checkout Bar (triggers slide-up checkout sheet on < xl) */}
+          <div className="flex items-center justify-between gap-2.5 rounded-xl border border-white/[0.1] bg-[#11141C] px-3 py-2.5 xl:hidden">
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-white">
+                <Coins className="h-3.5 w-3.5 shrink-0 text-[#ff6e30]" />
+                <span className="truncate">
+                  Mesh {selectedSystems.length}/{allowance.maxMeshQpus} · {selectedSummary.totalPhysicalQ.toLocaleString('en-US')}Q
+                </span>
+              </div>
+              <div className="mt-0.5 truncate font-mono text-[10.5px] tabular-nums text-[#8B91A2]">
+                ${activeSplitPreview.grossUsd.toFixed(2)} · {formatTokenCount(availableUserTokens)} tok bal
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setMobileCheckoutOpen(true)}
+              className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-lg bg-[#ff4d00] px-3.5 text-xs font-semibold text-white whitespace-nowrap shadow-[0_6px_18px_-6px_rgba(255,77,0,0.65)] transition-colors hover:bg-[#ff621f]"
+            >
+              <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+              <span>Checkout</span>
+            </button>
+          </div>
+
           {/* Unified Sort / Filter Toolbar + Merged Matchmaker Expand Toggle */}
           <div className="rounded-xl border border-white/[0.09] bg-[#11141C] p-3">
             <div className="flex flex-col gap-2.5">
@@ -1463,8 +1488,8 @@ export const QuantumHardwareView: React.FC<QuantumHardwareViewProps> = ({
           )}
         </div>
 
-        {/* RIGHT 4 COLS: ULTRA-COMPACT, ZERO-OVERFLOW CHECKOUT SIDEBAR */}
-        <aside className="min-w-0 xl:col-span-4 xl:sticky xl:top-[64px] xl:self-start">
+        {/* RIGHT 4 COLS: ULTRA-COMPACT, ZERO-OVERFLOW CHECKOUT SIDEBAR (Desktop) */}
+        <aside className="hidden min-w-0 xl:block xl:col-span-4 xl:sticky xl:top-[64px] xl:self-start">
           <section className="min-w-0 overflow-hidden space-y-3 rounded-xl border border-white/[0.09] bg-[#11141C] p-3.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.05)] xl:max-h-[calc(100vh-84px)] xl:overflow-y-auto xl:overscroll-contain">
             {/* Compact Plan & Balance Header */}
             <div className="flex items-center justify-between gap-2 border-b border-white/[0.07] pb-2.5">
@@ -1892,6 +1917,334 @@ export const QuantumHardwareView: React.FC<QuantumHardwareViewProps> = ({
         allowRoadmapQpus={allowance.allowRoadmapQpus}
         onOpenCompiler={() => onNavigateTab('compiler')}
       />
+
+      {/* Mobile & Tablet Slide-Up Mesh & Checkout Sheet */}
+      <MobileBottomSheet
+        open={mobileCheckoutOpen}
+        onClose={() => setMobileCheckoutOpen(false)}
+        title="Active Mesh & Checkout"
+        subtitle={`${selectedSystems.length}/${allowance.maxMeshQpus} QPUs · ${selectedSummary.totalPhysicalQ.toLocaleString('en-US')}Q`}
+      >
+        <div className="space-y-3.5">
+          {/* Compact Plan & Balance Header */}
+          <div className="flex items-center justify-between gap-2 border-b border-white/[0.07] pb-2.5">
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 font-mono text-[11px] tabular-nums">
+                <span className="truncate font-semibold text-white">{allowance.tierName}</span>
+                <span className="text-white/20" aria-hidden="true">·</span>
+                <span className="shrink-0 text-cyan-300">
+                  {isSignedIn && userProfile
+                    ? `${formatTokenCount(availableUserTokens)} tok`
+                    : `${formatTokenCount(tierDef.includedMonthlyTokens)} trial`}
+                </span>
+              </div>
+              <div className="mt-0.5 truncate font-mono text-[10px] text-[#7C8293] tabular-nums">
+                ${tierDef.includedQpuApiCreditUsd.toFixed(2)}/mo API credit · up to {allowance.maxMeshQpus} QPUs
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setMobileCheckoutOpen(false);
+                onOpenPricing();
+              }}
+              className="inline-flex min-h-[36px] shrink-0 items-center rounded-md border border-white/[0.12] bg-white/[0.05] px-3 text-xs font-medium text-[#E4E6EC] whitespace-nowrap transition-colors hover:border-white/25 hover:bg-white/[0.1] hover:text-white"
+            >
+              {!memberActive ? 'Start Trial' : 'Plans'}
+            </button>
+          </div>
+
+          {/* Active Mesh List */}
+          <div className="space-y-1.5 border-b border-white/[0.07] pb-2.5">
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="font-semibold text-white">
+                Active Mesh ({selectedSystems.length}/{allowance.maxMeshQpus})
+              </span>
+              {selectedSystems.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => onSetSelectedIds([])}
+                  className="font-mono text-[11px] text-[#8B91A2] hover:text-white"
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+
+            {selectedSystems.length === 0 ? (
+              <p className="text-xs text-[#787F92]">
+                Select a processor card to build your compute mesh.
+              </p>
+            ) : (
+              <>
+                <div className="divide-y divide-white/[0.05]">
+                  {selectedSystems.map((sys) => (
+                    <div
+                      key={sys.id}
+                      className="flex min-w-0 items-center justify-between gap-2 py-1.5 text-xs"
+                    >
+                      <span className="flex min-w-0 items-center gap-1.5 text-[#E4E6EC]">
+                        <QpuVendorLogo system={sys} size="xs" />
+                        <span className="truncate">{sys.name}</span>
+                      </span>
+                      <div className="flex shrink-0 items-center gap-2 font-mono text-[11px] tabular-nums">
+                        <span className="text-[#8B91A2]">${sys.pricing.per1kShotsUsd.toFixed(2)}</span>
+                        <button
+                          type="button"
+                          onClick={() => toggleSystemSelection(sys)}
+                          className="inline-flex h-7 w-7 items-center justify-center rounded text-[#787F92] transition-colors hover:bg-white/[0.06] hover:text-rose-300"
+                          aria-label={`Remove ${sys.name}`}
+                        >
+                          ×
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="flex items-center justify-between gap-2 rounded-lg border border-white/[0.06] bg-[#090B11] px-2.5 py-2 font-mono text-[11px] tabular-nums">
+                  <span className="truncate text-[#8B91A2]">
+                    <strong className="text-white">{selectedSummary.totalPhysicalQ.toLocaleString('en-US')}Q</strong>
+                    {' · '}
+                    <span className="text-cyan-300">{selectedSummary.avgErr.toFixed(2)}% 2Q</span>
+                  </span>
+                  <span className="shrink-0 font-semibold text-white">
+                    {formatTokenCount(selectedSummary.per1kRunTokens)}/1k
+                  </span>
+                </div>
+              </>
+            )}
+          </div>
+
+          {/* Token Settlement */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="flex items-center gap-1.5 text-xs font-semibold text-white">
+                <Coins className="h-3.5 w-3.5 text-cyan-300" />
+                <span>Settlement</span>
+              </span>
+              <div className="inline-flex shrink-0 rounded-md border border-white/[0.08] bg-[#090B11] p-0.5 text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => onChangeCheckoutMode('pack')}
+                  className={`rounded px-2.5 py-1 font-medium whitespace-nowrap transition-colors ${
+                    checkoutMode === 'pack' ? 'bg-white/[0.14] text-white' : 'text-[#8B91A2] hover:text-white'
+                  }`}
+                >
+                  Packs
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onChangeCheckoutMode('custom')}
+                  className={`rounded px-2.5 py-1 font-medium whitespace-nowrap transition-colors ${
+                    checkoutMode === 'custom' ? 'bg-white/[0.14] text-white' : 'text-[#8B91A2] hover:text-white'
+                  }`}
+                >
+                  Shots
+                </button>
+              </div>
+            </div>
+
+            {checkoutMode === 'pack' ? (
+              <div className="grid grid-cols-3 gap-1.5">
+                {PAYG_TOKEN_PACKS.map((pack) => {
+                  const active = selectedPackId === pack.id;
+                  return (
+                    <button
+                      key={pack.id}
+                      type="button"
+                      onClick={() => onChangeSelectedPackId(pack.id)}
+                      className={`min-h-[48px] rounded-lg border px-1.5 py-1.5 text-center transition-colors ${
+                        active
+                          ? 'border-white/35 bg-white/[0.1] text-white'
+                          : 'border-white/[0.07] bg-[#090B11] text-[#8E95A6]'
+                      }`}
+                    >
+                      <div className="truncate font-mono text-[11px] font-semibold tabular-nums">
+                        {formatTokenCount(pack.tokens)}
+                      </div>
+                      <div className={`font-mono text-[11px] tabular-nums ${active ? 'text-emerald-300 font-semibold' : 'text-[#7C8293]'}`}>
+                        ${pack.priceUsd}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="space-y-2 rounded-lg border border-white/[0.06] bg-[#090B11] px-3 py-2.5">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="text-[#9BA1B0]">Shots / QPU</span>
+                  <span className="font-mono font-semibold tabular-nums text-white">
+                    {(shotThousands * 1000).toLocaleString('en-US')}
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={1}
+                  max={50}
+                  value={shotThousands}
+                  onChange={(e) => onChangeShotThousands(Number(e.target.value))}
+                  aria-label="Shot thousands per selected QPU"
+                  className="w-full accent-[#ff4d00]"
+                />
+                <div className="flex items-center justify-between font-mono text-[10.5px] tabular-nums text-[#8B91A2]">
+                  <span>API: ${customBundlePreview.wholesaleQpuApiUsd.toFixed(2)}</span>
+                  <span className="text-cyan-300">+{formatTokenCount(customBundlePreview.tokensAmount)} tok</span>
+                </div>
+              </div>
+            )}
+
+            <div className="space-y-1.5 pt-0.5">
+              <div className="flex items-center justify-between gap-2 font-mono text-[10.5px] tabular-nums">
+                <span className="text-[#9BA1B0]">
+                  WBQ {WORKBENCHQ_PLATFORM_FEE_PCT}% (${activeSplitPreview.platformFeeUsd.toFixed(2)})
+                </span>
+                <span className="text-emerald-300">
+                  QPU {QPU_API_PAYOUT_PCT}% (${activeSplitPreview.qpuApiPayoutUsd.toFixed(2)})
+                </span>
+              </div>
+              <div className="flex h-1.5 w-full overflow-hidden rounded-full bg-white/[0.08]">
+                <div className="h-full bg-white/40" style={{ width: `${WORKBENCHQ_PLATFORM_FEE_PCT}%` }} />
+                <div className="h-full bg-emerald-400" style={{ width: `${QPU_API_PAYOUT_PCT}%` }} />
+              </div>
+            </div>
+          </div>
+
+          {/* Primary Actions */}
+          <div className="space-y-2 pt-1">
+            <button
+              type="button"
+              disabled={purchasing || selectedIds.length === 0}
+              onClick={() => void handleCheckoutTokens()}
+              className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-lg bg-[#ff4d00] px-3 text-xs font-semibold text-white whitespace-nowrap shadow-[0_8px_22px_-8px_rgba(255,77,0,0.65)] transition-colors hover:bg-[#ff621f] disabled:opacity-55"
+            >
+              <ShieldCheck className="h-4 w-4 shrink-0" />
+              <span className="truncate">
+                {purchasing
+                  ? 'Settling 25/75…'
+                  : !isSignedIn
+                    ? 'Sign in to Buy Tokens'
+                    : `Buy +${formatTokenCount(
+                        checkoutMode === 'pack' ? activePack.tokens : customBundlePreview.tokensAmount,
+                      )} tok · $${activeSplitPreview.grossUsd.toFixed(2)}`}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              disabled={dispatchingTestJob || selectedSystems.length === 0}
+              onClick={() => void handleRunCalibratedMeshDispatch()}
+              className="inline-flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-lg border border-emerald-400/30 bg-emerald-500/10 px-3 text-xs font-medium text-emerald-200 whitespace-nowrap transition-colors hover:bg-emerald-500/18 disabled:opacity-50"
+            >
+              <Play className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate">
+                {dispatchingTestJob ? 'Dispatching…' : `Run API Test · ${activeCircuitSource?.label ?? matchedPreset.name}`}
+              </span>
+            </button>
+
+            <div className="grid grid-cols-3 gap-1.5">
+              <button
+                type="button"
+                disabled={deployingTarget !== null || selectedSystems.length === 0}
+                onClick={() => {
+                  setMobileCheckoutOpen(false);
+                  void handleDeployToCluster('compiler');
+                }}
+                className="inline-flex min-h-[40px] items-center justify-center gap-1 rounded-lg border border-white/[0.09] bg-[#090B11] px-2 text-xs font-medium text-[#D6DAE6]"
+              >
+                <Cpu className="h-3.5 w-3.5 text-[#9BA1B0]" />
+                <span>Compiler</span>
+              </button>
+              <button
+                type="button"
+                disabled={deployingTarget !== null || selectedSystems.length === 0}
+                onClick={() => {
+                  setMobileCheckoutOpen(false);
+                  void handleDeployToCluster('mesh');
+                }}
+                className="inline-flex min-h-[40px] items-center justify-center gap-1 rounded-lg border border-white/[0.09] bg-[#090B11] px-2 text-xs font-medium text-[#D6DAE6]"
+              >
+                <Network className="h-3.5 w-3.5 text-emerald-400" />
+                <span>Mesh</span>
+              </button>
+              <button
+                type="button"
+                disabled={deployingTarget !== null || selectedSystems.length === 0}
+                onClick={() => {
+                  setMobileCheckoutOpen(false);
+                  void handleDeployToCluster('viewport');
+                }}
+                className="inline-flex min-h-[40px] items-center justify-center gap-1 rounded-lg border border-white/[0.09] bg-[#090B11] px-2 text-xs font-medium text-[#D6DAE6]"
+              >
+                <Layers className="h-3.5 w-3.5 text-cyan-300" />
+                <span>4D</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Held Shots Portfolio & Ledger */}
+          <div className="border-t border-white/[0.07] pt-2.5">
+            <button
+              type="button"
+              onClick={() => setPortfolioOpen((v) => !v)}
+              aria-expanded={portfolioOpen}
+              className="flex min-h-[38px] w-full items-center justify-between gap-2 font-mono text-[11px] tabular-nums text-[#9BA1B0] hover:text-white"
+            >
+              <span className="flex items-center gap-1.5">
+                <Briefcase className="h-3.5 w-3.5 text-cyan-300" />
+                <span>My QPU Shots{totalHeldShotsK > 0 ? ` (${totalHeldShotsK}k held)` : ''}</span>
+              </span>
+              {portfolioOpen ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+            </button>
+            {portfolioOpen && (
+              <div className="mt-2">
+                <QpuPortfolioPanel
+                  isSignedIn={isSignedIn}
+                  onRunOnHeld={(systems) => {
+                    setMobileCheckoutOpen(false);
+                    onSetSelectedIds(systems.map((s) => s.id));
+                    void onDeploySelectionToMesh(systems, null, 'mesh');
+                  }}
+                  onAfterSync={() => void onRefreshServerState()}
+                />
+              </div>
+            )}
+          </div>
+
+          <div className="border-t border-white/[0.07] pt-2.5">
+            <button
+              type="button"
+              onClick={() => setLedgerExpanded((v) => !v)}
+              aria-expanded={ledgerExpanded}
+              className="flex min-h-[38px] w-full items-center justify-between gap-2 font-mono text-[11px] tabular-nums text-[#9BA1B0] hover:text-white"
+            >
+              <span className="flex items-center gap-1.5">
+                <Receipt className="h-3.5 w-3.5 text-emerald-400" />
+                <span>Ledger ({ledgerTotals.receiptCount} · ${ledgerTotals.totalGrossUsd.toFixed(2)})</span>
+              </span>
+              {ledgerExpanded ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+            </button>
+            {ledgerExpanded && (
+              <div className="mt-2 space-y-1.5 border-t border-white/[0.06] pt-2">
+                <div className="grid grid-cols-3 gap-2 font-mono text-[10.5px] tabular-nums">
+                  <div>
+                    <div className="text-[#787F92]">Gross</div>
+                    <div className="text-white">${ledgerTotals.totalGrossUsd.toFixed(2)}</div>
+                  </div>
+                  <div>
+                    <div className="text-[#787F92]">WBQ (25%)</div>
+                    <div className="text-[#D6DAE6]">${ledgerTotals.totalPlatformFeeUsd.toFixed(2)}</div>
+                  </div>
+                  <div>
+                    <div className="text-[#787F92]">APIs (75%)</div>
+                    <div className="text-emerald-300">${ledgerTotals.totalQpuApiPayoutUsd.toFixed(2)}</div>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      </MobileBottomSheet>
     </div>
   );
 };

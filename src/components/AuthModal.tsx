@@ -560,7 +560,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
             <div className="mt-4">
               {useCamera ? (
-                <Suspense fallback={<div className="mx-auto aspect-square w-56 sm:w-64" />}>
+                <Suspense fallback={null}>
                   <PresenceCheck
                     key={cameraRun}
                     onDone={(t) => setTranscript(t)}

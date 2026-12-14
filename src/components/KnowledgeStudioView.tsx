@@ -147,6 +147,7 @@ import type { RnaOrganismId } from '../engine/rnaDesignEngine';
 import type { LocalChatMessage } from './ChatFirstView';
 import { MarkdownRenderer } from './MarkdownRenderer';
 import { WikiAgentArmyPanel } from './WikiAgentArmyPanel';
+import { MobileBottomSheet } from './mobile/MobilePrimitives';
 
 import { verificationLabel } from '../lib/verificationLabel';
 const MISSION_HISTORY_KEY = 'workbench_agent_army_missions_v1';
@@ -238,7 +239,7 @@ type UnifiedLibraryEntry =
 export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
   papers,
   savedReports,
-  stage,
+  stage: rawStage,
   onChangeStage,
   selectedPaperId,
   onSelectPaperId,
@@ -265,6 +266,14 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
   onOpenChatWithAttachment,
 }) => {
   const research = useKnowledgeResearchSnapshot();
+  const stage: KnowledgeStudioStage =
+    rawStage === 'research' ||
+    rawStage === 'article' ||
+    rawStage === 'compiler' ||
+    rawStage === 'army' ||
+    rawStage === 'rna'
+      ? rawStage
+      : 'article';
 
   // Left Unified Library Rail state
   const [libraryFilter, setLibraryFilter] = useState<'all' | 'wiki' | 'report'>('all');
@@ -330,9 +339,6 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
   );
   const [missionRunning, setMissionRunning] = useState(false);
   const missionRunningRef = useRef(false);
-  useEffect(() => {
-    missionRunningRef.current = missionRunning;
-  }, [missionRunning]);
   // Campaign history is kept on this device so it survives a reload.
   const [missionHistory, setMissionHistory] = useState<MissionRunRecord[]>(() => {
     try {
@@ -342,23 +348,12 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
       return [];
     }
   });
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(MISSION_HISTORY_KEY, JSON.stringify(missionHistory.slice(0, 50)));
-    } catch {
-      /* storage full or blocked */
-    }
-  }, [missionHistory]);
   const missionCancelRef = useRef(false);
 
   // Standing work list the army drains unattended.
   const [queue, setQueue] = useState<MissionQueueState>(() => loadMissionQueue());
   const [queueTick, setQueueTick] = useState(0);
   const queueRef = useRef(queue);
-  useEffect(() => {
-    queueRef.current = queue;
-    saveMissionQueue(queue);
-  }, [queue]);
 
   // RNA Lab state
   const [rnaCertifying, setRnaCertifying] = useState(false);
@@ -378,34 +373,6 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const copilotEndRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    saveAgentArmyState(army);
-  }, [army]);
-
-  // Keyboard `/` focuses Unified Library search
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (
-        e.key === '/' &&
-        document.activeElement?.tagName !== 'INPUT' &&
-        document.activeElement?.tagName !== 'TEXTAREA' &&
-        document.activeElement?.tagName !== 'SELECT'
-      ) {
-        e.preventDefault();
-        searchInputRef.current?.focus();
-      } else if (e.key === 'Escape') {
-        setMobileLibraryOpen(false);
-        setMobileDockOpen(false);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
-
-  useEffect(() => {
-    copilotEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-  }, [chatMessages.length, localMessages.length, research.followups.length, copilotMode]);
 
   const activePaper = useMemo(
     () => papers.find((p) => p.id === selectedPaperId) ?? papers[0] ?? null,
@@ -436,6 +403,11 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
       lineage,
     );
   }, [research.activeReportId, research.session, papers, lineage]);
+
+  const activeResearchQasm = useMemo(
+    () => (research.session?.reportMarkdown ? extractQasmFromMarkdown(research.session.reportMarkdown) : null),
+    [research.session?.reportMarkdown],
+  );
 
   const isResearchRunning =
     research.phase === 'starting' ||
@@ -595,12 +567,15 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
     [envelope],
   );
 
-  const copyText = (key: string, value: string, label: string) => {
-    navigator.clipboard?.writeText(value).catch(() => {});
-    setCopiedKey(key);
-    onShowToast(`Copied ${label}`);
-    setTimeout(() => setCopiedKey((curr) => (curr === key ? null : curr)), 1600);
-  };
+  const copyText = useCallback(
+    (key: string, value: string, label: string) => {
+      navigator.clipboard?.writeText(value).catch(() => {});
+      setCopiedKey(key);
+      onShowToast(`Copied ${label}`);
+      setTimeout(() => setCopiedKey((curr) => (curr === key ? null : curr)), 1600);
+    },
+    [onShowToast],
+  );
 
   // Autonomous Verified Paper Drafting (Agent Army / Local Q15 command)
   const triggerAutonomousPaperWrite = useCallback(
@@ -682,6 +657,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
       latestReport,
       onTeachJepa,
       onPublishPaper,
+      markCertified,
       onSelectPaperId,
       onChangeStage,
       onShowToast,
@@ -716,7 +692,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
         (opts.mode === 'weakest'
           ? selectWeakestWikiDomain(papers).domain
           : opts.mode === 'rna'
-          ? ('materials' as WikiDomainId)
+          ? ('materials_lattice' as WikiDomainId)
           : undefined);
       const topic =
         opts.mode === 'topic'
@@ -867,7 +843,6 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
     [
       missionRunning,
       papers,
-      savedReports.length,
       army.divisions,
       army.totalUnitsDeployed,
       rnaDesignLabel,
@@ -877,7 +852,6 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
       jepaState,
       fabric,
       latestReport,
-      papers.length,
       onTeachJepa,
       onPublishPaper,
       markCertified,
@@ -921,29 +895,6 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
     },
     [onShowToast],
   );
-
-  // One heartbeat drives both the countdown and the unattended runs.
-  useEffect(() => {
-    if (queue.cadence === 'off') return;
-    const timer = window.setInterval(() => {
-      setQueueTick((t) => t + 1);
-      const state = queueRef.current;
-      if (state.cadence === 'off') return;
-      if (missionRunningRef.current || draftingRef.current) return;
-      const due = describeSchedule(state);
-      if (!due.dueNow) return;
-      void runNextQueuedMission();
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, [queue.cadence, runNextQueuedMission]);
-
-  // Top the queue back up from the digest once it drains, when asked to.
-  useEffect(() => {
-    if (!queue.autoRefill || queue.cadence === 'off') return;
-    if (queue.missions.some((m) => m.state === 'queued' || m.state === 'running')) return;
-    if (digest.missions.length === 0) return;
-    setQueue((prev) => refillFromDigest(prev, digest));
-  }, [queue.autoRefill, queue.cadence, queue.missions, digest]);
 
   /**
    * Recompile every article certified under an older envelope. Local only: the
@@ -1051,6 +1002,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
       papers.length,
       onTeachJepa,
       onPublishPaper,
+      markCertified,
       onSelectPaperId,
       onChangeStage,
       onShowToast,
@@ -1072,6 +1024,75 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
     },
     [onOpenChatWithAttachment],
   );
+
+  // --- Side effects (all hooks unconditionally at top level before handlers) ---
+  useEffect(() => {
+    missionRunningRef.current = missionRunning;
+  }, [missionRunning]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(MISSION_HISTORY_KEY, JSON.stringify(missionHistory.slice(0, 50)));
+    } catch {
+      /* storage full or blocked */
+    }
+  }, [missionHistory]);
+
+  useEffect(() => {
+    queueRef.current = queue;
+    saveMissionQueue(queue);
+  }, [queue]);
+
+  useEffect(() => {
+    saveAgentArmyState(army);
+  }, [army]);
+
+  // Keyboard `/` focuses Unified Library search
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (
+        e.key === '/' &&
+        document.activeElement?.tagName !== 'INPUT' &&
+        document.activeElement?.tagName !== 'TEXTAREA' &&
+        document.activeElement?.tagName !== 'SELECT'
+      ) {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+      } else if (e.key === 'Escape') {
+        setMobileLibraryOpen(false);
+        setMobileDockOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  useEffect(() => {
+    copilotEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+  }, [chatMessages.length, localMessages.length, research.followups.length, copilotMode]);
+
+  // One heartbeat drives both the countdown and the unattended runs.
+  useEffect(() => {
+    if (queue.cadence === 'off') return;
+    const timer = window.setInterval(() => {
+      setQueueTick((t) => t + 1);
+      const state = queueRef.current;
+      if (state.cadence === 'off') return;
+      if (missionRunningRef.current || draftingRef.current) return;
+      const due = describeSchedule(state);
+      if (!due.dueNow) return;
+      void runNextQueuedMission();
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [queue.cadence, runNextQueuedMission]);
+
+  // Top the queue back up from the digest once it drains, when asked to.
+  useEffect(() => {
+    if (!queue.autoRefill || queue.cadence === 'off') return;
+    if (queue.missions.some((m) => m.state === 'queued' || m.state === 'running')) return;
+    if (digest.missions.length === 0) return;
+    setQueue((prev) => refillFromDigest(prev, digest));
+  }, [queue.autoRefill, queue.cadence, queue.missions, digest]);
 
   // Optional auto-evolve timer
   useEffect(() => {
@@ -1389,11 +1410,6 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
     URL.revokeObjectURL(url);
     onShowToast('Exported research report (.md)');
   };
-
-  const activeResearchQasm = useMemo(
-    () => (research.session?.reportMarkdown ? extractQasmFromMarkdown(research.session.reportMarkdown) : null),
-    [research.session?.reportMarkdown],
-  );
 
   // --- Shared Left Pane Content (Desktop Rail + Mobile Drawer) ---
   const renderLibraryPane = (isMobileDrawer: boolean) => (
@@ -2300,25 +2316,25 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
   };
 
   return (
-    <div className="flex h-[calc(100vh-58px)] min-h-[600px] w-full min-w-0 flex-col overflow-hidden text-[#F4F5F7]">
+    <div className="flex h-full min-h-0 md:h-[calc(100vh-58px)] w-full min-w-0 flex-col overflow-hidden text-[#F4F5F7]">
       {/* Unified Knowledge Studio Top Stage Header */}
-      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-white/[0.08] bg-[#13151B]/80 px-3 py-2 backdrop-blur-sm sm:px-4">
-        <div className="flex min-w-0 items-center gap-2">
+      <div className="flex shrink-0 items-center justify-between gap-1.5 sm:gap-2 border-b border-white/[0.08] bg-[#13151B]/85 px-2.5 py-1.5 backdrop-blur-sm sm:px-4 sm:py-2">
+        <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
           <button
             type="button"
             onClick={() => setMobileLibraryOpen(true)}
-            className="flex h-9 items-center gap-1.5 rounded-lg border border-white/[0.09] bg-[#181B24] px-2.5 text-xs font-medium text-[#D4D6DF] whitespace-nowrap shrink-0 hover:text-white xl:hidden"
+            className="flex min-h-[40px] sm:h-9 items-center gap-1.5 rounded-lg border border-white/[0.09] bg-[#181B24] px-2.5 text-xs font-medium text-[#D4D6DF] whitespace-nowrap shrink-0 hover:text-white xl:hidden"
             aria-label="Open Knowledge Studio index"
           >
             <PanelLeftOpen className="h-3.5 w-3.5 text-emphasis" />
-            <span>Index</span>
+            <span className="hidden xs:inline sm:inline">Index</span>
           </button>
 
           {/* Single-row Stage Switcher */}
           <div
             role="tablist"
             aria-label="Knowledge Studio stages"
-            className="flex items-center gap-0.5 overflow-x-auto rounded-lg border border-white/[0.08] bg-[#0D0F14] p-0.5"
+            className="no-scrollbar flex items-center gap-0.5 overflow-x-auto rounded-lg border border-white/[0.08] bg-[#0D0F14] p-0.5"
           >
             {(
               [
@@ -2391,21 +2407,21 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
           {renderLibraryPane(false)}
         </aside>
 
-        {/* Mobile/Tablet Left Studio Index Slide-Over */}
-        {mobileLibraryOpen && (
-          <div className="fixed inset-0 z-50 flex xl:hidden" role="dialog" aria-modal="true">
-            <div
-              className="fixed inset-0 bg-black/65 backdrop-blur-xs"
-              onClick={() => setMobileLibraryOpen(false)}
-            />
-            <aside className="relative z-10 flex h-full w-[86vw] max-w-[330px] flex-col border-r border-white/[0.1] bg-[#13151B] shadow-2xl">
-              {renderLibraryPane(true)}
-            </aside>
+        {/* Mobile/Tablet Left Studio Index Bottom Sheet */}
+        <MobileBottomSheet
+          open={mobileLibraryOpen}
+          onClose={() => setMobileLibraryOpen(false)}
+          title="Studio Library"
+          subtitle={`${papers.length} verified · ${savedReports.length} reports`}
+          maxHeightClass="max-h-[85dvh]"
+        >
+          <div className="-mx-4 -my-3.5 h-[68dvh] flex flex-col">
+            {renderLibraryPane(true)}
           </div>
-        )}
+        </MobileBottomSheet>
 
         {/* Center Main Stage Canvas */}
-        <div className="min-w-0 flex-1 overflow-y-auto px-4 py-4 sm:px-5 lg:px-6">
+        <div className="min-w-0 flex-1 overflow-y-auto px-3 py-3 sm:px-5 sm:py-4 lg:px-6">
           {/* STAGE 1: DEEP RESEARCH */}
           {stage === 'research' && (
             <div className="mx-auto w-full max-w-5xl space-y-5">
@@ -3585,18 +3601,18 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
           </aside>
         )}
 
-        {/* Mobile/Tablet Right Copilot & Inspector Slide-Over */}
-        {mobileDockOpen && (
-          <div className="fixed inset-0 z-50 flex justify-end xl:hidden" role="dialog" aria-modal="true">
-            <div
-              className="fixed inset-0 bg-black/65 backdrop-blur-xs"
-              onClick={() => setMobileDockOpen(false)}
-            />
-            <aside className="relative z-10 flex h-full w-[90vw] max-w-[380px] flex-col border-l border-white/[0.1] bg-[#13151B] shadow-2xl">
-              {renderRightDockPane(true)}
-            </aside>
+        {/* Mobile/Tablet Right Copilot & Inspector Bottom Sheet */}
+        <MobileBottomSheet
+          open={mobileDockOpen}
+          onClose={() => setMobileDockOpen(false)}
+          title="Copilot & Inspector"
+          subtitle="Grounded Q&A, certificates & local Q15 commands"
+          maxHeightClass="max-h-[86dvh]"
+        >
+          <div className="-mx-4 -my-3.5 h-[70dvh] flex flex-col">
+            {renderRightDockPane(true)}
           </div>
-        )}
+        </MobileBottomSheet>
       </div>
     </div>
   );

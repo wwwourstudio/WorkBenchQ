@@ -598,7 +598,7 @@ export const HardwareFrontier3D: React.FC<HardwareFrontier3DProps> = ({
   const hoveredSys = hoveredScore ? sysById.get(hoveredScore.systemId) ?? null : null;
 
   return (
-    <div className="relative h-[300px] sm:h-[330px] w-full overflow-hidden rounded-xl border border-white/[0.08] bg-[#080B12]">
+    <div className="relative h-full min-h-[230px] md:h-[330px] w-full overflow-hidden rounded-xl border border-white/[0.08] bg-[#080B12]">
       {/* WebGL Mount */}
       <div ref={containerRef} className="h-full w-full" />
 

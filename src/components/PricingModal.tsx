@@ -30,6 +30,7 @@ import {
 } from './payments/PaymentUi.tsx';
 import { CardCheckout, usePaymentsConfig } from './payments/PayPalCardFields.tsx';
 import type { PaidReceipt } from '../services/paymentsService.ts';
+import { MobileAccordion } from './mobile/MobilePrimitives';
 
 type CheckoutItem =
   | { kind: 'plan'; tier: SubscriptionTier; cycle: BillingCycle }
@@ -122,7 +123,7 @@ const CheckoutSheet: React.FC<{
         role="dialog"
         aria-modal="true"
         aria-label="Checkout"
-        className="w-full max-w-sm rounded-t-2xl border border-white/[0.12] bg-[#0B0B0F] p-4 shadow-2xl sm:rounded-xl"
+        className="w-full max-w-sm rounded-t-2xl border border-white/[0.12] bg-[#0B0B0F] p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] shadow-2xl sm:rounded-xl sm:pb-4"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between gap-2">
@@ -350,9 +351,9 @@ export const PricingModal: React.FC<PricingModalProps> = ({
         aria-modal="true"
         aria-label="WorkBenchQ Membership Plans and Token Metering"
       >
-        <div className="flex flex-wrap items-start justify-between gap-3 sm:gap-4 border-b border-white/[0.08] pb-4 sm:pb-5">
+        <div className="sticky top-0 z-10 -mx-4 -mt-4 mb-3 flex flex-wrap items-start justify-between gap-2.5 sm:static sm:m-0 sm:gap-4 border-b border-white/[0.08] bg-[#09090C]/95 px-4 pt-4 pb-3 backdrop-blur-md sm:bg-transparent sm:p-0 sm:pb-5">
           <div className="min-w-0 flex-1 pr-2">
-            <h2 className="font-display text-xl sm:text-2xl font-semibold tracking-tight text-white">
+            <h2 className="font-display text-lg sm:text-2xl font-semibold tracking-tight text-white">
               WorkBenchQ Memberships &amp; Token Metering
             </h2>
             <p className="mt-1 text-xs text-[#8E8E98]">
@@ -414,7 +415,7 @@ export const PricingModal: React.FC<PricingModalProps> = ({
         </ul>
 
         {/* 3 Membership Cards */}
-        <div className="mt-5 grid grid-cols-1 gap-4 md:grid-cols-3">
+        <div className="mt-3.5 sm:mt-5 grid grid-cols-1 gap-3 sm:gap-4 md:grid-cols-3">
           {tiers.map((tierId) => {
             const def = TIER_DEFINITIONS[tierId];
             const price = getTierPrice(tierId, cycle);
@@ -427,7 +428,7 @@ export const PricingModal: React.FC<PricingModalProps> = ({
             return (
               <div
                 key={tierId}
-                className={`flex flex-col justify-between rounded-xl border p-5 ${
+                className={`flex flex-col justify-between rounded-xl border p-3.5 sm:p-5 ${
                   isHighlighted
                     ? 'border-line-strong bg-[#120D0B]'
                     : 'border-white/[0.08] bg-[#0E0E12]'
@@ -472,7 +473,7 @@ export const PricingModal: React.FC<PricingModalProps> = ({
                   type="button"
                   disabled={savingTier === tierId || (isActive && currentCycle === cycle)}
                   onClick={() => handleChoose(tierId)}
-                  className={`mt-5 w-full rounded-lg py-2.5 text-xs font-medium whitespace-nowrap transition-colors disabled:opacity-50 ${
+                  className={`mt-4 sm:mt-5 min-h-[44px] sm:min-h-0 w-full rounded-lg py-2.5 text-xs font-medium whitespace-nowrap transition-colors disabled:opacity-50 ${
                     isHighlighted
                       ? 'bg-control text-white hover:bg-accent'
                       : isActive
@@ -500,8 +501,8 @@ export const PricingModal: React.FC<PricingModalProps> = ({
         </div>
 
         {/* Pay-As-You-Go Token Top-Ups (Strictly Membership-Gated) + Token-Use Fee Schedule */}
-        <div className="mt-5 grid grid-cols-1 gap-4 border-t border-white/[0.08] pt-5 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
-          <section className="rounded-xl border border-white/[0.08] bg-[#0E0E12] p-4">
+        <div className="mt-4 sm:mt-5 grid grid-cols-1 gap-3.5 sm:gap-4 border-t border-white/[0.08] pt-4 sm:pt-5 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
+          <section className="rounded-xl border border-white/[0.08] bg-[#0E0E12] p-3.5 sm:p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h3 className="text-sm font-semibold text-white">
@@ -519,14 +520,14 @@ export const PricingModal: React.FC<PricingModalProps> = ({
               )}
             </div>
 
-            <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
+            <div className="mt-3 grid grid-cols-3 gap-2">
               {PAYG_TOKEN_PACKS.map((pack) => (
                 <button
                   key={pack.id}
                   type="button"
                   disabled={!memberActive || buyingPackId === pack.id}
                   onClick={() => handleBuyPack(pack)}
-                  className={`flex flex-col justify-between rounded-lg border p-3 text-left transition-colors ${
+                  className={`flex flex-col justify-between rounded-lg border p-2.5 sm:p-3 text-left transition-colors ${
                     memberActive
                       ? 'border-white/[0.12] bg-[#14161D] hover:border-accent'
                       : 'cursor-not-allowed border-white/[0.06] bg-[#111216] opacity-55'
@@ -534,15 +535,15 @@ export const PricingModal: React.FC<PricingModalProps> = ({
                 >
                   <div>
                     <div className="font-mono tabular-nums text-xs font-semibold text-white">
-                      +{formatTokenCount(pack.tokens)} tok
+                      +{formatTokenCount(pack.tokens)}
                     </div>
                     <div className="mt-0.5 font-mono text-[10px] text-[#8E8E98]">
                       {pack.ratePer1kUsd}
                     </div>
                   </div>
-                  <div className="mt-2.5 flex items-center justify-between border-t border-white/[0.06] pt-2 font-mono text-xs">
+                  <div className="mt-2 flex items-center justify-between border-t border-white/[0.06] pt-1.5 font-mono text-xs">
                     <span className="font-semibold text-emphasis">${pack.priceUsd}</span>
-                    <span className="text-[10px] text-cyan-300">
+                    <span className="hidden sm:inline text-[10px] text-cyan-300">
                       {buyingPackId === pack.id
                         ? 'Adding...'
                         : memberActive
@@ -555,31 +556,38 @@ export const PricingModal: React.FC<PricingModalProps> = ({
             </div>
           </section>
 
-          <section className="rounded-xl border border-white/[0.08] bg-[#0E0E12] p-4">
-            <h3 className="text-sm font-semibold text-white">Token-Use Fee Schedule</h3>
-            <div className="mt-2.5 grid grid-cols-2 gap-x-4 gap-y-1.5 font-mono text-[11px] tabular-nums">
-              {(
-                [
-                  TOKEN_FEE_SCHEDULE.chat_low,
-                  TOKEN_FEE_SCHEDULE.chat_medium,
-                  TOKEN_FEE_SCHEDULE.chat_high,
-                  TOKEN_FEE_SCHEDULE.research_launch,
-                  TOKEN_FEE_SCHEDULE.qpu_dispatch,
-                  TOKEN_FEE_SCHEDULE.mesh_sync,
-                  TOKEN_FEE_SCHEDULE.stress_audit,
-                  TOKEN_FEE_SCHEDULE.auto_distill,
-                ] as const
-              ).map((entry) => (
-                <div
-                  key={entry.label}
-                  className="flex items-center justify-between border-b border-white/[0.05] pb-1"
-                >
-                  <span className="truncate text-[#9CA3AF]">{entry.label}</span>
-                  <span className="ml-2 shrink-0 text-white">{entry.tokens.toLocaleString('en-US')}</span>
-                </div>
-              ))}
-            </div>
-          </section>
+          <MobileAccordion
+            title="Token-Use Fee Schedule"
+            summary="8 metered actions"
+            desktopExpanded
+            defaultOpen={false}
+          >
+            <section className="rounded-xl border border-white/[0.08] bg-[#0E0E12] p-3.5 sm:p-4">
+              <h3 className="hidden md:block text-sm font-semibold text-white">Token-Use Fee Schedule</h3>
+              <div className="md:mt-2.5 grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1.5 font-mono text-[11px] tabular-nums">
+                {(
+                  [
+                    TOKEN_FEE_SCHEDULE.chat_low,
+                    TOKEN_FEE_SCHEDULE.chat_medium,
+                    TOKEN_FEE_SCHEDULE.chat_high,
+                    TOKEN_FEE_SCHEDULE.research_launch,
+                    TOKEN_FEE_SCHEDULE.qpu_dispatch,
+                    TOKEN_FEE_SCHEDULE.mesh_sync,
+                    TOKEN_FEE_SCHEDULE.stress_audit,
+                    TOKEN_FEE_SCHEDULE.auto_distill,
+                  ] as const
+                ).map((entry) => (
+                  <div
+                    key={entry.label}
+                    className="flex items-center justify-between border-b border-white/[0.05] pb-1"
+                  >
+                    <span className="truncate text-[#9CA3AF]">{entry.label}</span>
+                    <span className="ml-2 shrink-0 text-white">{entry.tokens.toLocaleString('en-US')}</span>
+                  </div>
+                ))}
+              </div>
+            </section>
+          </MobileAccordion>
         </div>
 
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-[11px] text-[#7D8291]">

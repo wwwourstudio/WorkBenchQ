@@ -183,8 +183,8 @@ export const WorkloadMatchmakerDrawer: React.FC<WorkloadMatchmakerDrawerProps> =
           </div>
 
           {/* Row 2: Quick Workload Presets + Matched Summary Controls */}
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.06] pt-2.5">
-            <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-2 border-t border-white/[0.06] pt-2.5">
+            <div className="no-scrollbar flex flex-nowrap sm:flex-wrap items-center gap-1.5 overflow-x-auto">
               {COMPACT_STARTERS.map((item) => {
                 const active = jepaRecommendation.matchedDomain === item.preset.domain;
                 return (
@@ -192,7 +192,7 @@ export const WorkloadMatchmakerDrawer: React.FC<WorkloadMatchmakerDrawerProps> =
                     key={item.id}
                     type="button"
                     onClick={() => void onRunSearch(item.preset.prompt, activeOptimizedMode)}
-                    className={`h-7 shrink-0 rounded-md border px-2.5 text-[11.5px] font-medium whitespace-nowrap transition-colors ${
+                    className={`min-h-[32px] sm:min-h-0 h-7 shrink-0 rounded-md border px-2.5 text-[11.5px] font-medium whitespace-nowrap transition-colors ${
                       active
                         ? 'border-white/30 bg-white/[0.1] text-white'
                         : 'border-white/[0.07] bg-[#090B11] text-[#8E95A6] hover:border-white/20 hover:text-white'

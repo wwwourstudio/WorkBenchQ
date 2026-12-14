@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Check, Code2, Crosshair, Sparkles, TrendingUp } from 'lucide-react';
 import { profileCircuit, scoreCatalogForCircuit } from '../engine/quantumComputeInsights';
 import { HardwareFrontier3D } from './HardwareFrontier3D';
+import { MobileVisualizerFrame } from './mobile/MobilePrimitives';
 import type { QpuCatalogSystem } from '../types/workbench';
 
 export interface FrontierCircuitSource {
@@ -97,7 +98,7 @@ export const HardwareFrontierPanel: React.FC<HardwareFrontierPanelProps> = ({
   return (
     <section
       aria-label="3D Cost and fidelity frontier"
-      className="rounded-2xl border border-white/[0.09] bg-[#11141C] p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.05)] sm:p-5"
+      className="rounded-2xl border border-white/[0.09] bg-[#11141C] p-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.05)] sm:p-5"
     >
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
@@ -170,14 +171,21 @@ export const HardwareFrontierPanel: React.FC<HardwareFrontierPanelProps> = ({
 
       <div className="mt-4 grid grid-cols-1 gap-4 border-t border-white/[0.07] pt-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
         <div className="space-y-1.5">
-          <HardwareFrontier3D
-            feasible={feasible}
-            sysById={sysById}
-            selectedIds={selectedIds}
-            hoveredId={hoverId}
-            onHoverId={setHoverId}
-            onToggleSystem={onToggleSystem}
-          />
+          <MobileVisualizerFrame
+            title="3D Cost & Fidelity Frontier"
+            subtitle={`${profile.numQubits}Q · ${shots.toLocaleString('en-US')} shots · Tap beacons`}
+            previewHeightClass="h-[240px]"
+            className="rounded-xl"
+          >
+            <HardwareFrontier3D
+              feasible={feasible}
+              sysById={sysById}
+              selectedIds={selectedIds}
+              hoveredId={hoverId}
+              onHoverId={setHoverId}
+              onToggleSystem={onToggleSystem}
+            />
+          </MobileVisualizerFrame>
           {scores.length > feasible.length && (
             <div className="px-1 font-mono text-[10px] text-[#6E7485]">
               {scores.length - feasible.length} omitted (annealer or &lt;{profile.numQubits}Q)

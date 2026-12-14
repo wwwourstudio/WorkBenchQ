@@ -841,35 +841,6 @@
   display: none;
 }
 
-/* Lightweight, glitch-free skeleton loading animation (single opacity pulse, delayed fade-in) */
-@keyframes wb-skeleton-enter {
-  0% {
-    opacity: 0;
-  }
-  100% {
-    opacity: 1;
-  }
-}
-
-@keyframes wb-skeleton-pulse {
-  0%,
-  100% {
-    opacity: 0.45;
-  }
-  50% {
-    opacity: 0.85;
-  }
-}
-
-.wb-skeleton-shell {
-  animation: wb-skeleton-enter 180ms ease-out 100ms both;
-}
-
-.wb-skeleton-bone {
-  background-color: rgba(255, 255, 255, 0.055);
-  animation: wb-skeleton-pulse 1.6s ease-in-out infinite;
-}
-
 /* Smooth GPU-composited fade-in / fade-out transitions for rotating search suggestion cards */
 @keyframes wb-suggestion-fade-in {
   0% {

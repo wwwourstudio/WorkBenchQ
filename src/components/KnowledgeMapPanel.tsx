@@ -4,6 +4,7 @@ import { Button, Disclosure, EmptyState, Panel, PanelHeader, Segmented, Stat, St
 import type { KnowledgeDigest, KnowledgeGraph, StalenessReport } from '../engine/knowledgeGraphEngine';
 import type { WikiDomainId } from '../types/workbench';
 import { KnowledgeMap3D } from './KnowledgeMap3D';
+import { MobileVisualizerFrame } from './mobile/MobilePrimitives';
 
 type MapTab = 'map' | 'conflicts' | 'gaps' | 'digest';
 
@@ -78,13 +79,19 @@ export const KnowledgeMapPanel: React.FC<KnowledgeMapPanelProps> = ({
               body="Verify an article and it will appear in the 3D constellation, linked to its domain hub."
             />
           ) : (
-            <KnowledgeMap3D
-              graph={graph}
-              onOpenNode={onOpenNode}
-              onQueueDomain={(domain, label) =>
-                onQueueMission(`Strengthen verified proof coverage in ${label}`, domain)
-              }
-            />
+            <MobileVisualizerFrame
+              title="3D Knowledge Constellation"
+              subtitle={`${graph.nodes.length} nodes · ${graph.edges.length} links`}
+              previewHeightClass="h-[240px]"
+            >
+              <KnowledgeMap3D
+                graph={graph}
+                onOpenNode={onOpenNode}
+                onQueueDomain={(domain, label) =>
+                  onQueueMission(`Strengthen verified proof coverage in ${label}`, domain)
+                }
+              />
+            </MobileVisualizerFrame>
           )}
         </div>
       )}

@@ -10,10 +10,12 @@ import {
   MessageSquare,
   Plus,
   Search,
+  SlidersHorizontal,
   Sparkles,
   Target,
   X,
 } from 'lucide-react';
+import { MobileBottomSheet } from '../mobile/MobilePrimitives';
 import {
   QUANTUM_MASTERY_CAPABILITIES,
   QUANTUM_MASTERY_DOMAINS,
@@ -113,6 +115,12 @@ export const Mastery100KernelsGrid: React.FC<Mastery100KernelsGridProps> = ({
   const [domainFilter, setDomainFilter] = useState<'all' | QuantumMasteryDomainId>('all');
   const [inspectCap, setInspectCap] = useState<CapabilityMatch | null>(null);
   const [copiedQasm, setCopiedQasm] = useState(false);
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
+
+  const activeMobileFilterCount =
+    (eraFilter !== 'all' ? 1 : 0) +
+    (statusFilter !== 'all' ? 1 : 0) +
+    (domainFilter !== 'all' ? 1 : 0);
 
   // Close modal on Escape
   useEffect(() => {
@@ -258,30 +266,30 @@ export const Mastery100KernelsGrid: React.FC<Mastery100KernelsGridProps> = ({
   };
 
   return (
-    <section aria-label="Mastery 100 frontier targets and bounties" className="space-y-4">
+    <section aria-label="Mastery 100 frontier targets and bounties" className="space-y-3 sm:space-y-4">
       {/* Section Header + Search + Status / Era Controls */}
-      <div className="kot-glass-bar rounded-2xl p-3.5 sm:p-4">
-        <div className="flex flex-wrap items-start justify-between gap-3">
+      <div className="kot-glass-bar rounded-2xl p-3 sm:p-4">
+        <div className="flex flex-wrap items-start justify-between gap-2.5 sm:gap-3">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <Sparkles className="h-4 w-4 shrink-0 text-[#ff4d00]" />
-              <h2 className="font-display text-base font-semibold tracking-tight text-white sm:text-lg">
+              <h2 className="font-display text-[15px] font-semibold tracking-tight text-white sm:text-lg">
                 Mastery 100 Frontier Grid
               </h2>
-              <span className="font-mono text-[11px] tabular-nums text-[#9BA1B0]">
-                {filtered.length} / 100 shown · {totals.solved} solved · {totals.activeBounty} active bounties · {totals.needsSolution} open targets
+              <span className="font-mono text-[10.5px] sm:text-[11px] tabular-nums text-[#9BA1B0]">
+                {filtered.length}/100 · {totals.solved} solved · {totals.activeBounty} bounties
               </span>
             </div>
-            <p className="mt-0.5 text-[12px] text-[#9499A8]">
+            <p className="mt-0.5 hidden sm:block text-[12px] text-[#9499A8]">
               Every benchmark across 10 quantum domains — track which kernels are solved, hunt active bounties, or sponsor a bounty on any unsolved capability.
             </p>
           </div>
 
-          {/* Era Switch */}
+          {/* Desktop Era Switch */}
           <div
             role="tablist"
             aria-label="Mastery era filter"
-            className="inline-flex items-center gap-0.5 rounded-lg border border-white/[0.09] bg-[#0c0e14]/90 p-0.5 text-[11px]"
+            className="hidden md:inline-flex items-center gap-0.5 rounded-lg border border-white/[0.09] bg-[#0c0e14]/90 p-0.5 text-[11px]"
           >
             {(
               [
@@ -314,17 +322,17 @@ export const Mastery100KernelsGrid: React.FC<Mastery100KernelsGridProps> = ({
           </div>
         </div>
 
-        {/* Search Input + Status Filter Bar */}
-        <div className="mt-3 flex flex-wrap items-center gap-2">
-          <div className="relative min-w-[220px] flex-1">
+        {/* Search Input + Mobile Filters Trigger / Desktop Status Bar */}
+        <div className="mt-2.5 flex items-center gap-2 sm:mt-3 sm:flex-wrap">
+          <div className="relative min-w-0 flex-1 sm:min-w-[220px]">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#8E94A4]" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search all 10 categories & 100 targets — nitrogenase, VQE, cuprate, Shor, QAOA, anyons, lattice surgery…"
+              placeholder="Search 100 targets — VQE, Shor, QAOA…"
               aria-label="Search Mastery 100 categories and capabilities"
-              className="h-9 w-full rounded-xl border border-white/[0.1] bg-[#0b0d13]/90 pl-9 pr-8 text-xs text-white placeholder-[#767B8A] focus:border-[#ff4d00]/70 focus:outline-none"
+              className="h-10 sm:h-9 w-full rounded-xl border border-white/[0.1] bg-[#0b0d13]/90 pl-9 pr-8 text-xs text-white placeholder-[#767B8A] focus:border-[#ff4d00]/70 focus:outline-none"
             />
             {searchQuery && (
               <button
@@ -338,10 +346,25 @@ export const Mastery100KernelsGrid: React.FC<Mastery100KernelsGridProps> = ({
             )}
           </div>
 
+          {/* Mobile Filters Bottom Sheet Trigger */}
+          <button
+            type="button"
+            onClick={() => setMobileFiltersOpen(true)}
+            className={`md:hidden inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-xl border px-3 text-xs font-medium transition-colors ${
+              activeMobileFilterCount > 0
+                ? 'border-[#ff4d00]/50 bg-[#ff4d00]/15 text-white'
+                : 'border-white/[0.1] bg-[#0c0e14]/90 text-[#D4D6DF]'
+            }`}
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5 text-[#ff6e30]" />
+            <span>Filter{activeMobileFilterCount > 0 ? ` (${activeMobileFilterCount})` : ''}</span>
+          </button>
+
+          {/* Desktop Status Filter Bar */}
           <div
             role="radiogroup"
             aria-label="Filter by kernel status"
-            className="inline-flex flex-wrap items-center gap-0.5 rounded-xl border border-white/[0.09] bg-[#0c0e14]/90 p-0.5 text-[11px]"
+            className="hidden md:inline-flex flex-wrap items-center gap-0.5 rounded-xl border border-white/[0.09] bg-[#0c0e14]/90 p-0.5 text-[11px]"
           >
             {(
               [
@@ -370,8 +393,99 @@ export const Mastery100KernelsGrid: React.FC<Mastery100KernelsGridProps> = ({
         </div>
       </div>
 
-      {/* 10 Searchable Category Grid Cards */}
-      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
+      {/* Mobile Filters Slide-Up Sheet */}
+      <MobileBottomSheet
+        open={mobileFiltersOpen}
+        onClose={() => setMobileFiltersOpen(false)}
+        title="Filter Mastery 100"
+        subtitle={`${filtered.length} of 100 targets matching`}
+        footer={
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setEraFilter('all');
+                setStatusFilter('all');
+                setDomainFilter('all');
+              }}
+              className="min-h-[44px] flex-1 rounded-xl border border-white/[0.1] bg-[#181B24] text-xs font-medium text-[#D4D6DF]"
+            >
+              Reset
+            </button>
+            <button
+              type="button"
+              onClick={() => setMobileFiltersOpen(false)}
+              className="min-h-[44px] flex-1 rounded-xl bg-[#ff4d00] text-xs font-semibold text-white"
+            >
+              Show {filtered.length} targets
+            </button>
+          </div>
+        }
+      >
+        <div className="space-y-4">
+          <div className="space-y-1.5">
+            <div className="text-[11px] font-medium text-[#8E94A4]">Era Horizon</div>
+            <div className="grid grid-cols-3 gap-1.5">
+              {(
+                [
+                  { id: 'all', label: 'All 100' },
+                  { id: 'near_term_hybrid', label: 'Near-Term' },
+                  { id: 'ftqc_2050', label: '2050 FTQC' },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => {
+                    setEraFilter(opt.id);
+                    if (opt.id === 'ftqc_2050') setDomainFilter('ftqc_2050_horizon');
+                    else if (opt.id === 'near_term_hybrid' && domainFilter === 'ftqc_2050_horizon') {
+                      setDomainFilter('all');
+                    }
+                  }}
+                  className={`min-h-[42px] rounded-xl border px-2 text-xs font-medium ${
+                    eraFilter === opt.id
+                      ? 'border-[#ff4d00]/60 bg-[#ff4d00] text-white'
+                      : 'border-white/[0.08] bg-[#181B24] text-[#C8CDD9]'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <div className="text-[11px] font-medium text-[#8E94A4]">Kernel Status</div>
+            <div className="grid grid-cols-2 gap-2">
+              {(
+                [
+                  { id: 'all', label: `All (${enriched.length})` },
+                  { id: 'solved', label: `Solved (${totals.solved})` },
+                  { id: 'active_bounty', label: `Bounties (${totals.activeBounty})` },
+                  { id: 'needs_solution', label: `Open (${totals.needsSolution})` },
+                ] as const
+              ).map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  onClick={() => setStatusFilter(s.id)}
+                  className={`min-h-[42px] rounded-xl border px-3 text-xs font-medium ${
+                    statusFilter === s.id
+                      ? 'border-[#ff4d00]/60 bg-[#ff4d00] text-white'
+                      : 'border-white/[0.08] bg-[#181B24] text-[#C8CDD9]'
+                  }`}
+                >
+                  {s.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      </MobileBottomSheet>
+
+      {/* 10 Searchable Category Cards (Horizontal snap strip on phones, grid on sm+) */}
+      <div className="no-scrollbar flex snap-x gap-2 overflow-x-auto pb-1 sm:grid sm:grid-cols-3 sm:gap-2.5 sm:overflow-visible sm:pb-0 lg:grid-cols-5">
         {QUANTUM_MASTERY_DOMAINS.map((dom) => {
           const stat = categoryStats.get(dom.id) ?? { total: 10, matched: 0, solved: 0, activeBounty: 0 };
           const active = domainFilter === dom.id;
@@ -382,7 +496,7 @@ export const Mastery100KernelsGrid: React.FC<Mastery100KernelsGridProps> = ({
               type="button"
               onClick={() => setDomainFilter(active ? 'all' : dom.id)}
               aria-pressed={active}
-              className={`group relative overflow-hidden rounded-2xl p-3 text-left ${
+              className={`group relative w-[166px] shrink-0 snap-start overflow-hidden rounded-xl p-2.5 text-left sm:w-auto sm:rounded-2xl sm:p-3 ${
                 active ? 'kot-glass-card kot-glass-card--active' : 'kot-glass-card'
               } ${stat.matched === 0 && searchQuery ? 'opacity-45' : ''}`}
             >

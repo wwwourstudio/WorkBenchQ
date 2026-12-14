@@ -679,7 +679,7 @@ export const MeshNeuralTopologyCanvas: React.FC<MeshNeuralTopologyCanvasProps> =
       </div>
 
       {/* Row 2: Unobstructed 3D WebGL Viewport */}
-      <div className="relative h-full min-h-[260px] sm:min-h-[340px] w-full overflow-hidden">
+      <div className="relative h-full min-h-[180px] sm:min-h-[340px] w-full overflow-hidden">
         <div
           ref={mountRef}
           className="h-full w-full"

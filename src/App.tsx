@@ -2618,6 +2618,10 @@ export default function App() {
             setAuthModalMode('signin');
             setAuthModalOpen(true);
           }}
+          onOpenQpuConnect={() => setQpuWizardOpen(true)}
+          onOpenMeshSync={() => setMeshModalOpen(true)}
+          onOpenCommandPalette={() => setPaletteOpen(true)}
+          onOpenJepaInspector={() => openJepaInspector('chat')}
           wikiPaperCount={wikiPapers.length + savedReports.length}
           syncedQpuCount={fleetNodes.filter((n) => n.status === 'synced').length}
           releaseCount={jepaSnapshot.releases.length}
@@ -2632,8 +2636,8 @@ export default function App() {
           <main
             className={`flex-1 min-w-0 ${
               isFullHeightStudio
-                ? 'flex min-h-0 flex-col pb-[calc(3.75rem+env(safe-area-inset-bottom))] md:pb-0'
-                : 'pb-[calc(4.25rem+env(safe-area-inset-bottom))] md:pb-0'
+                ? 'flex min-h-0 flex-col pb-[calc(3.5rem+env(safe-area-inset-bottom))] md:pb-0'
+                : 'pb-[calc(4rem+env(safe-area-inset-bottom))] md:pb-0'
             }`}
           >
             {activeTab === 'chat' && (

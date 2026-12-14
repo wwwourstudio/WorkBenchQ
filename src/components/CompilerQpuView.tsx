@@ -82,6 +82,7 @@ import { getWorkbenchSessionId } from '../lib/sessionId';
 
 import { OpenQasmExportModal } from './OpenQasmExportModal';
 import { CircuitStepDebugger } from './CircuitStepDebugger';
+import { MobileAccordion, MobileVisualizerFrame } from './mobile/MobilePrimitives';
 
 const BlochSphereModal = lazy(() =>
   import('./BlochSphereModal').then((m) => ({ default: m.BlochSphereModal })),
@@ -1387,7 +1388,14 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
               )}
 
               {/* Precision Wire Schematic Canvas */}
-              <div className="mt-3.5 overflow-x-auto rounded-xl border border-white/[0.08] bg-[#080A0F] p-3.5 font-mono text-[11px] tabular-nums shadow-[inset_0_2px_16px_rgba(0,0,0,0.55)]">
+              <div className="mt-3.5">
+                <MobileVisualizerFrame
+                  title="Circuit Composer"
+                  subtitle={`${gridData.numQubits}Q · ${gridData.ops.length} gates · ${composerCols} steps`}
+                  previewHeightClass="h-[240px]"
+                  className="rounded-xl border border-white/[0.08] bg-[#080A0F]"
+                >
+                  <div className="h-full overflow-auto p-3 sm:p-3.5 font-mono text-[11px] tabular-nums shadow-[inset_0_2px_16px_rgba(0,0,0,0.55)]">
                 <div
                   className="space-y-2"
                   style={{ minWidth: `${Math.max(660, composerCols * 58 + 128)}px` }}
@@ -1556,6 +1564,8 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
                     })}
                   </div>
                 </div>
+                  </div>
+                </MobileVisualizerFrame>
               </div>
 
               <CircuitStepDebugger
@@ -1569,9 +1579,16 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
           </section>
 
           {/* Code & QIR Pipeline (7 cols) + Live Readout & Hardware Fit (5 cols) */}
-          <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
+          <div className="grid grid-cols-1 gap-4 sm:gap-5 xl:grid-cols-12">
             {/* Left 7 Cols: Source Code, Multi-Dialect Transpiler & QIR Pass Controls */}
-            <section className="rounded-xl border border-white/[0.09] bg-[#11141C] p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] sm:p-5 xl:col-span-7">
+            <div className="xl:col-span-7">
+              <MobileAccordion
+                title="Source Code & QIR Passes"
+                summary={`${dialect.toUpperCase()} · ${qirArtifact.mitigation.mitigatedFidelityPct}% fidelity`}
+                defaultOpen={false}
+                desktopExpanded
+              >
+                <section className="rounded-xl border border-white/[0.09] bg-[#11141C] p-3.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] sm:p-5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="inline-flex max-w-full items-center gap-0.5 overflow-x-auto rounded-lg border border-white/[0.08] bg-[#0A0C12] p-0.5 font-mono text-[11px] [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                   {DIALECT_OPTIONS.map((d) => (
@@ -1890,10 +1907,19 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
                   </div>
                 )}
               </div>
-            </section>
+                </section>
+              </MobileAccordion>
+            </div>
 
             {/* Right 5 Cols: Readout, Qubit Bloch Inspector, Hardware Fit & Downstream Handoff */}
-            <section className="flex flex-col justify-between rounded-xl border border-white/[0.09] bg-[#11141C] p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] sm:p-5 xl:col-span-5">
+            <div className="xl:col-span-5">
+              <MobileAccordion
+                title="State & Readout"
+                summary={`⟨Z⟩ = ${solverResult.expectationZ.toFixed(3)} · ${shots} shots`}
+                defaultOpen={true}
+                desktopExpanded
+              >
+                <section className="flex flex-col justify-between rounded-xl border border-white/[0.09] bg-[#11141C] p-3.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] sm:p-5">
               <div>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h2 className="font-display text-sm font-semibold text-white sm:text-[15px]">
@@ -2191,7 +2217,9 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
                   )}
                 </div>
               </div>
-            </section>
+                </section>
+              </MobileAccordion>
+            </div>
           </div>
         </div>
       )}
@@ -2420,7 +2448,13 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
           </section>
 
           {/* Circuit-to-Catalog Hardware Fit Table */}
-          <section className="rounded-xl border border-white/[0.09] bg-[#11141C] p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] sm:p-5">
+          <MobileAccordion
+            title={`Hardware Fit · ${activePresetName}`}
+            summary={`${circuitProfile.numQubits}Q · ${shots} shots`}
+            defaultOpen={false}
+            desktopExpanded
+          >
+          <section className="rounded-xl border border-white/[0.09] bg-[#11141C] p-3.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] sm:p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
                 <h3 className="font-display text-sm font-semibold text-white">
@@ -2499,10 +2533,17 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
               </table>
             </div>
           </section>
+          </MobileAccordion>
 
           {/* QPU REST Job Queue & Fleet Dispatch */}
+          <MobileAccordion
+            title="QPU Job Queue & Fleet Dispatch"
+            summary={`${qpuJobs.length} jobs · Risk ${(dispatchRisk.riskScore * 100).toFixed(0)}%`}
+            defaultOpen={true}
+            desktopExpanded
+          >
           <section
-            className={`wb-telemetry-card rounded-xl border border-white/[0.08] bg-[#13161E] p-4 sm:p-5 ${
+            className={`wb-telemetry-card rounded-xl border border-white/[0.08] bg-[#13161E] p-3.5 sm:p-5 ${
               submittingJob || dispatchingFleet
                 ? 'wb-telemetry-card--pinging'
                 : hasActiveJobs
@@ -2636,6 +2677,7 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
               </div>
             )}
           </section>
+          </MobileAccordion>
         </div>
       )}
 

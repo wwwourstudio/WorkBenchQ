@@ -47,6 +47,7 @@ import {
 import { CameraPreset, ConstellationCanvas } from './ConstellationCanvas';
 import { LatticeExperimentPanel } from './LatticeExperimentPanel';
 import { QuantumHeroHeader } from './QuantumHeroHeader';
+import { MobileAccordion, MobileVisualizerFrame } from './mobile/MobilePrimitives';
 import {
   LATTICE_LEVERS,
   type LatticeExperimentResult,
@@ -618,7 +619,7 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
   }, []);
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-3.5 sm:space-y-5">
       {/* Row 1: Glassmorphic Hero Header */}
       <QuantumHeroHeader
         accent="slate"
@@ -1091,7 +1092,7 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
         <button
           type="button"
           onClick={() => setDockTab('envelope')}
-          className="group bg-[#13161E] px-4 py-3.5 text-left transition-colors hover:bg-[#171B25]"
+          className="group bg-[#13161E] px-3 py-2.5 text-left transition-colors hover:bg-[#171B25] sm:px-4 sm:py-3.5"
           title="Open Envelope controls to scale tile count and modality"
         >
           <div className="flex items-center justify-between text-xs font-medium text-[#8E95A6] group-hover:text-[#C8CCD8]">
@@ -1350,7 +1351,12 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
           )}
 
           {/* Unobstructed 3D WebGL / 2D Matrix Canvas */}
-          <div className="relative flex-1 bg-[#07080C]">
+          <MobileVisualizerFrame
+            title="4D Quantum Lattice"
+            subtitle={`Tick ${tick} · ${tileCount} tiles · ${activeModalityMeta.label}`}
+            previewHeightClass="h-[250px]"
+            className="flex-1 bg-[#07080C]"
+          >
             <ConstellationCanvas
               tiles={tiles}
               selectedTileId={selectedTile?.tileId ?? null}
@@ -1369,11 +1375,11 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
               externalRicciOverlay={ricciOverlay}
               heightClass={
                 theaterMode
-                  ? 'h-[60vh] sm:h-[68vh] min-h-[440px]'
-                  : 'h-[380px] sm:h-[460px] lg:h-[550px]'
+                  ? 'h-full md:h-[68vh] md:min-h-[440px]'
+                  : 'h-full md:h-[460px] lg:h-[550px]'
               }
             />
-          </div>
+          </MobileVisualizerFrame>
 
           {/* Stage Footer: Legend + Camera Controls + Ricci + Snapshot */}
           <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-white/[0.07] bg-[#13161E] px-3.5 py-2.5 sm:px-4">
@@ -2033,11 +2039,18 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
       </div>
 
       {/* Row 4: Analytical Telemetry + Speculative Syndrome Futures */}
-      <div className="grid grid-cols-1 items-stretch gap-5 lg:grid-cols-12">
-        <section
-          aria-label="WebGPU pipeline telemetry graph"
-          className="rounded-xl border border-white/[0.08] bg-[#13161E] p-4 sm:p-5 lg:col-span-7"
-        >
+      <div className="grid grid-cols-1 items-stretch gap-3.5 sm:gap-5 lg:grid-cols-12">
+        <div className="lg:col-span-7">
+          <MobileAccordion
+            title="WebGPU Pipeline Telemetry"
+            summary={latestReport ? `${latestReport.savingsPct.toFixed(1)}% saved` : 'Live series'}
+            defaultOpen={false}
+            desktopExpanded
+          >
+            <section
+              aria-label="WebGPU pipeline telemetry graph"
+              className="rounded-xl border border-white/[0.08] bg-[#13161E] p-3.5 sm:p-5"
+            >
           <WebGpuTelemetryGraph
             title="WebGPU Pipeline Telemetry"
             subtitle={
@@ -2096,12 +2109,21 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
               </div>
             }
           />
-        </section>
+            </section>
+          </MobileAccordion>
+        </div>
 
-        <section
-          aria-label="Quantum speculative decoding branches"
-          className="flex flex-col justify-between rounded-xl border border-white/[0.08] bg-[#13161E] p-4 sm:p-5 lg:col-span-5"
-        >
+        <div className="lg:col-span-5">
+          <MobileAccordion
+            title="Speculative Syndrome Futures"
+            summary={`${latestReport?.branches.length ?? 0} branches · ${latestReport?.rollbackCount ?? 0} rollbacks`}
+            defaultOpen={false}
+            desktopExpanded
+          >
+            <section
+              aria-label="Quantum speculative decoding branches"
+              className="flex flex-col justify-between rounded-xl border border-white/[0.08] bg-[#13161E] p-3.5 sm:p-5"
+            >
           <div>
             <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
               <div>
@@ -2206,16 +2228,25 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
               </strong>
             </span>
           </div>
-        </section>
+            </section>
+          </MobileAccordion>
+        </div>
       </div>
 
       {/* Row 5: Live Lattice Experiment Lab */}
       {onRunExperiment && onApplyLever && (
-        <LatticeExperimentPanel
-          onRunExperiment={onRunExperiment}
-          onApplyLever={onApplyLever}
-          onShareVerdictToChat={onDiscussInChat ? handleShareExperimentToChat : undefined}
-        />
+        <MobileAccordion
+          title="Lattice A/B Experiment Lab"
+          summary="Compare levers"
+          defaultOpen={false}
+          desktopExpanded
+        >
+          <LatticeExperimentPanel
+            onRunExperiment={onRunExperiment}
+            onApplyLever={onApplyLever}
+            onShareVerdictToChat={onDiscussInChat ? handleShareExperimentToChat : undefined}
+          />
+        </MobileAccordion>
       )}
     </div>
   );

@@ -1168,7 +1168,7 @@ const OfferProblemDialog: React.FC<{
                   </button>
                 ))}
               </div>
-              <div className="grid grid-cols-4 gap-2">
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                 {num('ε at most', 'eps', 'The run’s eps (Q15) must be at most this')}
                 {num('Silent %', 'silent', '50 to 100')}
                 {num('Lanes', 'lanes', '16 to 64')}
@@ -1454,34 +1454,34 @@ export const KernelsOfTruthView: React.FC<Props> = ({
   };
 
   return (
-    <div className="mx-auto w-full max-w-6xl space-y-5 px-4 py-5 sm:px-6">
+    <div className="mx-auto w-full max-w-6xl space-y-3.5 px-3 py-3 sm:space-y-5 sm:px-6 sm:py-5">
       {/* Glassmorphic Animated-Orange Aurora Hero */}
-      <header className="kot-hero-glass rounded-3xl p-5 sm:p-7">
+      <header className="kot-hero-glass rounded-2xl p-4 sm:rounded-3xl sm:p-7">
         <div className="kot-hero-aurora" aria-hidden="true" />
         <div className="kot-orange-beam" aria-hidden="true" />
 
-        <div className="relative grid items-center gap-5 lg:grid-cols-[1fr_minmax(0,440px)]">
+        <div className="relative grid items-center gap-4 sm:gap-5 lg:grid-cols-[1fr_minmax(0,440px)]">
           <div className="min-w-0">
             <div className="flex items-center gap-2 text-[#ff6e30]">
-              <KernelMark size={18} />
-              <span className="font-mono text-[11px] uppercase tracking-[0.14em]">
+              <KernelMark size={16} />
+              <span className="font-mono text-[10.5px] uppercase tracking-[0.14em] sm:text-[11px]">
                 Discovery Market · Mastery 100
               </span>
             </div>
-            <h1 className="kot-orange-gradient-text mt-2 font-display text-[32px] font-semibold leading-tight tracking-tight sm:text-[38px]">
+            <h1 className="kot-orange-gradient-text mt-1.5 font-display text-[24px] font-semibold leading-tight tracking-tight sm:mt-2 sm:text-[38px]">
               Kernels of Truth
             </h1>
-            <p className="mt-2 max-w-xl text-[13px] leading-relaxed text-[#B2B7C6]">
+            <p className="mt-1.5 max-w-xl line-clamp-2 sm:line-clamp-none text-[12.5px] leading-relaxed text-[#B2B7C6] sm:mt-2 sm:text-[13px]">
               Sponsor bounties on the 100 frontier quantum targets, prove answers locally with Groth16 receipts, and claim verified credit and payouts without ever exposing your private run.
             </p>
-            <div className="mt-4 flex flex-wrap gap-2">
+            <div className="mt-3 flex flex-wrap gap-2 sm:mt-4">
               <button
                 type="button"
                 onClick={() => offer()}
-                className="kot-orange-btn inline-flex h-9 items-center gap-2 rounded-xl px-4 text-xs font-semibold"
+                className="kot-orange-btn inline-flex min-h-[40px] sm:h-9 items-center gap-1.5 rounded-xl px-3.5 text-xs font-semibold sm:px-4"
               >
                 <Plus className="h-4 w-4" />
-                Offer a problem
+                Offer problem
               </button>
               <Button
                 size="md"
@@ -1491,13 +1491,13 @@ export const KernelsOfTruthView: React.FC<Props> = ({
                   setFilter('open');
                 }}
               >
-                Hunt open bounties
+                Hunt bounties
               </Button>
               <Button size="md" variant="ghost" icon={<ShieldCheck className="h-3.5 w-3.5" />} onClick={onOpenAudit}>
                 Receipts
               </Button>
             </div>
-            <dl className="mt-5 grid max-w-xl grid-cols-2 gap-2.5 sm:grid-cols-4">
+            <dl className="mt-3.5 grid max-w-xl grid-cols-2 gap-2 sm:mt-5 sm:grid-cols-4 sm:gap-2.5">
               {[
                 ['Bounty pool', formatUsdShort(counts.pool), 'text-[#ff6e30]'],
                 ['Open bounties', String(counts.open + counts.in_progress), 'text-white'],
@@ -1506,30 +1506,56 @@ export const KernelsOfTruthView: React.FC<Props> = ({
               ].map(([k, v, cls]) => (
                 <div
                   key={k}
-                  className="rounded-xl border border-white/[0.08] bg-black/30 px-3 py-2 backdrop-blur-sm"
+                  className="rounded-xl border border-white/[0.08] bg-black/30 px-2.5 py-2 backdrop-blur-sm sm:px-3"
                 >
-                  <dd className={`font-mono text-[18px] font-semibold tabular-nums ${cls}`}>{v}</dd>
-                  <dt className="text-[10px] uppercase tracking-[0.09em] text-[#8E94A4]">{k}</dt>
+                  <dd className={`font-mono text-[16px] font-semibold tabular-nums sm:text-[18px] ${cls}`}>{v}</dd>
+                  <dt className="text-[10px] uppercase tracking-[0.08em] text-[#8E94A4]">{k}</dt>
                 </div>
               ))}
             </dl>
           </div>
-          <BountyOrbit kernels={orbit} onPick={pick} />
+          {/* Compact swipeable bounty cards on narrow phones; full 3D orbit on sm+ */}
+          <div className="sm:hidden -mx-1 flex gap-2 overflow-x-auto no-scrollbar px-1 pb-0.5 snap-x">
+            {orbit.slice(0, 6).map((k) => {
+              const total = totalPledgedCents(k);
+              return (
+                <button
+                  key={k.id}
+                  type="button"
+                  onClick={() => pick(k.id)}
+                  className="snap-start flex w-[168px] shrink-0 flex-col justify-between rounded-xl border border-white/[0.1] bg-[#161922]/95 p-2.5 text-left active:scale-[0.98]"
+                >
+                  <div className="flex items-center justify-between gap-1 font-mono text-[10.5px] tabular-nums">
+                    <span className={k.status === 'solved' ? 'text-emerald-400' : 'text-[#ff6e30]'}>
+                      {k.status === 'solved' ? 'Solved' : 'Open'}
+                    </span>
+                    <span className="font-semibold text-white">{total > 0 ? formatUsdShort(total) : 'Open'}</span>
+                  </div>
+                  <div className="mt-1.5 line-clamp-2 text-[12px] font-medium leading-snug text-[#E8EAF2]">
+                    {k.title}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+          <div className="hidden sm:block">
+            <BountyOrbit kernels={orbit} onPick={pick} />
+          </div>
         </div>
       </header>
 
       {/* Primary Section View Switcher + Collapsible How It Works */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3">
         <div
           role="tablist"
           aria-label="Kernels of Truth sections"
-          className="kot-glass-bar inline-flex items-center gap-1 rounded-2xl p-1 text-xs"
+          className="kot-glass-bar no-scrollbar inline-flex max-w-full items-center gap-1 overflow-x-auto rounded-xl p-1 text-xs sm:rounded-2xl"
         >
           {(
             [
-              { id: 'all', label: 'Unified View' },
-              { id: 'mastery', label: 'Mastery 100 Grid (100)' },
-              { id: 'bounties', label: `Live Bounties & Proofs (${ks.length})` },
+              { id: 'all', label: 'Unified View', short: 'All' },
+              { id: 'mastery', label: 'Mastery 100 Grid (100)', short: 'Mastery 100' },
+              { id: 'bounties', label: `Live Bounties & Proofs (${ks.length})`, short: `Bounties (${ks.length})` },
             ] as const
           ).map((tab) => (
             <button
@@ -1538,18 +1564,19 @@ export const KernelsOfTruthView: React.FC<Props> = ({
               role="tab"
               aria-selected={section === tab.id}
               onClick={() => setSection(tab.id)}
-              className={`whitespace-nowrap rounded-xl px-3.5 py-1.5 font-medium transition-all ${
+              className={`min-h-[36px] sm:min-h-0 whitespace-nowrap rounded-lg px-3 py-1.5 font-medium transition-all sm:rounded-xl sm:px-3.5 ${
                 section === tab.id
                   ? 'bg-gradient-to-r from-[#ff4d00] to-[#ff6e30] text-white shadow-[0_6px_18px_-8px_rgba(255,77,0,0.8)]'
                   : 'text-[#9BA1B0] hover:text-white'
               }`}
             >
-              {tab.label}
+              <span className="hidden sm:inline">{tab.label}</span>
+              <span className="sm:hidden">{tab.short}</span>
             </button>
           ))}
         </div>
 
-        <span className="font-mono text-[11px] tabular-nums text-[#8E94A4]">
+        <span className="hidden sm:inline font-mono text-[11px] tabular-nums text-[#8E94A4]">
           10 categories · 100 frontier targets · {candidates.length} local candidate{candidates.length === 1 ? '' : 's'}
         </span>
       </div>
@@ -1582,10 +1609,10 @@ export const KernelsOfTruthView: React.FC<Props> = ({
 
       {/* LIVE BOUNTY MARKET & VERIFIED KERNELS */}
       {(section === 'all' || section === 'bounties') && (
-        <section aria-label="Live bounty market and verified proofs" className="space-y-4">
-          <div className="kot-glass-bar sticky top-0 z-10 -mx-1 space-y-2 rounded-2xl px-3 py-2.5">
+        <section aria-label="Live bounty market and verified proofs" className="space-y-3 sm:space-y-4">
+          <div className="kot-glass-bar md:sticky md:top-0 z-10 -mx-0.5 space-y-2 rounded-xl px-2.5 py-2 sm:-mx-1 sm:rounded-2xl sm:px-3 sm:py-2.5">
             <div className="flex flex-wrap items-center gap-2">
-              <label className="relative min-w-[200px] flex-1">
+              <label className="relative min-w-[180px] flex-1">
                 <span className="sr-only">Search live bounties and kernels</span>
                 <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#7E8494]" />
                 <input
@@ -1655,10 +1682,8 @@ export const KernelsOfTruthView: React.FC<Props> = ({
           <div className="grid gap-5 lg:grid-cols-[1fr_290px]">
             <div className="min-w-0">
               {kernels === null && !loadError ? (
-                <div className="grid gap-4 sm:grid-cols-2" aria-busy="true">
-                  {[0, 1, 2, 3].map((i) => (
-                    <div key={i} className="kot-glass-card h-[330px] animate-pulse rounded-2xl" />
-                  ))}
+                <div className="py-8 text-center font-mono text-xs text-[#8E94A4]" aria-busy="true">
+                  Loading live kernels…
                 </div>
               ) : visible.length === 0 ? (
                 <EmptyState

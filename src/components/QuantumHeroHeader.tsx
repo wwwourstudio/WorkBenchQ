@@ -69,7 +69,7 @@ export const QuantumHeroHeader: React.FC<QuantumHeroHeaderProps> = ({
   const palette = ACCENT_STYLES[accent];
 
   return (
-    <header className="relative overflow-hidden rounded-2xl border border-white/[0.11] bg-gradient-to-br from-[#171B26]/90 via-[#12151E]/92 to-[#0D1017]/95 px-5 py-5 backdrop-blur-xl shadow-[0_24px_60px_-36px_rgba(0,0,0,0.9),inset_0_1px_0_rgba(255,255,255,0.09)] sm:px-7 sm:py-6">
+    <header className="relative overflow-hidden rounded-xl sm:rounded-2xl border border-white/[0.11] bg-gradient-to-br from-[#171B26]/90 via-[#12151E]/92 to-[#0D1017]/95 px-3.5 py-3.5 backdrop-blur-xl shadow-[0_24px_60px_-36px_rgba(0,0,0,0.9),inset_0_1px_0_rgba(255,255,255,0.09)] sm:px-7 sm:py-6">
       {/* Subtle precision grid & specular top hairline */}
       <div
         aria-hidden="true"
@@ -87,29 +87,29 @@ export const QuantumHeroHeader: React.FC<QuantumHeroHeaderProps> = ({
       />
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute -top-28 right-0 h-72 w-72 rounded-full blur-3xl"
+        className="pointer-events-none absolute -top-28 right-0 h-56 w-56 sm:h-72 sm:w-72 rounded-full blur-3xl"
         style={palette.primaryStyle}
       />
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute -bottom-32 -left-10 h-64 w-64 rounded-full blur-3xl"
+        className="pointer-events-none absolute -bottom-32 -left-10 h-48 w-48 sm:h-64 sm:w-64 rounded-full blur-3xl"
         style={palette.secondaryStyle}
       />
 
       <div className="relative z-10">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-          <div className="min-w-0 space-y-2">
+        <div className="flex flex-col gap-3 sm:gap-4 lg:flex-row lg:items-end lg:justify-between">
+          <div className="min-w-0 space-y-1.5 sm:space-y-2">
             {meta && (
-              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11.5px] tabular-nums text-[#9BA1B0]">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] sm:text-[11.5px] tabular-nums text-[#9BA1B0]">
                 {meta}
               </div>
             )}
 
-            <h1 className="font-display text-2xl font-bold tracking-[-0.025em] text-white text-balance sm:text-[30px] sm:leading-[1.12]">
+            <h1 className="font-display text-[20px] leading-[1.18] font-bold tracking-[-0.025em] text-white text-balance sm:text-[30px] sm:leading-[1.12]">
               {title}
             </h1>
 
-            <p className="max-w-2xl text-[13.5px] leading-relaxed text-[#A5ACBC]">
+            <p className="max-w-2xl line-clamp-2 sm:line-clamp-none text-[12.5px] sm:text-[13.5px] leading-relaxed text-[#A5ACBC]">
               {subtitle}
             </p>
           </div>
@@ -122,12 +122,12 @@ export const QuantumHeroHeader: React.FC<QuantumHeroHeaderProps> = ({
         </div>
 
         {footer && (
-          <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.08] pt-3.5">
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 sm:mt-5 sm:gap-3 border-t border-white/[0.08] pt-2.5 sm:pt-3.5">
             {footer}
           </div>
         )}
 
-        {extra && <div className="mt-3.5">{extra}</div>}
+        {extra && <div className="mt-2.5 sm:mt-3.5">{extra}</div>}
       </div>
     </header>
   );

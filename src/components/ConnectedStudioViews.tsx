@@ -39,7 +39,6 @@ import { WorkspaceToolbar } from './WorkspaceToolbar';
 import { AccountSettingsView } from './AccountSettingsView';
 import { AgentsProofStudio, type AgentsProofTab } from './AgentsProofStudio';
 import type { AuditSubTab } from './AuditStressView';
-import { PageSkeleton } from './PageSkeletons';
 import type { LocalChatMessage } from './ChatFirstView';
 import type { ImportedMeshTelemetrySignal } from './MegascaleArchitectView';
 import type { JepaAssistantTurn, ProbeTelemetryResult } from './QuantumHardwareView';
@@ -115,7 +114,6 @@ const QuantumHardwareView = lazy(() =>
   ),
 );
 
-export const StudioViewSkeleton: React.FC = () => <PageSkeleton variant="default" />;
 
 export const ConnectedTopBar: React.FC<{
   onSelectTab: (tab: NavTab) => void;
@@ -272,7 +270,7 @@ export const ConnectedKnowledgeStudioTab: React.FC<{
   );
 
   return (
-    <Suspense fallback={<PageSkeleton variant="knowledge" />}>
+    <Suspense fallback={null}>
       <KnowledgeStudioView
         papers={wikiPapers}
         savedReports={savedReports}
@@ -334,7 +332,7 @@ export const ConnectedOverviewTab: React.FC<{
   );
 
   return (
-    <Suspense fallback={<PageSkeleton variant="knowledge" />}>
+    <Suspense fallback={null}>
       <LeanWikiView
         papers={wikiPapers}
         onPublishPaper={onPublishWikiPaper}
@@ -421,7 +419,7 @@ export const ConnectedViewportTab: React.FC<{
     : null;
 
   return (
-    <Suspense fallback={<PageSkeleton variant="viewport" inStudioShell />}>
+    <Suspense fallback={null}>
       <ViewportView
         tiles={slice.tiles}
         selectedTileId={slice.selectedTileId}
@@ -683,7 +681,7 @@ export const ConnectedQuantumHardwareTab: React.FC<{
   }, []);
 
   return (
-    <Suspense fallback={<PageSkeleton variant="qpus" inStudioShell />}>
+    <Suspense fallback={null}>
       <QuantumHardwareView
         userProfile={userProfile}
         isSignedIn={isSignedIn}
@@ -784,7 +782,7 @@ export const ConnectedCompilerTab: React.FC<{
   const fleetNodes = activeMesh ? meshNodes : slice.localFleetNodes;
 
   return (
-    <Suspense fallback={<PageSkeleton variant="compiler" inStudioShell />}>
+    <Suspense fallback={null}>
       <CompilerQpuView
         selectedPresetId={slice.selectedPresetId}
         qasmSource={slice.qasmSource}
@@ -942,7 +940,7 @@ export const ConnectedNeuralTab: React.FC<{
   const fleetNodes = activeMesh ? meshNodes : slice.localFleetNodes;
 
   return (
-    <Suspense fallback={<PageSkeleton variant="neural" inStudioShell />}>
+    <Suspense fallback={null}>
       <NeuralEngineView
         qasmSource={slice.qasmSource}
         solverResult={slice.solverResult}
@@ -1050,7 +1048,7 @@ export const ConnectedMeshTab: React.FC<{
   };
 
   return (
-    <Suspense fallback={<PageSkeleton variant="mesh" inStudioShell />}>
+    <Suspense fallback={null}>
       <MeshSupercomputerView
         userProfile={userProfile}
         activeMesh={activeMesh}
@@ -1123,7 +1121,7 @@ export const ConnectedArchitectTab: React.FC<{
   const envelope = useSimSelector((s) => s.envelope);
 
   return (
-    <Suspense fallback={<PageSkeleton variant="architect" />}>
+    <Suspense fallback={null}>
       <MegascaleArchitectView
         userProfile={userProfile}
         liveEnvelope={envelope}
@@ -1168,7 +1166,7 @@ export const ConnectedSweepsTab: React.FC = () => {
   );
 
   return (
-    <Suspense fallback={<PageSkeleton variant="sweeps" />}>
+    <Suspense fallback={null}>
       <SweepsCliView
         tiles={slice.tiles}
         envelope={slice.envelope}
@@ -1221,7 +1219,7 @@ export const ConnectedAuditTab: React.FC<{
   );
 
   return (
-    <Suspense fallback={<PageSkeleton variant="audit" inStudioShell />}>
+    <Suspense fallback={null}>
       <AuditStressView
         envelope={slice.envelope}
         onUpdateEnvelope={simulationStore.updateEnvelope}
@@ -1356,7 +1354,7 @@ export const ConnectedResearchTab: React.FC<{
   onDiscussInChat: (summary: string) => void;
   onBillTokenAction?: (action: TokenActionKey) => Promise<boolean>;
 }> = (props) => (
-  <Suspense fallback={<PageSkeleton variant="research" />}>
+  <Suspense fallback={null}>
     <ResearchAssistantView
       onShowToast={props.onShowToast}
       userProfile={props.userProfile}
