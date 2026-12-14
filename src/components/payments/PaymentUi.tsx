@@ -162,6 +162,17 @@ export function receiptNumber(id: string): string {
   return `WBQ-${s.slice(0, 4)}-${s.slice(4)}`;
 }
 
+/** Print only the open receipt (see the print rules in index.css), not the whole app. */
+function printReceipt() {
+  document.body.classList.add('wbq-print-receipt');
+  const done = () => {
+    document.body.classList.remove('wbq-print-receipt');
+    window.removeEventListener('afterprint', done);
+  };
+  window.addEventListener('afterprint', done);
+  window.print();
+}
+
 export const ReceiptCard: React.FC<{ receipt: ReceiptData; onClose?: () => void }> = ({ receipt, onClose }) => {
   const [copied, setCopied] = useState(false);
   const copy = () => {
@@ -206,11 +217,11 @@ export const ReceiptCard: React.FC<{ receipt: ReceiptData; onClose?: () => void 
           <button type="button" onClick={copy} className="rounded p-1 text-[#9BA1B0] hover:text-accent" aria-label="Copy receipt">
             {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
           </button>
-          <button type="button" onClick={() => window.print()} className="rounded p-1 text-[#9BA1B0] hover:text-accent" aria-label="Print receipt">
+          <button type="button" onClick={printReceipt} className="rounded p-1 text-[#9BA1B0] hover:text-accent" aria-label="Print receipt">
             <Printer className="h-3.5 w-3.5" />
           </button>
           {onClose && (
-            <button type="button" onClick={onClose} className="rounded p-1 text-[#9BA1B0] hover:text-accent" aria-label="Close receipt">
+            <button type="button" onClick={onClose} autoFocus className="rounded p-1 text-[#9BA1B0] hover:text-accent" aria-label="Close receipt">
               <X className="h-3.5 w-3.5" />
             </button>
           )}
@@ -226,15 +237,24 @@ export const ReceiptDialog: React.FC<{ receipt: ReceiptData | null; onClose: () 
   closeRef.current = onClose;
   useEffect(() => {
     if (!receipt) return;
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && closeRef.current();
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    // Capture phase + stopPropagation: Escape closes only the receipt, not the modal it opened from.
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.stopPropagation();
+      closeRef.current();
+    };
+    const opener = document.activeElement as HTMLElement | null;
+    window.addEventListener('keydown', onKey, true);
+    return () => {
+      window.removeEventListener('keydown', onKey, true);
+      opener?.focus?.();
+    };
   }, [receipt]);
   if (!receipt) return null;
   // Portal: receipts open from inside 3D-transformed cards, where position:fixed would be trapped.
   return createPortal(
     <div
-      className="fixed inset-0 z-[70] flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
+      className="wbq-receipt-portal fixed inset-0 z-[70] flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
       aria-label={`Receipt ${receipt.number}`}

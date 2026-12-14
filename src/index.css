@@ -1290,3 +1290,11 @@
 @media (prefers-reduced-motion: reduce) {
   .kot-motion { animation: none !important; transition: none !important; }
 }
+
+/* Receipts: print only the open receipt, on white. */
+@media print {
+  body.wbq-print-receipt > *:not(.wbq-receipt-portal) { display: none !important; }
+  body.wbq-print-receipt .wbq-receipt-portal { position: static !important; background: none !important; backdrop-filter: none !important; }
+  body.wbq-print-receipt .wbq-receipt { background: #fff !important; border-color: #bbb !important; }
+  body.wbq-print-receipt .wbq-receipt * { color: #111 !important; border-color: #bbb !important; }
+}
