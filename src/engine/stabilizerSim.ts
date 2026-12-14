@@ -168,6 +168,29 @@ export class StabilizerTableau {
     this.r[row] = 0;
   }
 
+  /**
+   * Basis of the linear part of the measurement support. Outcomes of a stabilizer state are
+   * uniform over x0 ⊕ span(X-parts of the stabilizer generators); Gaussian elimination over GF(2)
+   * gives an independent basis whose size k is the number of random bits. Each row packs n bits.
+   */
+  xSupportBasis(): Uint32Array[] {
+    const W = this.words;
+    const rows: Uint32Array[] = [];
+    for (let i = this.n; i < 2 * this.n; i++) rows.push(this.x.slice(i * W, i * W + W));
+    const basis: Uint32Array[] = [];
+    for (let col = 0; col < this.n && rows.length > 0; col++) {
+      const w = col >>> 5;
+      const m = 1 << (col & 31);
+      const pivot = rows.findIndex((r) => (r[w] & m) !== 0);
+      if (pivot < 0) continue;
+      const pr = rows[pivot];
+      rows.splice(pivot, 1);
+      for (const r of rows) if (r[w] & m) for (let k = 0; k < W; k++) r[k] ^= pr[k];
+      basis.push(pr);
+    }
+    return basis;
+  }
+
   /** True when measuring qubit a has a fixed outcome. */
   isDeterministic(a: number): boolean {
     this.check(a);
