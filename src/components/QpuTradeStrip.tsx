@@ -148,6 +148,8 @@ export const QpuTradeStrip: React.FC<QpuTradeStripProps> = ({
       onAfterTrade?.();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Trade failed. Try again.');
+      // Prices may have moved (or a listing sold out): show the fresh book behind the error.
+      void qpuMarketStore.refreshBook(system.id);
     } finally {
       setBusy(false);
     }

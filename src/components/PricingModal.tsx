@@ -242,6 +242,7 @@ export const PricingModal: React.FC<PricingModalProps> = ({
   onCloseRef.current = onClose;
   const checkoutOpenRef = useRef(false);
   checkoutOpenRef.current = checkout !== null;
+  const checkoutBusyRef = useRef(false);
 
   useEffect(() => {
     setCycle(currentCycle);
@@ -250,9 +251,9 @@ export const PricingModal: React.FC<PricingModalProps> = ({
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
       if (checkoutOpenRef.current) {
-        setCheckout(null);
+        if (!checkoutBusyRef.current) setCheckout(null);
         return;
       }
       onCloseRef.current();
@@ -269,6 +270,7 @@ export const PricingModal: React.FC<PricingModalProps> = ({
   const totalTokens = getTotalAvailableTokens(userProfile);
 
   const trialEligible = !userProfile?.trialEndsAtMs;
+  checkoutBusyRef.current = savingTier !== null || buyingPackId !== null;
 
   const handleChoose = (tier: SubscriptionTier) => {
     if (!isSignedIn) {

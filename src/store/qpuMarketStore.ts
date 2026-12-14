@@ -96,6 +96,18 @@ class QpuMarketStore {
       lastSyncMs: null,
       paid: false,
     };
+    // Another tab changed the ledger: adopt it, so two tabs can't spend the same shots twice.
+    if (typeof window !== 'undefined') {
+      window.addEventListener('storage', (e) => {
+        if (e.key !== STORAGE_SLOT || e.newValue == null) return;
+        try {
+          this.snap = { ...this.snap, market: sanitizeMarketState(JSON.parse(e.newValue)) };
+          this.listeners.forEach((fn) => fn());
+        } catch {
+          // ignore malformed writes
+        }
+      });
+    }
     if (typeof window !== 'undefined') {
       void getPaymentsConfig().then((cfg) => {
         if (!cfg.enabled) return;
@@ -216,6 +228,7 @@ class QpuMarketStore {
         const data = await postJson<{ listing: MarketListing; shots: number }>('/api/qpu/market/fill', {
           listingId: listing.id,
           shots,
+          maxPer1kCents: listing.askPer1kCents,
         });
         const res = buyListing(this.snap.market, data.listing, data.shots);
         const paid = payFillWithCredit(res.state, res.fill);

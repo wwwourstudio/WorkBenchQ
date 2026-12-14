@@ -21,6 +21,10 @@ export interface QpuMarketRouterOptions {
   paid?: {
     listingsFor(systemId: string): Promise<Array<{ id: string; ownerUid: string; sellerTag: string; systemId: string; shots: number; askPer1kCents: number; createdAtMs: number; lotId: string }>>;
   };
+  /** Cap on the whole book, so one server can't be filled up. */
+  maxTotalListings?: number;
+  /** Listings older than this drop off the book (the seller's device re-posts live ones). */
+  listingTtlMs?: number;
 }
 
 interface StoredListing extends MarketListing {
@@ -41,6 +45,12 @@ export function createQpuMarketRouter(opts: QpuMarketRouterOptions): express.Rou
   const router = express.Router();
   const now = opts.now ?? (() => Date.now());
   const maxOpen = opts.maxOpenPerUser ?? 20;
+  const maxTotal = opts.maxTotalListings ?? 5000;
+  const ttl = opts.listingTtlMs ?? 7 * 86_400_000;
+  const prune = () => {
+    const cutoff = now() - ttl;
+    for (const [id, l] of listings) if (l.createdAtMs < cutoff) listings.delete(id);
+  };
   const listings = new Map<string, StoredListing>();
   const sales = new Map<string, SaleEvent[]>();
   const limit: express.RequestHandler = opts.limiter ?? ((_req, _res, next) => next());
@@ -62,6 +72,7 @@ export function createQpuMarketRouter(opts: QpuMarketRouterOptions): express.Rou
       res.status(400).json({ error: 'Unknown QPU system.' });
       return;
     }
+    prune();
     const viewer = await opts.identify(req).catch(() => null);
     const asks = [...listings.values()]
       .filter((l) => l.systemId === systemId)
@@ -104,6 +115,11 @@ export function createQpuMarketRouter(opts: QpuMarketRouterOptions): express.Rou
     }
     if (!Number.isFinite(ask) || ask < 1 || ask > 1_000_000) {
       res.status(400).json({ error: 'Invalid ask price.' });
+      return;
+    }
+    prune();
+    if (listings.size >= maxTotal) {
+      res.status(503).json({ error: 'The resale book is full right now. Try again later.' });
       return;
     }
     const open = [...listings.values()].filter((l) => l.ownerUid === user.uid).length;
@@ -160,6 +176,12 @@ export function createQpuMarketRouter(opts: QpuMarketRouterOptions): express.Rou
     }
     if (l.ownerUid === user.uid) {
       res.status(400).json({ error: 'That is your own listing.' });
+      return;
+    }
+    // Price guard: never fill above the price the buyer reviewed.
+    const maxPrice = Math.round(Number(body.maxPer1kCents));
+    if (Number.isFinite(maxPrice) && maxPrice > 0 && l.askPer1kCents > maxPrice) {
+      res.status(409).json({ error: 'That ask changed since you reviewed it. Nothing was charged; review the new price.' });
       return;
     }
     const want = Math.floor(Number(body.shots));
