@@ -161,5 +161,33 @@ export function createMockPayPal() {
     res.json({ verification_status: ok ? 'SUCCESS' : 'FAILURE' });
   });
 
+  /**
+   * Stand-in for PayPal's JS SDK v6 card fields (local runs only). Renders plain inputs and
+   * "approves" the order on submit; card 4000 0000 0000 0002 is declined at the bank step.
+   */
+  app.get('/web-sdk/v6/core', (req, res) => {
+    const approveBase = `${req.baseUrl}/test/approve/`;
+    res.type('application/javascript').send(`(() => {
+  const mk = (ph) => { const i = document.createElement('input'); i.placeholder = ph; i.setAttribute('data-mock-card', ph);
+    i.style.cssText = 'all:unset;box-sizing:border-box;width:100%;height:100%;padding:0 12px;color:#fff;font:13px system-ui'; return i; };
+  window.paypal = { createInstance: async () => ({
+    findEligibleMethods: async () => ({ isEligible: () => true }),
+    createCardFieldsOneTimePaymentSession: () => {
+      const els = {};
+      return {
+        createCardFieldsComponent: ({ type, placeholder }) => (els[type] = mk(placeholder || type)),
+        submit: async (orderId) => {
+          const num = (els.number && els.number.value || '').replace(/\\s/g, '');
+          if (num.length < 12) return { state: 'failed', data: { message: 'Enter a valid card number.' } };
+          if (num === '4000000000000002') return { state: 'failed', data: { message: 'Your bank declined this card.' } };
+          await fetch(${JSON.stringify(approveBase)} + orderId, { method: 'POST' });
+          return { state: 'succeeded', data: { orderId } };
+        },
+      };
+    },
+  }) };
+})();`);
+  });
+
   return { app, orders, captures, payouts, refunds, state };
 }

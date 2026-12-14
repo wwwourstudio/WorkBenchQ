@@ -51,13 +51,14 @@ export function readPayPalConfig(env: NodeJS.ProcessEnv = process.env): PayPalCo
 }
 
 export class PayPalError extends Error {
-  constructor(
-    message: string,
-    readonly status: number,
-    readonly issue: string | null,
-    readonly debugId: string | null,
-  ) {
+  readonly status: number;
+  readonly issue: string | null;
+  readonly debugId: string | null;
+  constructor(message: string, status: number, issue: string | null, debugId: string | null) {
     super(message);
+    this.status = status;
+    this.issue = issue;
+    this.debugId = debugId;
   }
   /** A decline the payer can fix with another card, as opposed to our bug or PayPal's outage. */
   get isDecline(): boolean {
