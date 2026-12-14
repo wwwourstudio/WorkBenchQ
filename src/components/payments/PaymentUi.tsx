@@ -141,6 +141,8 @@ export interface ReceiptData {
   totalLabel?: string;
   totalCents?: Cents;
   footnote?: string;
+  /** A real charge (PayPal live mode): hides the test-mode labels. */
+  live?: boolean;
 }
 
 const STATUS_LABEL: Record<ReceiptData['status'], string> = {
@@ -169,7 +171,7 @@ export const ReceiptCard: React.FC<{ receipt: ReceiptData; onClose?: () => void 
       new Date(receipt.atMs).toLocaleString(),
       ...receipt.items.map((i) => `${i.label}${i.detail ? ` (${i.detail})` : ''}: ${money(i.cents)}`),
       `${receipt.totalLabel ?? 'Total'}: ${money(receipt.totalCents ?? receipt.items.filter((i) => !i.info).reduce((a, i) => a + i.cents, 0))}`,
-      'Test mode: no money moved.',
+      ...(receipt.live ? [] : ['Test mode: no money moved.']),
     ];
     void navigator.clipboard?.writeText(lines.join('\n')).catch(() => undefined);
     setCopied(true);
@@ -181,7 +183,7 @@ export const ReceiptCard: React.FC<{ receipt: ReceiptData; onClose?: () => void 
         <div className="min-w-0">
           <div className="flex items-center gap-2">
             <span className="font-display text-[13px] font-semibold text-white">WorkBenchQ</span>
-            <TestModeBadge />
+            {!receipt.live && <TestModeBadge />}
           </div>
           <div className="mt-0.5 font-mono text-[10px] text-[#7E8494]">Receipt {receipt.number}</div>
         </div>
@@ -199,7 +201,7 @@ export const ReceiptCard: React.FC<{ receipt: ReceiptData; onClose?: () => void 
       <FeeBreakdown className="mt-3" items={receipt.items} totalLabel={receipt.totalLabel} totalCents={receipt.totalCents} />
       {receipt.footnote && <p className="mt-2 text-[10px] leading-snug text-[#7E8494]">{receipt.footnote}</p>}
       <div className="mt-3 flex items-center justify-between gap-2 border-t border-dashed border-white/[0.1] pt-2.5">
-        <SecureNote>Simulated transaction. Nothing was charged.</SecureNote>
+        <SecureNote>{receipt.live ? 'Paid securely through PayPal.' : 'Test transaction. No real money moved.'}</SecureNote>
         <div className="flex shrink-0 items-center gap-1 print:hidden">
           <button type="button" onClick={copy} className="rounded p-1 text-[#9BA1B0] hover:text-accent" aria-label="Copy receipt">
             {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}

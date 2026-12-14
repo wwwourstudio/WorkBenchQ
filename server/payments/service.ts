@@ -948,6 +948,10 @@ export function createPaymentsService(deps: PaymentsDeps) {
     }));
   }
 
+  async function myListings(uid: string) {
+    return (await store.query<PaidListing>(COL.listings, [['ownerUid', uid]], 50)).sort((a, b) => b.createdAtMs - a.createdAtMs);
+  }
+
   /** The Shot Orchestrator spends owned shots FIFO before billing tokens. */
   async function consumeShots(uid: string, systemId: string, shots: number) {
     const want = Math.max(0, Math.floor(shots));
@@ -1234,6 +1238,7 @@ export function createPaymentsService(deps: PaymentsDeps) {
     listForResale,
     cancelListing,
     listingsFor,
+    myListings,
     consumeShots,
     wallet,
     setPayoutAccount,

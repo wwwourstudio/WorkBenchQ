@@ -57,6 +57,7 @@ import { QPU_SYSTEM_BY_ID } from '../../engine/qpuCatalogAndPricing.ts';
 import { summarizeHoldings } from '../../engine/qpuMarket.ts';
 import { qpuMarketStore, useQpuMarket } from '../../store/qpuMarketStore.ts';
 import { EscrowTimeline, FeeBreakdown, ReceiptDialog, SecureNote, receiptNumber, type ReceiptData } from '../payments/PaymentUi.tsx';
+import { CardCheckout, usePaymentsConfig } from '../payments/PayPalCardFields.tsx';
 import { Button, EmptyState, InlineNotice, Panel, PanelHeader, Segmented } from '../neural/NeuralUi.tsx';
 import { DomainChip, KernelMark, KernelStatusPill, ProofChecks, shortHash, timeAgo } from './KernelBits.tsx';
 
@@ -148,7 +149,7 @@ const HowItWorks: React.FC = () => (
       </div>
       <p className="mt-2 text-[11.5px] leading-snug text-[#7E8494]">
         Every sponsor is credited on the kernel and gets the verifiable receipt bundle (proof, commitments, envelope). If the deadline passes
-        unsolved, pledges lapse and nothing is owed. All amounts are pledges: nothing is charged until payments go live and you confirm.
+        unsolved, pledges lapse and card-funded escrow is refunded in full. Pledges are never charged; card-funded bounties are held in escrow until a verified proof.
       </p>
     </details>
   </section>
@@ -298,10 +299,18 @@ const PledgeForm: React.FC<{
   const usdValid = Number.isFinite(cents) && cents >= 100 && cents <= 10_000_000;
   const withShots = Boolean(shotSystem) && shotsK >= 1 && shotsK <= maxK;
   const valid = usdValid || (withShots && cents === 0);
+  // Card payments on: a USD bounty is charged into escrow now (released on proof, refunded on lapse).
+  const payCfg = usePaymentsConfig();
+  const byCard = Boolean(payCfg?.enabled) && usdValid && !withShots;
+  const [cardStep, setCardStep] = useState(false);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!valid) return;
+    if (byCard) {
+      setCardStep(true);
+      return;
+    }
     setBusy(true);
     setError(null);
     let escrowId: string | null = null;
@@ -388,7 +397,7 @@ const PledgeForm: React.FC<{
       <div className="flex flex-wrap items-center justify-between gap-2">
         <CreditPicker value={credit} onChange={setCredit} displayName={displayName} />
         <Button type="submit" size="sm" variant="primary" busy={busy} disabled={!valid}>
-          Pledge {valid ? [usdValid ? formatUsd(cents) : '', withShots ? `${shotsK}k shots` : ''].filter(Boolean).join(' + ') : ''}
+          {byCard ? 'Fund' : 'Pledge'} {valid ? [usdValid ? formatUsd(cents) : '', withShots ? `${shotsK}k shots` : ''].filter(Boolean).join(' + ') : ''}
         </Button>
       </div>
       {valid && (
@@ -403,16 +412,38 @@ const PledgeForm: React.FC<{
                   ]
                 : []),
             ]}
-            totalLabel={withShots ? `Pledged${usdValid ? '' : ' (shots only)'} + ${shotsK}k QPU shots in escrow` : 'Pledged today'}
+            totalLabel={byCard ? 'Charged to escrow today' : withShots ? `Pledged${usdValid ? '' : ' (shots only)'} + ${shotsK}k QPU shots in escrow` : 'Pledged today'}
             totalCents={usdValid ? cents : 0}
           />
-          <EscrowTimeline state="pledged" compact />
+          <EscrowTimeline state={byCard ? 'held' : 'pledged'} compact />
           <p className="text-[10px] leading-snug text-[#7E8494]">
             Released only when a verified proof solves this kernel. Returned in full if the deadline passes unsolved.
           </p>
         </div>
       )}
-      <SecureNote>Pledge, not payment: nothing is charged now. Test mode until payments go live and you confirm.</SecureNote>
+      {byCard && cardStep && (
+        <CardCheckout
+          purpose="bounty"
+          params={{ kernelId: kernel.id, amountCents: cents, credit, displayName: displayName ?? undefined, note: note.trim() || undefined }}
+          amountCents={cents}
+          ctaLabel={`Pay ${formatUsd(cents)} into escrow`}
+          onBusyChange={setBusy}
+          onPaid={() => {
+            setCardStep(false);
+            void listKernels().then((all) => {
+              const k = all.find((x) => x.id === kernel.id);
+              if (k) onDone(k);
+            });
+          }}
+        />
+      )}
+      {!byCard && (
+        <SecureNote>
+          {payCfg?.enabled && withShots
+            ? 'QPU shots are escrowed on this device. To fund a cash bounty by card, pledge USD on its own.'
+            : 'Pledge, not payment: nothing is charged now. Test mode until payments go live and you confirm.'}
+        </SecureNote>
+      )}
       {error && (
         <p role="alert" className="text-[11.5px] text-rose-300">
           {error}
@@ -1177,7 +1208,7 @@ const OfferProblemDialog: React.FC<{ displayName: string | null; onClose(): void
               </div>
             </dl>
             <p className="text-[10.5px] leading-snug text-[#7E8494]">
-              Pledge only: nothing is charged. When payments go live you will be asked to confirm and fund escrow; unsolved pledges lapse at the deadline.
+              Pledges are not charged. Fund a bounty by card to hold it in escrow; unsolved bounties are refunded at the deadline.
             </p>
             {error && (
               <p role="alert" className="text-[12px] text-rose-300">

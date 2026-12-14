@@ -177,6 +177,14 @@ export function createPaymentsRouter(opts: PaymentsRouterOptions): express.Route
       res.status(201).json({ ok: true, listing: l ? { ...l, ownerUid: undefined, reserved: undefined, seller: 'you' } : null });
     }),
   );
+  router.get(
+    '/listings/mine',
+    limit,
+    authed(async (_req, res, user) => {
+      const mine = await service.myListings(user.uid);
+      res.json({ ok: true, listings: mine.map((l) => ({ id: l.id, lotId: l.lotId, systemId: l.systemId, shots: l.shots, askPer1kCents: l.askPer1kCents, sellerTag: l.sellerTag, createdAtMs: l.createdAtMs, seller: 'you' })) });
+    }),
+  );
   router.delete(
     '/listings/:id',
     limit,

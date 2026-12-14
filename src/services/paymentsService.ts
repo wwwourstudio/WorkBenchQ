@@ -125,6 +125,11 @@ export interface ServerLot {
 export const getHoldings = () => call<{ lots: ServerLot[] }>('GET', '/api/payments/holdings').then((d) => d.lots);
 export const listShotsForResale = (lotId: string, shots: number, askPer1kCents: number) =>
   call<{ listing: { id: string } }>('POST', '/api/payments/listings', { lotId, shots, askPer1kCents });
+export const getMyResaleListings = () =>
+  call<{ listings: Array<{ id: string; lotId: string; systemId: string; shots: number; askPer1kCents: Cents; sellerTag: string; createdAtMs: number; seller: 'you' }> }>(
+    'GET',
+    '/api/payments/listings/mine',
+  ).then((d) => d.listings);
 export const cancelResaleListing = (id: string) => call('DELETE', `/api/payments/listings/${encodeURIComponent(id)}`);
 export const consumeHeldShots = (systemId: string, shots: number) =>
   call<{ usedShots: number; unfundedShots: number }>('POST', '/api/payments/holdings/consume', { systemId, shots });

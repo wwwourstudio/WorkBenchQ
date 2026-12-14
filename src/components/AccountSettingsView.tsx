@@ -22,6 +22,7 @@ import {
 import { AddPasskeyButton } from './AddPasskeyButton';
 import { isPasskeyAccount, isVerifiedAccount } from '../lib/accountTrust';
 import { LocalWorkPanel } from './LocalWorkPanel';
+import { BillingPanel } from './payments/BillingPanel';
 import { GUEST_OWNER_ID } from '../services/localWorkStore';
 import {
   ComputeBackendKind,
@@ -656,6 +657,7 @@ export const AccountSettingsView: React.FC<AccountSettingsViewProps> = ({
 
           {/* Right Column: Membership, Token Pool & PAYG Top-Ups */}
           <div className="space-y-6 lg:col-span-5">
+            <BillingPanel />
             <div className="rounded-xl border border-white/[0.08] bg-[#181A21]/92 p-5 space-y-4">
               <div className="flex items-center justify-between">
                 <h2 className="font-display text-base font-semibold text-white">
