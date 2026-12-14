@@ -560,7 +560,9 @@ export default {};
     app.use(vite.middlewares);
   } else {
     const assetsPath = path.join(distPath, 'assets');
-    app.use('/assets', express.static(assetsPath, { maxAge: '1y', immutable: true }));
+    // fallthrough:false makes a missing hashed chunk a real 404 instead of the SPA
+    // index.html (served as text/html, which hides the stale-chunk cause).
+    app.use('/assets', express.static(assetsPath, { maxAge: '1y', immutable: true, fallthrough: false }));
     app.use(
       express.static(distPath, {
         maxAge: '1h',

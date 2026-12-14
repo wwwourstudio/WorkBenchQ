@@ -31,7 +31,8 @@ import {
   type PreparedSignIn,
 } from "../lib/passkeyClient";
 
-const PresenceCheck = lazy(() =>
+import { lazyWithReload } from "../lib/chunkReload.ts";
+const PresenceCheck = lazyWithReload(() =>
   import("./PresenceCheck").then((m) => ({ default: m.PresenceCheck })),
 );
 

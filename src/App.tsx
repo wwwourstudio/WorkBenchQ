@@ -163,23 +163,24 @@ import { jepaModuleEvolution } from './engine/jepaModuleEvolution';
 import { JepaModuleShell, useJepaEvolutionSnapshot } from './components/JepaModuleShell';
 import { JepaInspectorDrawer } from './components/JepaInspectorDrawer';
 import { JepaReleasesView } from './components/JepaReleasesView';
+import { lazyWithReload, setChunkResumeProvider, takeChunkResumeTab } from './lib/chunkReload.ts';
 import { onKernelDiscovered, type KernelDiscovery } from './services/kernelsService.ts';
 import { getLocalLlmSettings, localLlmLabel, rewriteWithLocalLlm } from './services/localLlm.ts';
 
-const CommandPalette = lazy(() =>
+const CommandPalette = lazyWithReload(() =>
   import('./components/CommandPalette').then((m) => ({ default: m.CommandPalette })),
 );
-const AuthModal = lazy(() =>
+const AuthModal = lazyWithReload(() =>
   import('./components/AuthModal').then((m) => ({ default: m.AuthModal })),
 );
-const PricingModal = lazy(() =>
+const PricingModal = lazyWithReload(() =>
   import('./components/PricingModal').then((m) => ({ default: m.PricingModal })),
 );
-const KernelsOfTruthView = lazy(() => import('./components/kernels/KernelsOfTruthView.tsx'));
-const KernelCandidateChip = lazy(() =>
+const KernelsOfTruthView = lazyWithReload(() => import('./components/kernels/KernelsOfTruthView.tsx'));
+const KernelCandidateChip = lazyWithReload(() =>
   import('./components/kernels/KernelCandidateChip.tsx').then((m) => ({ default: m.KernelCandidateChip })),
 );
-const KernelDiscoveryModal = lazy(() =>
+const KernelDiscoveryModal = lazyWithReload(() =>
   import('./components/kernels/KernelDiscoveryModal.tsx').then((m) => ({ default: m.KernelDiscoveryModal })),
 );
 
@@ -668,6 +669,13 @@ export default function App() {
     }
     simulationStore.setActiveTab(tab);
   }, []);
+
+  // After a stale-chunk reload (new deploy), land back on the page that was open.
+  useEffect(() => {
+    setChunkResumeProvider(() => simulationStore.getState().activeTab);
+    const resume = takeChunkResumeTab();
+    if (resume && resume !== 'chat') handleSelectTab(resume as NavTab);
+  }, [handleSelectTab]);
 
   const handleNavigateModule = useCallback(
     (moduleId: StudioModuleId) => {

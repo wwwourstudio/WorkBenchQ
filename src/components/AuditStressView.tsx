@@ -30,6 +30,7 @@ import {
   LEAN_THEOREMS,
   evaluateLeanVerificationSuite,
   generateProductionArtifacts,
+  leanCiProof,
 } from '../engine/leanSpecs';
 import {
   computeLocalKummerWitnesses,
@@ -365,7 +366,7 @@ export const AuditStressView: React.FC<AuditStressViewProps> = ({
     });
     onRecordJournalEvent?.(
       'lean_audit',
-      `Lean 4 audit: ${leanSuite.passedCount}/${leanSuite.totalCount} proofs verified · ${leanSuite.sorryAxCount} sorryAx · eps=${envelope.epsQ15} clamp=±${envelope.maxDeltaQ15}`,
+      `Proof audit: ${leanSuite.ciProvedCount} proved in CI, ${leanSuite.passedCount}/${leanSuite.totalCount} live checks pass · ${leanSuite.sorryAxCount} sorryAx · eps=${envelope.epsQ15} clamp=±${envelope.maxDeltaQ15}`,
       leanSuite.auditDigestHex,
     );
   };
@@ -487,12 +488,15 @@ export const AuditStressView: React.FC<AuditStressViewProps> = ({
         {/* 4-Metric Hairline Telemetry Strip */}
         <div className="grid grid-cols-2 divide-y divide-white/[0.06] font-mono tabular-nums sm:divide-y-0 lg:grid-cols-4 lg:divide-x">
           <div className="min-w-0 px-3 py-2.5 sm:px-5 sm:py-3">
-            <div className="text-[11px] text-[#8E8E98]">Lean 4 Theorems</div>
-            <div className={`mt-0.5 truncate text-sm font-semibold ${leanSuite.allPassed ? 'text-emerald-400' : 'text-rose-400'}`}>
-              {leanSuite.passedCount}/{leanSuite.totalCount} verified
+            <div className="text-[11px] text-[#8E8E98]">Theorems</div>
+            <div
+              className={`mt-0.5 truncate text-sm font-semibold ${leanSuite.allPassed ? 'text-emerald-400' : 'text-rose-400'}`}
+              title="Proved in CI = a matching theorem in lean/Library/Core/Q15Bounds.lean is built by lake build on every push. Live check = the statement's runtime witness holds on the current state; its Lean source is shown but not compiled."
+            >
+              {leanSuite.ciProvedCount} proved in CI
             </div>
             <div className="mt-0.5 truncate text-[11px] text-[#9499A8]">
-              {leanSuite.sorryAxCount} sorryAx · {leanSuite.allPassed ? 'Sound' : 'Blocked'}
+              {leanSuite.passedCount}/{leanSuite.totalCount} live checks · {leanSuite.sorryAxCount} sorryAx
             </div>
           </div>
 
@@ -607,7 +611,7 @@ export const AuditStressView: React.FC<AuditStressViewProps> = ({
               {lastAuditRun && (
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-500/25 bg-emerald-500/10 px-4 py-2 font-mono text-xs text-emerald-300 tabular-nums">
                   <span>
-                    Axiom audit logged to dispatch journal at {lastAuditRun.timestamp}: {lastAuditRun.passedCount}/{lastAuditRun.totalCount} verified · {lastAuditRun.sorryAxCount} sorryAx
+                    Axiom audit logged to dispatch journal at {lastAuditRun.timestamp}: {lastAuditRun.passedCount}/{lastAuditRun.totalCount} live checks pass · {lastAuditRun.sorryAxCount} sorryAx
                   </span>
                   <span className="text-[11px] text-emerald-200/80">
                     0x{lastAuditRun.digest.slice(0, 16)}
@@ -677,7 +681,7 @@ export const AuditStressView: React.FC<AuditStressViewProps> = ({
 
                         <div className="shrink-0 text-right font-mono text-[11px] tabular-nums">
                           <div className={ev.passed ? 'text-emerald-400' : 'text-rose-400'}>
-                            {ev.passed ? 'PASS' : 'FAIL'}
+                            {ev.passed ? (leanCiProof(ev.theorem.id) ? 'CI PROOF' : 'LIVE CHECK') : 'FAIL'}
                           </div>
                           <div
                             className={`mt-0.5 text-[10.5px] ${
@@ -785,7 +789,9 @@ export const AuditStressView: React.FC<AuditStressViewProps> = ({
                       }
                     >
                       {activeEvaluation.passed
-                        ? '✓ Proof & Live Witness Valid'
+                        ? leanCiProof(activeEvaluation.theorem.id)
+                          ? `✓ Proved in CI (${leanCiProof(activeEvaluation.theorem.id)!.theorem}) · live witness holds`
+                          : '✓ Live witness holds · Lean source not compiled'
                         : !activeEvaluation.axiomClean
                         ? '✕ Rejected: sorryAx Detected'
                         : '✕ Runtime Witness Violation'}

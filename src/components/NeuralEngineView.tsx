@@ -400,7 +400,7 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
       value: `${leanSuite.passedCount}/${leanSuite.totalCount}`,
       tone: proofsTone,
       onClick: openProofs,
-      title: `${leanSuite.sorryAxCount} sorryAx · ${analysis.eval4d.divergentTileCount}/${analysis.eval4d.scannedTileCount} divergent · ${analysis.eval4d.decoderLatencyNs} ns. Opens the proof verifier.`,
+      title: `${leanSuite.ciProvedCount} proved in CI by lake build; ${leanSuite.passedCount}/${leanSuite.totalCount} live checks pass · ${leanSuite.sorryAxCount} sorryAx · ${analysis.eval4d.divergentTileCount}/${analysis.eval4d.scannedTileCount} divergent · ${analysis.eval4d.decoderLatencyNs} ns. Opens the proof verifier.`,
     },
   ];
 
@@ -734,7 +734,7 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
                       : 'Running on the bounded fallback'}
                   </div>
                   <div className="font-mono text-[11.5px] tabular-nums text-[#9499A8]">
-                    {leanSuite.passedCount}/{leanSuite.totalCount} Lean proofs · {leanSuite.sorryAxCount} sorryAx ·{' '}
+                    {leanSuite.ciProvedCount} proved in CI · {leanSuite.passedCount}/{leanSuite.totalCount} live checks · {leanSuite.sorryAxCount} sorryAx ·{' '}
                     {analysis.torchLean.soundnessCertified ? 'Q15 overflow-free' : 'margin tight, resync armed'}
                   </div>
                 </div>

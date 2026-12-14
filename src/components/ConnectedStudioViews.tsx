@@ -31,7 +31,7 @@ import {
   QPU_SYSTEM_BY_ID,
   solveJepaProblemToMesh,
 } from '../engine/qpuCatalogAndPricing';
-import { evaluateLeanVerificationSuite } from '../engine/leanSpecs';
+import { evaluateLeanVerificationSuite, leanSuiteLabel } from '../engine/leanSpecs';
 import { ivlExpQ15 } from '../engine/formalMath';
 import { getWorkbenchSessionId } from '../lib/sessionId';
 import { TopBar } from './TopBar';
@@ -39,6 +39,8 @@ import { WorkspaceToolbar } from './WorkspaceToolbar';
 import { AccountSettingsView } from './AccountSettingsView';
 import { AgentsProofStudio, type AgentsProofTab } from './AgentsProofStudio';
 import type { AuditSubTab } from './AuditStressView';
+import { PageSkeleton } from './PageSkeletons';
+import { importWithReload, isChunkLoadError } from '../lib/chunkReload.ts';
 import type { LocalChatMessage } from './ChatFirstView';
 import type { ImportedMeshTelemetrySignal } from './MegascaleArchitectView';
 import type { JepaAssistantTurn, ProbeTelemetryResult } from './QuantumHardwareView';
@@ -53,6 +55,9 @@ async function retryImport<T>(loader: () => Promise<T>): Promise<T> {
     try {
       return await loader();
     } catch (err) {
+      // A missing hashed chunk means a newer build was deployed: retrying the
+      // same URL can't help, so reload once to fetch the new index.html.
+      if (isChunkLoadError(err) && i >= 1) return importWithReload(() => Promise.reject(err));
       if (i === delays.length) throw err;
       await new Promise((resolve) => globalThis.setTimeout(resolve, delays[i]));
     }
@@ -878,7 +883,7 @@ export const ConnectedAgentsProofStudio: React.FC<{
       bsdInterval,
     });
     return {
-      label: `${suite.passedCount}/${suite.totalCount} Proofs`,
+      label: leanSuiteLabel(suite),
       allPassed: suite.allPassed,
     };
   }, [

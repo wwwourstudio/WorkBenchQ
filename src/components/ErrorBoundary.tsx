@@ -1,4 +1,5 @@
 import React from 'react';
+import { reloadForStaleChunk, reloadLatestBuild } from '../lib/chunkReload.ts';
 
 interface ErrorBoundaryState {
   hasError: boolean;
@@ -86,6 +87,8 @@ export class ErrorBoundary extends React.Component<
         // Ignore sessionStorage restrictions in sandboxed iframes
       }
     }
+    // A missing hashed chunk only resolves by loading the new index.html.
+    if (detectModuleFetchError(raw) && reloadForStaleChunk()) return;
     if (detectModuleFetchError(raw) && !this.state.autoRetried) {
       this.retryTimer = window.setTimeout(() => {
         this.setState({
@@ -132,7 +135,7 @@ export class ErrorBoundary extends React.Component<
             <div className="mt-5 flex flex-wrap items-center gap-2.5">
               <button
                 type="button"
-                onClick={this.handleSoftRetry}
+                onClick={this.state.isModuleFetchError ? reloadLatestBuild : this.handleSoftRetry}
                 className="rounded-md bg-control px-4 py-2 text-xs font-medium text-white hover:bg-accent"
               >
                 Retry View
