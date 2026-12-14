@@ -617,8 +617,11 @@ export const JepaReleasesView: React.FC<JepaReleasesViewProps> = ({
           <div className="flex flex-col justify-between gap-1.5 px-4 py-3 sm:px-5">
             <div className="flex items-center justify-between gap-2">
               <span className="text-[11px] font-medium text-[#8E94A4]">Backup Vault</span>
-              <span className="font-mono text-[11px] tabular-nums text-[#A5AAB8]">
-                {formatKb(snapshot.storageBytesUsed)} / 512 KB
+              <span
+                className="font-mono text-[11px] tabular-nums text-[#A5AAB8]"
+                title="Size of the genome and release history stored on this device. A backup file can be restored up to 512 KB."
+              >
+                {formatKb(snapshot.storageBytesUsed)} · 512 KB file limit
               </span>
             </div>
             <div className="space-y-1">

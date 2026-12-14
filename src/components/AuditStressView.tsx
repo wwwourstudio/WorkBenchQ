@@ -503,7 +503,9 @@ export const AuditStressView: React.FC<AuditStressViewProps> = ({
           <div className="min-w-0 px-3 py-2.5 sm:px-5 sm:py-3">
             <div className="text-[11px] text-[#8E8E98]">Federated Statechain</div>
             <div className={`mt-0.5 truncate text-sm font-semibold ${anyFaultActive ? 'text-rose-400' : 'text-emerald-400'}`}>
-              {anyFaultActive ? 'Fault Detected' : '3/3 Synced'}
+              {anyFaultActive
+                ? `Fault · ${federatedNodes.filter((n) => n.status === 'synchronized').length}/${federatedNodes.length} synced`
+                : `${federatedNodes.filter((n) => n.status === 'synchronized').length}/${federatedNodes.length} Synced`}
             </div>
             <div className="mt-0.5 truncate text-[11px] text-[#9499A8]">
               {sealedWindows.length} sealed windows · Gen {distillationGen}
@@ -1384,7 +1386,7 @@ export const AuditStressView: React.FC<AuditStressViewProps> = ({
               {/* 3-Node Federated Causal Statechain + Fault Injection */}
               <MobileAccordion
                 title="3-Node Federated Causal PQC Statechain"
-                summary={anyFaultActive ? 'Fault detected' : '3/3 synced'}
+                summary={anyFaultActive ? 'Fault detected' : `${federatedNodes.filter((n) => n.status === 'synchronized').length}/${federatedNodes.length} synced`}
                 desktopExpanded
                 defaultOpen={false}
               >
