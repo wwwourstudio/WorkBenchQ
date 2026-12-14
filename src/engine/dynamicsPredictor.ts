@@ -173,3 +173,65 @@ export function carryOverDynamics(trained: DynamicsPredictorState): DynamicsPred
     history: [],
   };
 }
+
+/**
+ * A learned prior kept on this device: what the Universe Gym taught, minus any per-tile history.
+ * The live lattice can start each universe from it (via carryOverDynamics) instead of from zero.
+ */
+export interface SavedDynamicsPrior {
+  version: 1;
+  savedAt: number;
+  coeffs: number[];
+  xtx: number[];
+  xty: number[];
+  samples: number;
+}
+
+export function serializeDynamicsPrior(state: DynamicsPredictorState, savedAt = Date.now()): string {
+  const rec: SavedDynamicsPrior = {
+    version: 1,
+    savedAt,
+    coeffs: [...state.coeffs],
+    xtx: [...state.xtx],
+    xty: [...state.xty],
+    samples: state.samples,
+  };
+  return JSON.stringify(rec);
+}
+
+const finiteArray = (x: unknown, n: number): x is number[] =>
+  Array.isArray(x) && x.length === n && x.every((v) => typeof v === 'number' && Number.isFinite(v));
+
+/** Parses a saved prior; null on anything malformed (never throws). */
+export function parseDynamicsPrior(raw: string | null): SavedDynamicsPrior | null {
+  if (!raw) return null;
+  try {
+    const r = JSON.parse(raw) as Partial<SavedDynamicsPrior>;
+    if (
+      r?.version !== 1 ||
+      typeof r.savedAt !== 'number' ||
+      !finiteArray(r.coeffs, PREDICTOR_ORDER) ||
+      !finiteArray(r.xtx, PREDICTOR_ORDER * PREDICTOR_ORDER) ||
+      !finiteArray(r.xty, PREDICTOR_ORDER) ||
+      !Number.isInteger(r.samples) ||
+      (r.samples as number) < 0
+    ) {
+      return null;
+    }
+    return r as SavedDynamicsPrior;
+  } catch {
+    return null;
+  }
+}
+
+/** A predictor state from a saved prior (no history yet). */
+export function dynamicsFromPrior(prior: SavedDynamicsPrior, enabled = true): DynamicsPredictorState {
+  return {
+    enabled,
+    coeffs: [...prior.coeffs],
+    xtx: [...prior.xtx],
+    xty: [...prior.xty],
+    samples: prior.samples,
+    history: [],
+  };
+}

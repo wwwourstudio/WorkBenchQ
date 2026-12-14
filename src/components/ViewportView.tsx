@@ -69,8 +69,15 @@ export interface UniverseModelProps {
   envelope?: { epsQ15: number; maxDeltaQ15: number };
   surpriseFrames: FreeWillFrame[];
   surpriseHistory: number[];
-  dynamicsPredictor?: { enabled: boolean; samples: number; periodTicks: number | null };
+  dynamicsPredictor?: {
+    enabled: boolean;
+    samples: number;
+    periodTicks: number | null;
+    prior?: { savedAt: number; samples: number; periodTicks: number | null; inUse: boolean } | null;
+  };
   onToggleDynamics?: (enabled: boolean) => void;
+  onUseDynamicsPrior?: (use: boolean) => void;
+  onForgetDynamicsPrior?: () => void;
   onLoadUniverse: (seed: number | null) => void;
   onRunGym: (opts: { count: number; ticks: number; baseSeed: number }) => void;
 }
@@ -2019,6 +2026,8 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
                 surpriseHistory={universeModel?.surpriseHistory ?? []}
                 dynamicsPredictor={universeModel?.dynamicsPredictor}
                 onToggleDynamics={universeModel?.onToggleDynamics}
+                onUseDynamicsPrior={universeModel?.onUseDynamicsPrior}
+                onForgetDynamicsPrior={universeModel?.onForgetDynamicsPrior}
                 overlayOn={ricciOverlay}
                 onToggleOverlay={() => setRicciOverlay((v) => !v)}
                 onSelectTile={(id) => handleSelectAndFocus(id, true)}

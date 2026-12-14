@@ -18,8 +18,15 @@ interface SurpriseSpacetimePanelProps {
   estimatedCycleNs: number;
   surpriseFrames: FreeWillFrame[];
   surpriseHistory: number[];
-  dynamicsPredictor?: { enabled: boolean; samples: number; periodTicks: number | null };
+  dynamicsPredictor?: {
+    enabled: boolean;
+    samples: number;
+    periodTicks: number | null;
+    prior?: { savedAt: number; samples: number; periodTicks: number | null; inUse: boolean } | null;
+  };
   onToggleDynamics?: (enabled: boolean) => void;
+  onUseDynamicsPrior?: (use: boolean) => void;
+  onForgetDynamicsPrior?: () => void;
   overlayOn: boolean;
   onToggleOverlay: () => void;
   onSelectTile: (tileId: number) => void;
@@ -57,6 +64,8 @@ export const SurpriseSpacetimePanel: React.FC<SurpriseSpacetimePanelProps> = ({
   surpriseHistory,
   dynamicsPredictor,
   onToggleDynamics,
+  onUseDynamicsPrior,
+  onForgetDynamicsPrior,
   overlayOn,
   onToggleOverlay,
   onSelectTile,
@@ -177,6 +186,52 @@ export const SurpriseSpacetimePanel: React.FC<SurpriseSpacetimePanelProps> = ({
               }`}
             />
           </button>
+        </div>
+      )}
+
+      {dynamicsPredictor?.prior && dynamicsPredictor.enabled && (
+        <div className="space-y-1.5 rounded-lg border border-white/[0.07] bg-[#0F1117] px-3 py-2.5">
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <div className="text-[12px] font-medium text-white">Start from the Gym</div>
+              <div className="truncate font-mono text-[10.5px] text-[#7E8494]">
+                {dynamicsPredictor.prior.periodTicks
+                  ? `Prior rhythm ${dynamicsPredictor.prior.periodTicks} ticks`
+                  : 'Prior drift, no clear rhythm'}
+                {` · ${dynamicsPredictor.prior.samples} samples · saved ${new Date(dynamicsPredictor.prior.savedAt).toLocaleDateString()}`}
+              </div>
+            </div>
+            {onUseDynamicsPrior && (
+              <button
+                type="button"
+                role="switch"
+                aria-checked={dynamicsPredictor.prior.inUse}
+                aria-label="Start new universes from the Gym prior"
+                onClick={() => onUseDynamicsPrior(!dynamicsPredictor.prior?.inUse)}
+                className={`relative h-5 w-9 shrink-0 rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent hover:border-accent ${
+                  dynamicsPredictor.prior.inUse ? 'border-line-strong bg-control' : 'border-white/[0.12] bg-[#0B0D12]'
+                }`}
+              >
+                <span
+                  className={`absolute top-0.5 h-3.5 w-3.5 rounded-full transition-all ${
+                    dynamicsPredictor.prior.inUse ? 'left-[18px] bg-white' : 'left-0.5 bg-[#5E6372]'
+                  }`}
+                />
+              </button>
+            )}
+          </div>
+          <div className="flex items-center justify-between gap-2 font-mono text-[10px] text-[#6E7484]">
+            <span>Learned in the Gym, kept on this device. Each universe still adapts on its own.</span>
+            {onForgetDynamicsPrior && (
+              <button
+                type="button"
+                onClick={onForgetDynamicsPrior}
+                className="shrink-0 rounded px-1.5 py-0.5 text-[#9AA0B0] hover:text-accent focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
+              >
+                Forget
+              </button>
+            )}
+          </div>
         </div>
       )}
 

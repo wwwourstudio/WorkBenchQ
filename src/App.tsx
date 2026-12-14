@@ -2782,6 +2782,15 @@ export default function App() {
                   displayName={userProfile?.displayName?.trim() || firebaseUser?.displayName?.trim() || null}
                   focusKernelId={focusKernelId}
                   onOpenAudit={() => handleSelectTab('audit')}
+                  onLoadRegime={(k) => {
+                    const env = k.proof.envelope;
+                    if (!env) return;
+                    simulationStore.updateEnvelope({ epsQ15: env.epsQ15, maxDeltaQ15: env.maxDeltaQ15 });
+                    handleSelectTab('viewport');
+                    showToast(
+                      `Loaded “${k.title}”: envelope ε=${env.epsQ15}, m=${env.maxDeltaQ15}${typeof k.proof.silentPct === 'number' ? `, proven ${k.proof.silentPct}% silent` : ''}.`,
+                    );
+                  }}
                   onHunt={(k) => {
                     if (k.target) {
                       simulationStore.updateEnvelope({

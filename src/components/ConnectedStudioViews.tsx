@@ -491,6 +491,8 @@ export const ConnectedViewportTab: React.FC<{
           surpriseHistory: slice.surpriseHistory,
           dynamicsPredictor: slice.dynamicsPredictor,
           onToggleDynamics: simulationStore.setDynamicsPredictorEnabled,
+          onUseDynamicsPrior: simulationStore.setUseDynamicsPrior,
+          onForgetDynamicsPrior: simulationStore.clearDynamicsPrior,
           onLoadUniverse: (seed) => simulationStore.loadUniverse(seed),
           onRunGym: (opts) => void simulationStore.runUniverseGym(opts),
         }}
