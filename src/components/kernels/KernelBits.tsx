@@ -63,8 +63,12 @@ export const ProofChecks: React.FC<{ kernel: PublicKernel; compact?: boolean }> 
       />
       <CheckRow
         ok={verified && p.checks.lean}
-        label="Lean codec"
-        detail={verified ? 'Residual codec proved in Q15Bounds.lean' : 'Checked when solved'}
+        label="Codec proved in Lean"
+        detail={
+          verified
+            ? 'The residual codec is proved once in Q15Bounds.lean and built in CI. This kernel itself is not Lean-checked.'
+            : 'Checked when solved'
+        }
       />
     </ul>
   );

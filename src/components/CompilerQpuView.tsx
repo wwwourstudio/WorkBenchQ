@@ -84,7 +84,8 @@ import { OpenQasmExportModal } from './OpenQasmExportModal';
 import { CircuitStepDebugger } from './CircuitStepDebugger';
 import { MobileAccordion, MobileVisualizerFrame } from './mobile/MobilePrimitives';
 
-const BlochSphereModal = lazy(() =>
+import { lazyWithReload } from '../lib/chunkReload.ts';
+const BlochSphereModal = lazyWithReload(() =>
   import('./BlochSphereModal').then((m) => ({ default: m.BlochSphereModal })),
 );
 

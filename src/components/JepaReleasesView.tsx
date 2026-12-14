@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { readReleaseKernelScores } from '../engine/kernelTests.ts';
 import {
   Archive,
   ArrowUpRight,
@@ -364,6 +365,8 @@ export const JepaReleasesView: React.FC<JepaReleasesViewProps> = ({
     );
   };
 
+  // Kernel test pass rate per release, recorded on this device while each release was active.
+  const kernelScores = useMemo(() => readReleaseKernelScores(), [snapshot.activeReleaseId, snapshot.releases.length]);
   const storagePct = Math.min(100, Math.round((snapshot.storageBytesUsed / 524_288) * 100));
   const selectedReleaseIdx = useMemo(
     () => (selectedRelease ? snapshot.releases.findIndex((r) => r.id === selectedRelease.id) : -1),
@@ -617,8 +620,11 @@ export const JepaReleasesView: React.FC<JepaReleasesViewProps> = ({
           <div className="flex flex-col justify-between gap-1.5 px-4 py-3 sm:px-5">
             <div className="flex items-center justify-between gap-2">
               <span className="text-[11px] font-medium text-[#8E94A4]">Backup Vault</span>
-              <span className="font-mono text-[11px] tabular-nums text-[#A5AAB8]">
-                {formatKb(snapshot.storageBytesUsed)} / 512 KB
+              <span
+                className="font-mono text-[11px] tabular-nums text-[#A5AAB8]"
+                title="Size of the genome and release history stored on this device. A backup file can be restored up to 512 KB."
+              >
+                {formatKb(snapshot.storageBytesUsed)} · 512 KB file limit
               </span>
             </div>
             <div className="space-y-1">
@@ -918,6 +924,14 @@ export const JepaReleasesView: React.FC<JepaReleasesViewProps> = ({
                     <div className="mt-2 flex flex-wrap items-center justify-between gap-2 font-mono text-[10.5px] tabular-nums text-[#757B8C]">
                       <span>{formatTimestamp(rel.createdAtMs)}</span>
                       <span>
+                        {kernelScores[rel.id] && (
+                          <span
+                            className="mr-1.5 text-[#A5AAB8]"
+                            title="Solved kernels this release's live model reproduced when it was active (Neural Engine › Guardrails › Kernel tests)"
+                          >
+                            {kernelScores[rel.id].passed}/{kernelScores[rel.id].total} kernels ·
+                          </span>
+                        )}
                         {rel.changeCount} {rel.changeCount === 1 ? 'change' : 'changes'} ·{' '}
                         {rel.integritySha256.slice(0, 8)}
                       </span>

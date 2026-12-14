@@ -73,7 +73,7 @@ const RAIL_GROUPS: Array<{
     name: 'Agents & Proof',
     items: [
       { id: 'neural', label: 'Neural Engine', shortLabel: 'JEPA', shortcutDigit: '7', icon: BrainCircuit, group: 'Agents & Proof' },
-      { id: 'audit', label: 'Audit, Sweeps & CLI', shortLabel: 'Audit', shortcutDigit: '8', icon: ShieldCheck, group: 'Agents & Proof' },
+      { id: 'audit', label: 'Proof, Sweeps & Stress', shortLabel: 'Proof', shortcutDigit: '8', icon: ShieldCheck, group: 'Agents & Proof' },
       { id: 'releases', label: 'Releases & Backups', shortLabel: 'Releases', shortcutDigit: '9', icon: History, group: 'Agents & Proof' },
     ],
   },
