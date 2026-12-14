@@ -65,7 +65,7 @@ export interface AgentArmyMissionControlProps {
     topic?: string;
     domain?: WikiDomainId;
     reportId?: string;
-  }) => Promise<void>;
+  }) => Promise<unknown>;
   /** Saved research reports the army can formalize without any new paid call. */
   reports: Array<{ id: string; title: string; citations: number }>;
   onCancelMission: () => void;

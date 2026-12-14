@@ -475,5 +475,23 @@ export function buildDigest(params: {
     });
   }
 
+  // A healthy library has no conflicts, gaps or stale proofs — but the army
+  // should still have something worth doing. Deepen the thinnest domains.
+  if (missions.length === 0) {
+    const thinnest = [...WIKI_DOMAINS]
+      .map((domain) => ({ domain, n: params.graph.domainCounts[domain] ?? 0 }))
+      .sort((a, b) => a.n - b.n || a.domain.localeCompare(b.domain))
+      .slice(0, 3);
+    for (const { domain, n } of thinnest) {
+      missions.push({
+        id: `dm_deepen_${domain}`,
+        topic: `Prove a sharper bound for ${WIKI_DOMAIN_META[domain].label} than the existing ${n} result(s)`,
+        domain,
+        reason: `Thinnest coverage in the library (${n} article(s)).`,
+        priority: 'normal',
+      });
+    }
+  }
+
   return { windowDays, newPapers, newReports, byDomain, missions, generatedAtMs: now };
 }
