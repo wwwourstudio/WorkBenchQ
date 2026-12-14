@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import type { TileFrame4D } from '../src/types/workbench.ts';
+import type { TileFrame4D } from '../types/workbench.ts';
 import {
   computeSurpriseField,
   decodeFreeWillFrame,
@@ -11,16 +11,16 @@ import {
   pearson,
   spatialNeighbourPairs,
   surpriseTargetIds,
-} from '../src/engine/surpriseSpacetime.ts';
+} from '../engine/surpriseSpacetime.ts';
 import {
   formatUniverseCode,
   generateUniverse,
   gymSeeds,
   parseUniverseCode,
   summarizeGym,
-} from '../src/engine/universeGym.ts';
-import { advanceTilesForTick } from '../src/engine/hybridEngine.ts';
-import { computeReggeCurvature } from '../src/engine/formalMath.ts';
+} from '../engine/universeGym.ts';
+import { advanceTilesForTick } from '../engine/hybridEngine.ts';
+import { computeReggeCurvature } from '../engine/formalMath.ts';
 
 function grid(side: number, miss: (i: number) => number): TileFrame4D[] {
   const tiles: TileFrame4D[] = [];

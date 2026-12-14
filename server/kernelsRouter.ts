@@ -15,8 +15,8 @@ import crypto from 'crypto';
 import express from 'express';
 import fs from 'fs';
 import path from 'path';
-import { ZEPTO_WINDOW, receiptField, type ZeptoEnvelope } from '../src/engine/zeptoWire.ts';
-import { NO_PAYMENT } from '../src/engine/paymentsCore.ts';
+import { ZEPTO_WINDOW, receiptField, type ZeptoEnvelope } from '../engine/zeptoWire.ts';
+import { NO_PAYMENT } from '../engine/paymentsCore.ts';
 import {
   checkKernelProposal,
   cleanKernelText as cleanText,
@@ -32,7 +32,7 @@ import {
   type KernelLicense,
   type KernelTarget,
   type PublicKernel,
-} from '../src/engine/kernelsOfTruth.ts';
+} from '../engine/kernelsOfTruth.ts';
 import type { ZeptoProver } from './zeptoProver.ts';
 
 /** A kernel as stored: the public view plus private fields that never leave the server. */
@@ -311,6 +311,11 @@ export function createKernelsRouter(opts: KernelsRouterOptions): express.Router 
 
   /** Mark yourself as hunting an open kernel; it shows "In progress" while anyone is. */
   router.post('/:id/hunt', limiter, async (req, res) => {
+    const who = await identify(req);
+    if (!who) {
+      res.status(401).json({ error: 'Sign in to hunt a kernel.' });
+      return;
+    }
     const k = await store.get(req.params.id);
     if (!k) {
       res.status(404).json({ error: 'No such kernel.' });
@@ -320,13 +325,7 @@ export function createKernelsRouter(opts: KernelsRouterOptions): express.Router 
       res.status(409).json({ error: 'Already solved.' });
       return;
     }
-    const who = await identify(req);
-    const session = typeof req.headers['x-wb-session-id'] === 'string' ? req.headers['x-wb-session-id'].slice(0, 80) : '';
-    const hunter = who ? `u:${who.uid}` : session ? `s:${sha256(session).slice(0, 24)}` : null;
-    if (!hunter) {
-      res.status(400).json({ error: 'Missing session.' });
-      return;
-    }
+    const hunter = `u:${who.uid}`;
     const t = now();
     for (const [h, seen] of Object.entries(k.hunterSeen)) if (t - seen >= HUNT_TTL_MS) delete k.hunterSeen[h];
     k.hunterSeen[hunter] = t;
@@ -339,6 +338,11 @@ export function createKernelsRouter(opts: KernelsRouterOptions): express.Router 
    * records a new kernel for its fingerprint, or answers `known` when that kernel already exists.
    */
   router.post('/claim', limiter, async (req, res) => {
+    const who = await identify(req);
+    if (!who) {
+      res.status(401).json({ error: 'Sign in to submit a kernel proof.' });
+      return;
+    }
     const { proof, publicSignals, envelope, seq, prevStates, codes, checks } = req.body ?? {};
     const env = parseEnvelope(envelope);
     if (
@@ -392,7 +396,6 @@ export function createKernelsRouter(opts: KernelsRouterOptions): express.Router 
       return;
     }
 
-    const who = await identify(req);
     const secret = crypto.randomBytes(24).toString('base64url');
     const t = now();
     const pct = silentPct(codes);
@@ -424,7 +427,7 @@ export function createKernelsRouter(opts: KernelsRouterOptions): express.Router 
     k.status = 'solved';
     k.solvedBy = 'Anonymous';
     k.solvedAtMs = t;
-    k.solverUid = who?.uid ?? null;
+    k.solverUid = who.uid;
     k.claimSecretHash = sha256(secret);
     k.receiptDigest = digest;
     k.proof = proofSummary;
@@ -439,7 +442,7 @@ export function createKernelsRouter(opts: KernelsRouterOptions): express.Router 
     });
     await store.put(k);
     if (opts.onSolved) await opts.onSolved(k).catch((e) => console.warn('Bounty release failed (the sweep retries):', e instanceof Error ? e.message : e));
-    res.status(201).json({ outcome, kernel: toPublicKernel(k, t), claimSecret: secret, canUseUsername: Boolean(who) });
+    res.status(201).json({ outcome, kernel: toPublicKernel(k, t), claimSecret: secret, canUseUsername: true });
   });
 
   /** The solver picks how they are credited. Username needs the same signed-in user. */

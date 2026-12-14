@@ -5,7 +5,7 @@ import {
   carryOverDynamics,
   createDynamicsPredictor,
   updateDynamicsPredictor,
-} from '../src/engine/dynamicsPredictor.ts';
+} from '../engine/dynamicsPredictor.ts';
 import {
   gymKernelProposal,
   parseGymRecord,
@@ -14,8 +14,8 @@ import {
   summarizeGym,
   transferGainPct,
   type UniverseGymRun,
-} from '../src/engine/universeGym.ts';
-import { checkKernelProposal, proposalSourceTag } from '../src/engine/kernelsOfTruth.ts';
+} from '../engine/universeGym.ts';
+import { checkKernelProposal, proposalSourceTag } from '../engine/kernelsOfTruth.ts';
 
 function trained() {
   let s = createDynamicsPredictor(true);

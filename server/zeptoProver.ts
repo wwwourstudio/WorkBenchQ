@@ -16,7 +16,8 @@ import express from 'express';
 import fs from 'fs';
 import path from 'path';
 import { poseidon4, poseidon5 } from 'poseidon-lite';
-import { applyResidual3 } from '../src/engine/q15.ts';
+import { requireFirebaseUser } from './firebaseAuth.ts';
+import { applyResidual3 } from '../engine/q15.ts';
 import {
   buildWindowInput,
   receiptField,
@@ -24,7 +25,7 @@ import {
   ZEPTO_WINDOW,
   type ZeptoEnvelope,
   type ZeptoTransition,
-} from '../src/engine/zeptoWire.ts';
+} from '../engine/zeptoWire.ts';
 
 
 export class ZeptoBusyError extends Error {
@@ -248,7 +249,9 @@ export function createZeptoRouter(prover: ZeptoProver, limiter: express.RequestH
     res.json(prover.status());
   });
 
-  router.post('/prove', limiter, async (req, res) => {
+  const verifiedAuth = requireFirebaseUser({ requireVerifiedEmail: true });
+
+  router.post('/prove', limiter, verifiedAuth, async (req, res) => {
     const { seq, envelope, transitions } = req.body ?? {};
     const env = parseEnvelope(envelope);
     const ok =
@@ -273,7 +276,7 @@ export function createZeptoRouter(prover: ZeptoProver, limiter: express.RequestH
     }
   });
 
-  router.post('/verify', limiter, async (req, res) => {
+  router.post('/verify', limiter, verifiedAuth, async (req, res) => {
     const { proof, publicSignals, envelope, seq, prevStates, codes } = req.body ?? {};
     const env = parseEnvelope(envelope);
     if (

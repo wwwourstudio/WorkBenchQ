@@ -7,7 +7,7 @@
  * Every money-moving call sends a `PayPal-Request-Id`, so a retried call (network drop, second
  * Cloud Run instance, webhook racing the browser) never charges, refunds or pays twice.
  */
-import type { Cents } from '../../src/engine/paymentsCore.ts';
+import type { Cents } from '../../engine/paymentsCore.ts';
 
 export type PayPalEnv = 'sandbox' | 'live';
 
@@ -122,6 +122,7 @@ export function createPayPalClient(cfg: PayPalConfig, fetchImpl: FetchLike = fet
       method: 'POST',
       headers: { Authorization: `Basic ${basic}`, 'Content-Type': 'application/x-www-form-urlencoded' },
       body: 'grant_type=client_credentials',
+      signal: AbortSignal.timeout(15_000),
     });
     const data = (await res.json().catch(() => ({}))) as { access_token?: string; expires_in?: number };
     if (!res.ok || !data.access_token) {
@@ -142,6 +143,7 @@ export function createPayPalClient(cfg: PayPalConfig, fetchImpl: FetchLike = fet
       method,
       headers,
       body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body),
+      signal: AbortSignal.timeout(15_000),
     });
     if (res.status === 401) token = null;
     const text = await res.text();

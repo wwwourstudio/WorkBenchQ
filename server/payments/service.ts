@@ -22,12 +22,12 @@ import {
   splitProRata,
   type Cents,
   type EscrowState,
-} from '../../src/engine/paymentsCore.ts';
-import { computeCustomBundlePricing, QPU_SYSTEM_BY_ID } from '../../src/engine/qpuCatalogAndPricing.ts';
-import { costForShots, MAX_SHOTS_PER_ORDER, spotAllInPer1kCents } from '../../src/engine/qpuMarket.ts';
-import { PAYG_TOKEN_PACKS, TIER_DEFINITIONS } from '../../src/config/tiers.ts';
-import type { BillingCycle, QpuCatalogSystem, SubscriptionTier } from '../../src/types/workbench.ts';
-import type { KernelBounty } from '../../src/engine/kernelsOfTruth.ts';
+} from '../../engine/paymentsCore.ts';
+import { computeCustomBundlePricing, QPU_SYSTEM_BY_ID } from '../../engine/qpuCatalogAndPricing.ts';
+import { costForShots, MAX_SHOTS_PER_ORDER, spotAllInPer1kCents } from '../../engine/qpuMarket.ts';
+import { PAYG_TOKEN_PACKS, TIER_DEFINITIONS } from '../../config/tiers.ts';
+import type { BillingCycle, QpuCatalogSystem, SubscriptionTier } from '../../types/workbench.ts';
+import type { KernelBounty } from '../../engine/kernelsOfTruth.ts';
 import type { KernelStore, StoredKernel } from '../kernelsRouter.ts';
 import { PayPalError, type CaptureResult, type OrderLine, type PayPalClient } from './paypalClient.ts';
 import { AlreadyExists, COL, type PayStore, type Tx } from './store.ts';

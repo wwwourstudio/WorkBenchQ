@@ -92,11 +92,26 @@ export function applyScopedCors(req: express.Request, res: express.Response): vo
   const configuredAppUrl = process.env.APP_URL?.trim().replace(/\/+$/, '');
   if (configuredAppUrl) allowedOrigins.add(configuredAppUrl);
 
-  if (origin && allowedOrigins.has(origin.replace(/\/+$/, ''))) {
-    res.setHeader('Access-Control-Allow-Origin', origin);
+  const reqHost = (req.header('x-forwarded-host') ?? req.header('host') ?? '').split(',')[0].trim().toLowerCase();
+  const normalizedOrigin = origin ? origin.replace(/\/+$/, '') : '';
+  let matchesHost = false;
+  if (normalizedOrigin && reqHost) {
+    try {
+      const parsed = new URL(normalizedOrigin);
+      const originHost = parsed.host.toLowerCase();
+      if (originHost === reqHost && (parsed.protocol === 'https:' || parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1')) {
+        matchesHost = true;
+      }
+    } catch {
+      matchesHost = false;
+    }
+  }
+
+  if (normalizedOrigin && (allowedOrigins.has(normalizedOrigin) || matchesHost)) {
+    res.setHeader('Access-Control-Allow-Origin', origin!);
     res.setHeader('Vary', 'Origin');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-WB-Session-Id');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-WB-Session-Id');
   }
 }
 
