@@ -1,5 +1,5 @@
 import React from 'react';
-import { ArrowUp, Check, Clock, ListTodo, Loader2, Play, RefreshCw, Trash2, X } from 'lucide-react';
+import { ArrowUp, Check, Clock, Coins, ListTodo, Loader2, Play, RefreshCw, Trash2, X } from 'lucide-react';
 import { Button, Disclosure, EmptyState, Panel, PanelHeader, Segmented, Stat, StatRow, StatusPill } from './neural/NeuralUi';
 import {
   MISSION_CADENCE_LABEL,
@@ -15,6 +15,8 @@ const SOURCE_LABEL: Record<QueuedMission['source'], string> = {
   gap: 'Coverage gap',
   manual: 'Queued',
   auto: 'Auto',
+  kernel: 'Open kernel',
+  mastery: 'Mastery 100',
 };
 
 function formatCountdown(seconds: number): string {
@@ -31,6 +33,8 @@ export interface MissionQueuePanelProps {
   onSetCadence: (cadence: MissionCadence) => void;
   onToggleAutoRefill: () => void;
   onRefillFromDigest: () => void;
+  /** Pull open kernels and Mastery 100 bounties in as missions. */
+  onPullBounties?: () => void;
   onRunNext: () => void;
   onPromote: (id: string) => void;
   onRemove: (id: string) => void;
@@ -45,6 +49,7 @@ export const MissionQueuePanel: React.FC<MissionQueuePanelProps> = ({
   onSetCadence,
   onToggleAutoRefill,
   onRefillFromDigest,
+  onPullBounties,
   onRunNext,
   onPromote,
   onRemove,
@@ -100,6 +105,16 @@ export const MissionQueuePanel: React.FC<MissionQueuePanelProps> = ({
           <Button size="sm" icon={<RefreshCw className="h-3.5 w-3.5" />} onClick={onRefillFromDigest}>
             Fill digest
           </Button>
+          {onPullBounties && (
+            <Button
+              size="sm"
+              icon={<Coins className="h-3.5 w-3.5" />}
+              onClick={onPullBounties}
+              title="Queue open Kernels of Truth and Mastery 100 capabilities that have a bounty behind them"
+            >
+              Take bounties
+            </Button>
+          )}
         </div>
 
         <StatRow cols={3}>
@@ -157,7 +172,14 @@ export const MissionQueuePanel: React.FC<MissionQueuePanelProps> = ({
                     </span>
                   </div>
                   <div className="flex shrink-0 items-center gap-1">
-                    {m.priority === 'high' && <StatusPill tone="warning">High</StatusPill>}
+                    {m.bountyCents ? (
+                      // The money already says this one matters, so no "High" beside it.
+                      <StatusPill tone="positive">
+                        ${(m.bountyCents / 100).toFixed(m.bountyCents % 100 === 0 ? 0 : 2)}
+                      </StatusPill>
+                    ) : (
+                      m.priority === 'high' && <StatusPill tone="warning">High</StatusPill>
+                    )}
                     {m.state === 'queued' && (
                       <>
                         <button

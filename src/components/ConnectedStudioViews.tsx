@@ -134,6 +134,7 @@ export const ConnectedTopBar: React.FC<{
   onOpenAuth: (mode: 'signin' | 'signup') => void;
   onSignOut: () => void;
   onOpenPricing: () => void;
+  onOpenAgentArmy?: () => void;
 }> = ({
   onSelectTab,
   activeMesh,
@@ -145,6 +146,7 @@ export const ConnectedTopBar: React.FC<{
   onOpenAuth,
   onSignOut,
   onOpenPricing,
+  onOpenAgentArmy,
 }) => {
   const localFleetNodes = useSimSelector((s) => s.localFleetNodes);
   const fleetNodes = activeMesh ? meshNodes : localFleetNodes;
@@ -162,6 +164,7 @@ export const ConnectedTopBar: React.FC<{
       onOpenAuth={onOpenAuth}
       onSignOut={onSignOut}
       onOpenPricing={onOpenPricing}
+      onOpenAgentArmy={onOpenAgentArmy}
     />
   );
 };

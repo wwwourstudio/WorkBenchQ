@@ -26,6 +26,7 @@ import {
   type QuantumMasteryEra,
 } from '../../engine/quantumMasteryCatalog';
 import { totalPledgedCents, type PublicKernel } from '../../engine/kernelsOfTruth.ts';
+import { matchCapabilityToKernel } from '../../engine/armyMissionSources.ts';
 import { formatUsdShort } from '../../engine/paymentsCore.ts';
 import type { MasteryLaunchTarget } from '../MasteryCatalogStage';
 
@@ -53,53 +54,6 @@ interface CapabilityMatch {
   status: MasteryStatus;
   matchedKernel: PublicKernel | null;
   bountyCents: number;
-}
-
-/**
- * Deterministically links live Kernels of Truth (solved proofs & active bounties)
- * to the 100 Mastery capabilities by capability tag/number, title, or strong keyword overlap.
- */
-function matchCapabilityToKernel(
-  cap: QuantumMasteryCapability,
-  kernels: PublicKernel[],
-): PublicKernel | null {
-  const numTag = `mastery-${cap.number}`;
-  const numTagPadded = `mastery-${String(cap.number).padStart(2, '0')}`;
-  const capIdLower = cap.id.toLowerCase();
-  const titleWords = cap.title
-    .toLowerCase()
-    .split(/[^a-z0-9]+/)
-    .filter((w) => w.length >= 4);
-  const kwLower = cap.keywords.map((k) => k.toLowerCase()).filter((k) => k.length >= 4);
-
-  let best: { kernel: PublicKernel; score: number } | null = null;
-
-  for (const k of kernels) {
-    const tagsLower = k.tags.map((t) => t.toLowerCase());
-    if (
-      tagsLower.includes(numTag) ||
-      tagsLower.includes(numTagPadded) ||
-      tagsLower.includes(capIdLower)
-    ) {
-      return k;
-    }
-    const hay = `${k.title} ${k.statement} ${tagsLower.join(' ')}`.toLowerCase();
-    if (hay.includes(`#${String(cap.number).padStart(2, '0')}`) && hay.includes(titleWords[0] ?? '')) {
-      return k;
-    }
-
-    let score = 0;
-    for (const w of titleWords) {
-      if (hay.includes(w)) score += 2;
-    }
-    for (const kw of kwLower) {
-      if (hay.includes(kw)) score += 2;
-    }
-    if (score >= 6 && (!best || score > best.score || (score === best.score && k.status === 'solved'))) {
-      best = { kernel: k, score };
-    }
-  }
-  return best?.kernel ?? null;
 }
 
 export const Mastery100KernelsGrid: React.FC<Mastery100KernelsGridProps> = ({

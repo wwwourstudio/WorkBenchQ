@@ -55,6 +55,13 @@ import {
 import type { MasteryLaunchTarget } from './components/MasteryCatalogStage';
 import { auth, googleProvider } from './lib/firebase';
 import { createSecureId, createSecureJoinCode } from './lib/cryptoRandom';
+import { agentArmyRunner } from './engine/agentArmyRunner.ts';
+import { createMissionExecutor } from './engine/armyCampaign.ts';
+import {
+  missionsFromKernels,
+  missionsFromMasteryBounties,
+} from './engine/armyMissionSources.ts';
+import { listKernels } from './services/kernelsService.ts';
 import { getWorkbenchSessionId } from './lib/sessionId';
 import {
   cancelUserMembership,
@@ -2205,6 +2212,64 @@ export default function App() {
     [firebaseUser?.uid, accountVerified],
   );
 
+  // Kept in refs so the army's campaign runner, registered once, always calls
+  // the current versions without being torn down and rebuilt.
+  const firebaseUserRef = useRef(firebaseUser);
+  firebaseUserRef.current = firebaseUser;
+  const handlePublishWikiPaperRef = useRef(handlePublishWikiPaper);
+  handlePublishWikiPaperRef.current = handlePublishWikiPaper;
+  const showToastRef = useRef(showToast);
+  showToastRef.current = showToast;
+
+  /**
+   * The Agent Army runs app-wide, not inside the Knowledge Studio page: register
+   * the campaign runner once so a queued mission keeps going wherever the person
+   * navigates. Everything it calls is local — no cloud model in this loop.
+   */
+  useEffect(() => {
+    agentArmyRunner.registerExecutor(
+      createMissionExecutor({
+        getOwnerId: () => firebaseUserRef.current?.uid ?? 'local_lean_wiki',
+        getPapers: () => wikiPapersRef.current,
+        getReports: () => savedReportsRef.current,
+        getSim: () => {
+          const sim = simulationStore.getState();
+          return {
+            envelope: sim.envelope,
+            jepaState: sim.jepaState,
+            fabric: sim.agentJepaFabric,
+            latestReport: sim.latestReport,
+          };
+        },
+        onTeachJepa: simulationStore.teachJepaFromWikiPaper,
+        publishPaper: (paper) => handlePublishWikiPaperRef.current(paper),
+        showToast: (msg) => showToastRef.current(msg),
+      }),
+    );
+  }, []);
+
+  /**
+   * Open kernels and Mastery 100 capabilities with a bounty behind them are real
+   * unsolved problems the app already tracks, so the army takes them as work.
+   * Nothing here claims a bounty: it only tries to prove the statement.
+   */
+  useEffect(() => {
+    const pull = async () => {
+      const { queue } = agentArmyRunner.getSnapshot();
+      if (queue.cadence === 'off' || !queue.autoRefill) return;
+      try {
+        const kernels = await listKernels();
+        agentArmyRunner.addSourcedMissions(missionsFromMasteryBounties(kernels), 'mastery');
+        agentArmyRunner.addSourcedMissions(missionsFromKernels(kernels), 'kernel');
+      } catch {
+        // hub unreachable; the digest still keeps the queue fed
+      }
+    };
+    void pull();
+    const timer = window.setInterval(pull, 10 * 60 * 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
   const handleOpenKnowledgeStudio = useCallback(
     (opts: {
       stage?: KnowledgeStudioStage;
@@ -2588,6 +2653,7 @@ export default function App() {
         }}
         onSignOut={() => void handleSignOut()}
         onOpenPricing={() => setPricingOpen(true)}
+        onOpenAgentArmy={() => handleOpenKnowledgeStudio({ stage: 'army' })}
       />
 
       {syncErrorMsg && (
