@@ -15,39 +15,15 @@ import { Button, Disclosure, EmptyState, Panel, PanelHeader, Segmented, Stat, St
 import type { WikiDomainId, WikiPaperDoc } from '../types/workbench';
 import { WIKI_DOMAIN_META, WIKI_DOMAINS } from '../engine/leanWikiEngine';
 
-export type MissionTargetMode = 'weakest' | 'topic' | 'rna' | 'report';
-
-export type MissionStepId = 'scope' | 'research' | 'formalize' | 'verify' | 'distill' | 'file';
-
-export interface MissionStepState {
-  id: MissionStepId;
-  label: string;
-  detail: string;
-  status: 'pending' | 'running' | 'done' | 'failed' | 'skipped';
-  result?: string;
-}
-
-export const MISSION_STEPS: Array<{ id: MissionStepId; label: string; detail: string }> = [
-  { id: 'scope', label: 'Pick target', detail: 'Choose weakest domain or typed topic.' },
-  { id: 'research', label: 'Gather evidence', detail: 'Pull related theorems & prior reports.' },
-  { id: 'formalize', label: 'Draft proof', detail: 'Write Pure Lean 4 Core theorem + witness.' },
-  { id: 'verify', label: 'Verify Tier-1', detail: 'Compile, auto-repair, reject any sorry.' },
-  { id: 'distill', label: 'Train JEPA', detail: 'Distill verified proof into Q15 weights.' },
-  { id: 'file', label: 'File to Wiki', detail: 'Publish article & link into library.' },
-];
-
-export interface MissionRunRecord {
-  id: string;
-  startedAtMs: number;
-  targetLabel: string;
-  outcome: 'published' | 'quarantined';
-  theoremName?: string;
-  paperId?: string;
-  generation?: number;
-  oodBefore?: number;
-  oodAfter?: number;
-  durationMs: number;
-}
+// One definition of a campaign and its steps, shared with the app-level runner.
+export {
+  MISSION_STEPS,
+  type MissionRunRecord,
+  type MissionStepId,
+  type MissionStepState,
+  type MissionTargetMode,
+} from '../engine/agentArmyRunner.ts';
+import { MISSION_STEPS, type MissionRunRecord, type MissionStepState, type MissionTargetMode } from '../engine/agentArmyRunner.ts';
 
 export interface AgentArmyMissionControlProps {
   running: boolean;

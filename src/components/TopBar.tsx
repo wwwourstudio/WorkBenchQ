@@ -2,6 +2,7 @@ import React from 'react';
 import { LogOut, Network, Plug, Settings } from 'lucide-react';
 import { NavTab, UserProfileDoc } from '../types/workbench';
 import { TIER_DEFINITIONS } from '../config/tiers';
+import { AgentArmyStatusChip } from './AgentArmyStatusChip';
 import { WorkBenchWordmark } from './WorkBenchLogo';
 
 interface TopBarProps {
@@ -15,6 +16,8 @@ interface TopBarProps {
   onOpenAuth: (mode: 'signin' | 'signup') => void;
   onSignOut: () => void;
   onOpenPricing: () => void;
+  /** Opens the Agent Army stage from the army status chip. */
+  onOpenAgentArmy?: () => void;
 }
 
 export const TopBar: React.FC<TopBarProps> = ({
@@ -28,6 +31,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onOpenAuth,
   onSignOut,
   onOpenPricing,
+  onOpenAgentArmy,
 }) => {
   const tierName = userProfile ? TIER_DEFINITIONS[userProfile.tier].name : 'Plans';
 
@@ -43,6 +47,7 @@ export const TopBar: React.FC<TopBarProps> = ({
         </button>
 
         <div className="flex items-center gap-2 sm:gap-3.5 shrink-0">
+          <AgentArmyStatusChip onOpen={onOpenAgentArmy} />
           {userProfile && (
             <>
               <button

@@ -105,33 +105,21 @@ import {
   useKnowledgeResearchSnapshot,
   wikiPaperToAttachment,
 } from '../engine/knowledgeBridge';
-import {
-  AgentArmyMissionControl,
-  MISSION_STEPS,
-  type MissionRunRecord,
-  type MissionStepState,
-  type MissionTargetMode,
-} from './AgentArmyMissionControl';
+import { AgentArmyMissionControl } from './AgentArmyMissionControl';
 import { KnowledgeRnaLabView } from './KnowledgeRnaLabView';
 import { KnowledgeMapPanel } from './KnowledgeMapPanel';
+import {
+  agentArmyRunner,
+  useAgentArmyRunner,
+  type MissionTargetMode,
+} from '../engine/agentArmyRunner.ts';
 import { MissionQueuePanel } from './MissionQueuePanel';
 import {
-  clearFinishedMissions,
-  describeSchedule,
-  enqueueMission,
-  loadMissionQueue,
-  markMissionFinished,
-  markMissionRunning,
-  MISSION_CADENCE_LABEL,
-  type MissionCadence,
-  type MissionQueueState,
-  type MissionSource,
-  nextQueuedMission,
-  promoteMission,
-  refillFromDigest,
-  removeMission,
-  saveMissionQueue,
-} from '../engine/missionQueueEngine';
+  missionsFromKernels,
+  missionsFromMasteryBounties,
+} from '../engine/armyMissionSources.ts';
+import { listKernels } from '../services/kernelsService.ts';
+import { MISSION_CADENCE_LABEL, type MissionSource } from '../engine/missionQueueEngine';
 import {
   assessStaleness,
   buildDigest,
@@ -150,7 +138,6 @@ import { WikiAgentArmyPanel } from './WikiAgentArmyPanel';
 import { MobileBottomSheet } from './mobile/MobilePrimitives';
 
 import { verificationLabel } from '../lib/verificationLabel';
-const MISSION_HISTORY_KEY = 'workbench_agent_army_missions_v1';
 
 export interface KnowledgeStudioViewProps {
   papers: WikiPaperDoc[];
@@ -333,27 +320,13 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
   const [studioRunning, setStudioRunning] = useState<boolean>(false);
   const [studioResult, setStudioResult] = useState<LeanCompileRepairResponse | null>(null);
 
-  // Agent Army mission control state
-  const [missionSteps, setMissionSteps] = useState<MissionStepState[]>(() =>
-    MISSION_STEPS.map((m) => ({ ...m, status: 'pending' as const })),
-  );
-  const [missionRunning, setMissionRunning] = useState(false);
-  const missionRunningRef = useRef(false);
-  // Campaign history is kept on this device so it survives a reload.
-  const [missionHistory, setMissionHistory] = useState<MissionRunRecord[]>(() => {
-    try {
-      const raw = JSON.parse(window.localStorage.getItem(MISSION_HISTORY_KEY) ?? '[]') as MissionRunRecord[];
-      return Array.isArray(raw) ? raw.slice(0, 50) : [];
-    } catch {
-      return [];
-    }
-  });
-  const missionCancelRef = useRef(false);
-
-  // Standing work list the army drains unattended.
-  const [queue, setQueue] = useState<MissionQueueState>(() => loadMissionQueue());
-  const [queueTick, setQueueTick] = useState(0);
-  const queueRef = useRef(queue);
+  // Agent Army mission control. The army lives at app level now, so a campaign
+  // keeps running after you leave this page: this page reads and drives it.
+  const runner = useAgentArmyRunner();
+  const { queue, schedule } = runner;
+  const missionSteps = runner.steps;
+  const missionRunning = runner.running;
+  const missionHistory = runner.history;
 
   // RNA Lab state
   const [rnaCertifying, setRnaCertifying] = useState(false);
@@ -529,13 +502,6 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
     [papers, savedReports, knowledgeGraph, staleness],
   );
 
-  // Recomputed every second while the queue is armed, so the countdown moves.
-  const schedule = useMemo(
-    () => describeSchedule(queue),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [queue, queueTick],
-  );
-
   const activeClaims = useMemo(
     () => (activePaper ? scoreClaims(activePaper, research.session?.citations ?? []) : []),
     [activePaper, research.session?.citations],
@@ -664,16 +630,9 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
     ],
   );
 
-  // --- Agent Army: one campaign, end to end, on local agents only ---
-  const setStep = useCallback(
-    (id: string, status: MissionStepState['status'], result?: string) => {
-      setMissionSteps((prev) =>
-        prev.map((st) => (st.id === id ? { ...st, status, result: result ?? st.result } : st)),
-      );
-    },
-    [],
-  );
+  // --- Agent Army: the campaign itself runs app-wide (see engine/armyCampaign) ---
 
+  /** Start a campaign now. Resolves with the filed paper, or null if quarantined. */
   const runMission = useCallback(
     async (opts: {
       mode: MissionTargetMode;
@@ -681,207 +640,50 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
       domain?: WikiDomainId;
       reportId?: string;
     }) => {
-      if (missionRunning || draftingRef.current) return null;
-      missionCancelRef.current = false;
-      setMissionRunning(true);
-      setMissionSteps(MISSION_STEPS.map((m) => ({ ...m, status: 'pending' as const })));
-      const startedAtMs = Date.now();
-
-      const targetDomain =
-        opts.domain ??
-        (opts.mode === 'weakest'
-          ? selectWeakestWikiDomain(papers).domain
-          : opts.mode === 'rna'
-          ? ('materials_lattice' as WikiDomainId)
-          : undefined);
+      if (draftingRef.current) return null;
+      const label =
+        opts.mode === 'rna' && rnaDesignLabel
+          ? rnaDesignLabel
+          : opts.mode === 'report'
+          ? savedReports.find((r) => r.id === opts.reportId)?.title
+          : opts.topic;
       const topic =
-        opts.mode === 'topic'
-          ? opts.topic
-          : opts.mode === 'rna' && rnaDesignLabel
+        opts.mode === 'rna' && rnaDesignLabel
           ? `Stability and fidelity bounds for the synthetic RNA construct "${rnaDesignLabel}"`
-          : undefined;
-      const sourceReport =
-        opts.mode === 'report'
-          ? savedReports.find((r) => r.id === opts.reportId) ?? savedReports[0] ?? null
-          : null;
-      const targetLabel =
-        opts.mode === 'report'
-          ? sourceReport?.title ?? 'saved report'
-          : opts.mode === 'topic'
-          ? opts.topic ?? 'custom topic'
-          : opts.mode === 'rna'
-          ? rnaDesignLabel ?? 'RNA construct'
-          : WIKI_DOMAIN_META[(targetDomain ?? 'quantum_control') as WikiDomainId].label;
-
-      const cancelled = () => missionCancelRef.current;
-      const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
-      try {
-        setStep('scope', 'running');
-        await pause(240);
-        const activeDivisions = army.divisions.filter((d) => d.active).length;
-        setStep(
-          'scope',
-          'done',
-          `${targetLabel} · ${activeDivisions} division(s), ${army.totalUnitsDeployed} units assigned.`,
-        );
-        if (cancelled()) return null;
-
-        setStep('research', 'running');
-        await pause(260);
-        const related = papers.slice(0, 40).filter((p) => (targetDomain ? p.domain === targetDomain : true));
-        setStep(
-          'research',
-          'done',
-          sourceReport
-            ? `Reusing "${sourceReport.title.slice(0, 60)}" with ${sourceReport.citations?.length ?? 0} source(s) — no new paid call.`
-            : `${related.length} related verified theorem(s) and ${savedReports.length} saved report(s) loaded as priors.`,
-        );
-        if (cancelled()) return null;
-
-        setStep('formalize', 'running', 'Synthesizing a Pure Lean 4 Core candidate…');
-        setStep('verify', 'running', 'Compiling with CEGIS auto-repair…');
-
-        let paper: WikiPaperDoc | null = null;
-        if (sourceReport) {
-          // Formalize research that already exists locally: no new paid call.
-          const result = await formalizeSourceToWikiPaper({
-            ownerId: userProfile?.uid ?? 'local_lean_wiki',
-            title: sourceReport.title,
-            prompt: sourceReport.prompt,
-            markdown: sourceReport.reportMarkdown,
-            citations: sourceReport.citations ?? [],
-            codeSteps: [],
-            envelope,
-            jepaState,
-            fabric,
-            latestReport,
-            existingPaperCount: papers.length,
-            onTeachJepa,
-          });
-          if (result.paper) {
-            await onPublishPaper(result.paper);
-            markCertified(result.paper.id);
-            setLineage(linkReportToWikiPaper(sourceReport.id, result.paper.id));
-            setArmy((prev) =>
-              recordArmyTrainingCycle({
-                army: prev,
-                paper: result.paper!,
-                teachResult: result.teachResult,
-                mode: 'full_campaign',
-              }),
-            );
-            paper = result.paper;
-          }
-        } else {
-          paper = await triggerAutonomousPaperWrite({
-            topic,
-            domainOverride: targetDomain as WikiDomainId | undefined,
-            exerciseAutoRepair: true,
-            silent: true,
-          });
-        }
-
-        if (!paper) {
-          setStep('formalize', 'done', 'Candidate drafted.');
-          setStep('verify', 'failed', 'Tier-1 gate rejected the proof. Nothing was published.');
-          setStep('distill', 'skipped', 'Skipped — no verified proof to distill.');
-          setStep('file', 'skipped', 'Skipped — nothing to file.');
-          setMissionHistory((prev) =>
-            [
-              {
-                id: `m_${startedAtMs}`,
-                startedAtMs,
-                targetLabel,
-                outcome: 'quarantined' as const,
-                durationMs: Date.now() - startedAtMs,
-              },
-              ...prev,
-            ].slice(0, 50),
-          );
-          onShowToast('Campaign quarantined by the Lean 4 Tier-1 gate.');
-          return null;
-        }
-
-        setStep('formalize', 'done', `Drafted \`${paper.theoremName}\` with a concrete witness.`);
-        setStep(
-          'verify',
-          'done',
-          `${verificationLabel(paper.compilerMode).short} after ${paper.repairIterations} repair pass${paper.repairIterations === 1 ? '' : 'es'}.`,
-        );
-        setStep(
-          'distill',
-          'done',
-          `JEPA trained to Gen #${paper.jepaGeneration} · OOD ${paper.jepaOodBeforeQ15} → ${paper.jepaOodAfterQ15} Q15.`,
-        );
-        setStep('file', 'done', `Filed to the Verified Wiki and indexed in the library.`);
-
-        setMissionHistory((prev) =>
-          [
-            {
-              id: `m_${startedAtMs}`,
-              startedAtMs,
-              targetLabel,
-              outcome: 'published' as const,
-              theoremName: paper.theoremName,
-              paperId: paper.id,
-              generation: paper.jepaGeneration,
-              oodBefore: paper.jepaOodBeforeQ15,
-              oodAfter: paper.jepaOodAfterQ15,
-              durationMs: Date.now() - startedAtMs,
-            },
-            ...prev,
-          ].slice(0, 50),
-        );
-        onShowToast(`Campaign published "${paper.theoremName}" (Gen #${paper.jepaGeneration})`);
-        return paper;
-      } finally {
-        setMissionRunning(false);
-        missionCancelRef.current = false;
-      }
+          : opts.topic;
+      return agentArmyRunner.runMission({ ...opts, topic, label });
     },
-    [
-      missionRunning,
-      papers,
-      army.divisions,
-      army.totalUnitsDeployed,
-      rnaDesignLabel,
-      savedReports,
-      userProfile?.uid,
-      envelope,
-      jepaState,
-      fabric,
-      latestReport,
-      onTeachJepa,
-      onPublishPaper,
-      markCertified,
-      setStep,
-      triggerAutonomousPaperWrite,
-      onShowToast,
-    ],
+    [rnaDesignLabel, savedReports],
   );
 
-  /**
-   * Take the next item off the standing work list and run it. Returns true when
-   * a mission was actually started, so the scheduler knows whether to wait.
-   */
+  /** Take the next item off the standing work list and run it. */
   const runNextQueuedMission = useCallback(async () => {
-    if (missionRunning || draftingRef.current) return false;
-    const next = nextQueuedMission(queueRef.current);
-    if (!next) return false;
-    setQueue((prev) => markMissionRunning(prev, next.id));
-    const paper = await runMission({ mode: 'topic', topic: next.topic, domain: next.domain });
-    setQueue((prev) =>
-      markMissionFinished(prev, next.id, {
-        published: Boolean(paper),
-        theoremName: paper?.theoremName,
-        paperId: paper?.id,
-      }),
-    );
-    return true;
-  }, [missionRunning, runMission]);
+    if (draftingRef.current) return false;
+    return agentArmyRunner.runNext();
+  }, []);
 
-  /** Put a topic on the standing work list, and start it right away if idle. */
+  /**
+   * Take the open problems the app already tracks — Kernels of Truth with a
+   * bounty behind them, and Mastery 100 capabilities nobody has solved — as
+   * work. This queues the statements only; it claims no bounty.
+   */
+  const pullBountyMissions = useCallback(async () => {
+    try {
+      const kernels = await listKernels();
+      const added =
+        agentArmyRunner.addSourcedMissions(missionsFromMasteryBounties(kernels), 'mastery') +
+        agentArmyRunner.addSourcedMissions(missionsFromKernels(kernels), 'kernel');
+      onShowToast(
+        added > 0
+          ? `Queued ${added} open problem${added === 1 ? '' : 's'} from Kernels of Truth.`
+          : 'Nothing new \u2014 every open bounty is already queued.',
+      );
+    } catch {
+      onShowToast('Could not reach the Kernels of Truth hub.');
+    }
+  }, [onShowToast]);
+
+  /** Put a topic on the standing work list. */
   const queueMission = useCallback(
     (
       topic: string,
@@ -890,7 +692,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
       priority: 'high' | 'normal',
       source: MissionSource,
     ) => {
-      setQueue((prev) => enqueueMission(prev, { topic, domain, reason, priority, source }));
+      agentArmyRunner.enqueue({ topic, domain, reason, priority, source });
       onShowToast('Queued for the army.');
     },
     [onShowToast],
@@ -1026,22 +828,12 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
   );
 
   // --- Side effects (all hooks unconditionally at top level before handlers) ---
-  useEffect(() => {
-    missionRunningRef.current = missionRunning;
-  }, [missionRunning]);
 
+  // The runner tops the queue up from the digest on its own, so it needs the
+  // digest this page computes. Queue state and history are persisted there.
   useEffect(() => {
-    try {
-      window.localStorage.setItem(MISSION_HISTORY_KEY, JSON.stringify(missionHistory.slice(0, 50)));
-    } catch {
-      /* storage full or blocked */
-    }
-  }, [missionHistory]);
-
-  useEffect(() => {
-    queueRef.current = queue;
-    saveMissionQueue(queue);
-  }, [queue]);
+    agentArmyRunner.setDigest(digest);
+  }, [digest]);
 
   useEffect(() => {
     saveAgentArmyState(army);
@@ -1071,28 +863,6 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
     copilotEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
   }, [chatMessages.length, localMessages.length, research.followups.length, copilotMode]);
 
-  // One heartbeat drives both the countdown and the unattended runs.
-  useEffect(() => {
-    if (queue.cadence === 'off') return;
-    const timer = window.setInterval(() => {
-      setQueueTick((t) => t + 1);
-      const state = queueRef.current;
-      if (state.cadence === 'off') return;
-      if (missionRunningRef.current || draftingRef.current) return;
-      const due = describeSchedule(state);
-      if (!due.dueNow) return;
-      void runNextQueuedMission();
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, [queue.cadence, runNextQueuedMission]);
-
-  // Top the queue back up from the digest once it drains, when asked to.
-  useEffect(() => {
-    if (!queue.autoRefill || queue.cadence === 'off') return;
-    if (queue.missions.some((m) => m.state === 'queued' || m.state === 'running')) return;
-    if (digest.missions.length === 0) return;
-    setQueue((prev) => refillFromDigest(prev, digest));
-  }, [queue.autoRefill, queue.cadence, queue.missions, digest]);
 
   // Optional auto-evolve timer
   useEffect(() => {
@@ -3470,7 +3240,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
                       queueMission(topic, domain, 'Queued from Mission Control', 'normal', 'manual');
                     }}
                     onCancelMission={() => {
-                      missionCancelRef.current = true;
+                      agentArmyRunner.cancelRunning();
                       onShowToast('Campaign will stop after the current step.');
                     }}
                     onOpenPaper={(paperId) => {
@@ -3497,28 +3267,27 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
                     schedule={schedule}
                     running={missionRunning}
                     onSetCadence={(cadence) => {
-                      setQueue((prev) => ({ ...prev, cadence, lastRunAtMs: Date.now() }));
+                      agentArmyRunner.setCadence(cadence);
                       onShowToast(
                         cadence === 'off'
                           ? 'Standing work list paused.'
                           : `Army will pick up queued work: ${MISSION_CADENCE_LABEL[cadence].toLowerCase()}.`,
                       );
                     }}
-                    onToggleAutoRefill={() => setQueue((prev) => ({ ...prev, autoRefill: !prev.autoRefill }))}
+                    onToggleAutoRefill={() => agentArmyRunner.toggleAutoRefill()}
                     onRefillFromDigest={() => {
-                      const next = refillFromDigest(queueRef.current, digest);
-                      const added = next.missions.length - queueRef.current.missions.length;
-                      setQueue(next);
+                      const added = agentArmyRunner.refillFromDigest(digest);
                       onShowToast(
                         added > 0
                           ? `Queued ${added} mission${added === 1 ? '' : 's'} from the digest.`
                           : 'Nothing new to queue \u2014 the digest is already covered.',
                       );
                     }}
+                    onPullBounties={() => void pullBountyMissions()}
                     onRunNext={() => void runNextQueuedMission()}
-                    onPromote={(id) => setQueue((prev) => promoteMission(prev, id))}
-                    onRemove={(id) => setQueue((prev) => removeMission(prev, id))}
-                    onClearFinished={() => setQueue((prev) => clearFinishedMissions(prev))}
+                    onPromote={(id) => agentArmyRunner.promote(id)}
+                    onRemove={(id) => agentArmyRunner.remove(id)}
+                    onClearFinished={() => agentArmyRunner.clearFinished()}
                     onOpenPaper={(paperId) => {
                       onSelectPaperId(paperId);
                       onChangeStage('article');
