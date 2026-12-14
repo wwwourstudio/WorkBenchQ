@@ -97,7 +97,8 @@ export function updateDynamicsPredictor(state: DynamicsPredictorState, rawMiss: 
   const historyFits = state.history.length === PREDICTOR_ORDER && state.history.every((h) => h.length === n);
   const nextHistory = [[...rawMiss], ...state.history.filter((h) => h.length === n)].slice(0, PREDICTOR_ORDER);
   if (!historyFits) {
-    return { ...state, history: nextHistory, samples: 0 };
+    // Keep the sample count: 0 for a fresh predictor, the prior's count after carryOverDynamics.
+    return { ...state, history: nextHistory };
   }
   const lam = PREDICTOR_FORGET;
   const xtx = state.xtx.map((v) => v * lam);
@@ -151,4 +152,24 @@ export function learnedPeriodTicks(state: DynamicsPredictorState): number | null
   if (disc >= 0) return null;
   const omega = Math.atan2(Math.sqrt(-disc) / 2, -b / 2);
   return omega > 1e-3 ? Number(((2 * Math.PI) / omega).toFixed(1)) : null;
+}
+
+/** Weight the carried-over normal equations keep, so a new universe's own data soon dominates. */
+export const CARRY_OVER_WEIGHT = 0.3;
+
+/**
+ * Start a new universe from what earlier universes taught: keep the learned recurrence as a
+ * prior (down-weighted normal equations), drop the per-tile history (different tiles, different
+ * universe). Forecasts start as soon as three ticks of history exist, using the prior instead
+ * of waiting for this universe to fit from zero.
+ */
+export function carryOverDynamics(trained: DynamicsPredictorState): DynamicsPredictorState {
+  return {
+    enabled: trained.enabled,
+    coeffs: [...trained.coeffs],
+    xtx: trained.xtx.map((v) => v * CARRY_OVER_WEIGHT),
+    xty: trained.xty.map((v) => v * CARRY_OVER_WEIGHT),
+    samples: Math.min(trained.samples, 2),
+    history: [],
+  };
 }
