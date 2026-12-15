@@ -605,7 +605,7 @@ export const WebGpuTelemetryGraph: React.FC<WebGpuTelemetryGraphProps> = ({
                   {title}
                 </h3>
                 {activeTick !== null && (
-                  <span className="font-mono text-[10.5px] tabular-nums text-emphasis">
+                  <span className="font-mono text-[10.5px] tabular-nums text-[#FF8C5A]">
                     t{activeTick}
                   </span>
                 )}
@@ -637,7 +637,7 @@ export const WebGpuTelemetryGraph: React.FC<WebGpuTelemetryGraphProps> = ({
                 onClick={() => setSmoothingMode(opt.id)}
                 className={`rounded px-2 py-0.5 font-mono text-[10.5px] transition-colors whitespace-nowrap shrink-0 ${
                   smoothingMode === opt.id
-                    ? 'bg-control font-semibold text-white'
+                    ? 'bg-[#FF5516] font-semibold text-white'
                     : 'text-[#8C919F] hover:text-white'
                 }`}
               >
@@ -658,9 +658,9 @@ export const WebGpuTelemetryGraph: React.FC<WebGpuTelemetryGraphProps> = ({
                   value={Math.round(smoothingStrength * 100)}
                   onChange={(e) => setSmoothingStrength(Number(e.target.value) / 100)}
                   aria-label="Frame smoothing strength"
-                  className="h-1 w-14 cursor-pointer accent-[#ff4d00]"
+                  className="h-1 w-14 cursor-pointer accent-[#22D3EE]"
                 />
-                <span className="w-7 text-[#ff6e30]">{Math.round(smoothingStrength * 100)}%</span>
+                <span className="w-7 text-cyan-300">{Math.round(smoothingStrength * 100)}%</span>
               </label>
 
               <button
@@ -812,7 +812,7 @@ export const WebGpuTelemetryGraph: React.FC<WebGpuTelemetryGraphProps> = ({
             ref={svgRef}
             viewBox={`0 0 ${svgW} ${svgH}`}
             style={{ height }}
-            className={`w-full select-none rounded-lg border border-[#94B3FF]/12 bg-[#080D1A] ${
+            className={`w-full select-none rounded-lg border border-white/[0.07] bg-[#0D0F14] ${
               isZoomed ? 'cursor-grab active:cursor-grabbing' : 'cursor-crosshair'
             }`}
             onPointerDown={handlePointerDown}
@@ -927,8 +927,8 @@ export const WebGpuTelemetryGraph: React.FC<WebGpuTelemetryGraphProps> = ({
                   y={padT}
                   width={Math.abs(brushRange.endRatio - brushRange.startRatio) * plotW}
                   height={plotH}
-                  fill="rgba(184, 189, 197, 0.14)"
-                  stroke="#B8BDC5"
+                  fill="rgba(34, 211, 238, 0.14)"
+                  stroke="#22D3EE"
                   strokeWidth="1"
                 />
               )}
@@ -1028,8 +1028,8 @@ export const WebGpuTelemetryGraph: React.FC<WebGpuTelemetryGraphProps> = ({
                   y={1}
                   width={Math.max(12, (effectiveZoomWin.end - effectiveZoomWin.start) * svgW)}
                   height={24}
-                  fill="rgba(184, 189, 197, 0.14)"
-                  stroke="#B8BDC5"
+                  fill="rgba(34, 211, 238, 0.14)"
+                  stroke="#22D3EE"
                   strokeWidth="1.2"
                 />
               </svg>
