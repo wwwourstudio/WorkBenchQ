@@ -30,6 +30,7 @@ import {
   getFirebaseUser,
   isAdminUser,
   isVerifiedAccount,
+  optionalFirebaseUser,
   requireFirebaseUser,
 } from './server/firebaseAuth.ts';
 import { createServerEntitlements } from './server/serverEntitlements.ts';
@@ -238,7 +239,7 @@ async function startServer() {
   app.use('/api', createResearchRouter(__dirname, researchRateLimiter, undefined, serverEntitlements));
 
   // 100% Local Q15 JEPA + Lean 4 + QIR Quantum Solver Chat (Zero External AI)
-  app.post('/api/chat', chatRateLimiter, requireFirebaseUser({ requireVerifiedEmail: true }), async (req, res) => {
+  app.post('/api/chat', chatRateLimiter, optionalFirebaseUser({ requireVerifiedEmail: true }), async (req, res) => {
     const body = req.body as {
       messages?: IncomingMessage[];
       telemetryContext?: string;
@@ -397,6 +398,8 @@ async function startServer() {
       res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
       res.setHeader('Cache-Control', 'no-cache, no-transform');
       res.setHeader('Connection', 'keep-alive');
+      res.setHeader('X-Accel-Buffering', 'no');
+      res.flushHeaders?.();
 
       const latestUserMessage = [...validMessages].reverse().find((m) => m.role === 'user');
       const latestUserText = latestUserMessage?.content ?? '';
@@ -462,7 +465,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/lean-attack-assumption', chatRateLimiter, requireFirebaseUser({ requireVerifiedEmail: true }), (req, res) => {
+  app.post('/api/lean-attack-assumption', chatRateLimiter, optionalFirebaseUser({ requireVerifiedEmail: true }), (req, res) => {
     const body = req.body as {
       theoremName?: unknown;
       targetKind?: unknown;

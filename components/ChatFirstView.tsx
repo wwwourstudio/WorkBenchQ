@@ -83,6 +83,7 @@ import {
 } from '../types/chatAttachments';
 import { ChatWorkspacePickerModal } from './ChatWorkspacePickerModal';
 import { RotatingSearchSuggestions } from './RotatingSearchSuggestions';
+import { buildApiHeaders } from '../lib/authHeaders';
 
 export interface ParsedWorkBenchAction {
   type:
@@ -331,6 +332,7 @@ const ChatAxiomVerificationPanel: React.FC<ChatAxiomVerificationPanelProps> = me
     const [showLeanProof, setShowLeanProof] = useState(false);
     const [attackRunningKey, setAttackRunningKey] = useState<string | null>(null);
     const [attackStageLabel, setAttackStageLabel] = useState<string>('');
+    const [attackError, setAttackError] = useState<string | null>(null);
     const [attackResult, setAttackResult] = useState<InteractiveAttackRunnerResult | null>(null);
     const [dischargedKeys, setDischargedKeys] = useState<Record<string, boolean>>({});
     const [showIsolatedDiff, setShowIsolatedDiff] = useState(false);
@@ -435,14 +437,16 @@ const ChatAxiomVerificationPanel: React.FC<ChatAxiomVerificationPanelProps> = me
       ) => {
         if (attackRunningKey) return;
         setExpanded(true);
+        setAttackError(null);
         setAttackRunningKey(key);
         setAttackStageLabel('Isolating open premise…');
         try {
           await new Promise((r) => setTimeout(r, 130));
           setAttackStageLabel('Generating Q15 boundary counter-examples…');
+          const headers = await buildApiHeaders();
           const res = await fetch('/api/lean-attack-assumption', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers,
             body: JSON.stringify({
               theoremName: activeTheoremName,
               targetKind,
@@ -452,7 +456,11 @@ const ChatAxiomVerificationPanel: React.FC<ChatAxiomVerificationPanelProps> = me
               allNeuralIssues: remainingNeuralIssues,
             }),
           });
-          if (!res.ok) return;
+          if (!res.ok) {
+            const errBody = (await res.json().catch(() => ({}))) as { error?: string };
+            setAttackError(errBody.error || `Proof hardening failed (${res.status}).`);
+            return;
+          }
           setAttackStageLabel('Verifying CEGIS repair & NonVacuity witness…');
           const data = (await res.json()) as InteractiveAttackRunnerResult;
           setAttackResult(data);
@@ -462,7 +470,7 @@ const ChatAxiomVerificationPanel: React.FC<ChatAxiomVerificationPanelProps> = me
             );
           }
         } catch {
-          // keep UI resilient on transient network failure
+          setAttackError('Unable to reach the Lean 4 hardening verifier right now.');
         } finally {
           setAttackRunningKey(null);
           setAttackStageLabel('');
@@ -489,13 +497,13 @@ const ChatAxiomVerificationPanel: React.FC<ChatAxiomVerificationPanelProps> = me
       <div className="mb-3.5">
         {/* Clean Single-Surface Thinking -> Planning -> Solving Strip */}
         <div
-          className={`overflow-hidden rounded-xl border transition-colors duration-500 ${
+          className={`overflow-hidden rounded-xl border transition-colors duration-300 ${
             isWorking
-              ? 'border-white/[0.11] bg-[#0B1020]/65 backdrop-blur-md'
+              ? 'border-white/[0.11] bg-[#0B1020]/85'
               : isPerfect
-                ? 'border-emerald-400/20 bg-emerald-400/[0.035]'
+                ? 'border-emerald-400/20 bg-emerald-400/[0.04]'
                 : isPass
-                  ? 'border-amber-300/15 bg-[#0D1221]/80'
+                  ? 'border-amber-300/18 bg-[#0D1324]/88'
                   : 'border-rose-400/25 bg-rose-500/[0.05]'
           }`}
         >
@@ -575,25 +583,37 @@ const ChatAxiomVerificationPanel: React.FC<ChatAxiomVerificationPanelProps> = me
                   <span className="text-[12.5px] font-semibold text-[#ECEEF3] whitespace-nowrap">
                     {isPerfect ? 'Proof checked' : isPass ? 'Proof checked, with open items' : 'Verification flagged'}
                   </span>
-                  <span className="flex min-w-0 flex-wrap items-center gap-1 text-[10.5px] tabular-nums">
-                    <span className="rounded-md bg-white/[0.05] px-1.5 py-0.5 text-[#A9AFBD]">Lean 4</span>
+                  <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 font-mono text-[11px] tabular-nums text-[#9BA3B6]">
+                    <span>Lean 4</span>
                     {remainingAssumptions.length > 0 && (
-                      <span className="rounded-md bg-amber-300/10 px-1.5 py-0.5 text-amber-200">
-                        {remainingAssumptions.length} assumption{remainingAssumptions.length === 1 ? '' : 's'}
-                      </span>
+                      <>
+                        <span aria-hidden="true" className="text-white/20">·</span>
+                        <span className="text-amber-200/90">
+                          {remainingAssumptions.length} assumption{remainingAssumptions.length === 1 ? '' : 's'}
+                        </span>
+                      </>
                     )}
                     {remainingNeuralIssues.length > 0 && (
-                      <span className="rounded-md bg-cyan-300/10 px-1.5 py-0.5 text-cyan-200">
-                        {remainingNeuralIssues.length} model check{remainingNeuralIssues.length === 1 ? '' : 's'}
-                      </span>
+                      <>
+                        <span aria-hidden="true" className="text-white/20">·</span>
+                        <span className="text-cyan-200/90">
+                          {remainingNeuralIssues.length} model check{remainingNeuralIssues.length === 1 ? '' : 's'}
+                        </span>
+                      </>
                     )}
                     {totalOpenChecks === 0 && isPass && (
-                      <span className="rounded-md bg-emerald-400/10 px-1.5 py-0.5 text-emerald-300">0 open</span>
+                      <>
+                        <span aria-hidden="true" className="text-white/20">·</span>
+                        <span className="text-emerald-300">0 open</span>
+                      </>
                     )}
                     {safeToolTraces.length > 0 && (
-                      <span className="rounded-md bg-white/[0.05] px-1.5 py-0.5 text-[#A9AFBD]">
-                        {safeToolTraces.length} mesh run{safeToolTraces.length === 1 ? '' : 's'}
-                      </span>
+                      <>
+                        <span aria-hidden="true" className="text-white/20">·</span>
+                        <span>
+                          {safeToolTraces.length} mesh run{safeToolTraces.length === 1 ? '' : 's'}
+                        </span>
+                      </>
                     )}
                   </span>
                 </span>
@@ -838,6 +858,20 @@ const ChatAxiomVerificationPanel: React.FC<ChatAxiomVerificationPanelProps> = me
                 </div>
               )}
 
+              {attackError && (
+                <div className="wb-axiom-slide-in flex items-center justify-between gap-2 rounded-md border border-rose-500/35 bg-rose-500/10 px-2.5 py-1.5 text-[11px] text-rose-200">
+                  <span className="min-w-0 break-words">{attackError}</span>
+                  <button
+                    type="button"
+                    onClick={() => setAttackError(null)}
+                    className="shrink-0 text-rose-300 hover:text-white"
+                    aria-label="Dismiss error"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              )}
+
               {/* Counter-Example Attack Output */}
               {attackResult && (
                 <div className="wb-axiom-slide-in rounded-md border border-emerald-500/25 bg-[#0A0C10] p-2.5 space-y-2">
@@ -1038,7 +1072,7 @@ const ChatMessageRow: React.FC<ChatMessageRowProps> = memo(
               ))}
             </div>
           )}
-          <div className="max-w-[92%] sm:max-w-[80%] rounded-2xl rounded-tr-sm border border-white/[0.08] bg-[#1A1D26] px-4 py-2.5 text-[14px] sm:text-[15px] leading-relaxed text-white break-words">
+          <div className="max-w-[92%] sm:max-w-[78%] rounded-2xl rounded-tr-sm border border-white/[0.1] bg-[#161C2E] px-4 py-2.5 text-[14px] sm:text-[15px] leading-relaxed text-[#F5F7FC] break-words shadow-[0_8px_24px_-16px_rgba(3,6,16,0.85)]">
             {msg.content}
           </div>
           {!streaming && (
@@ -1079,15 +1113,15 @@ const ChatMessageRow: React.FC<ChatMessageRowProps> = memo(
                 ? 'rounded-2xl border border-rose-500/40 bg-[#241217] text-rose-200'
                 : streaming && isLatestMessage
                   ? 'wb-chat-box wb-chat-box--thinking text-[#E8EAF0]'
-                  : 'wb-chat-reply-glass rounded-2xl text-[#E8EAF0]'
+                  : 'wb-chat-reply-glass text-[#E8EAF0]'
             }`}
           >
             {streaming && isLatestMessage && !msg.error && (
-              <>
-                <div aria-hidden="true" className="wb-chat-blur-a" />
-                <div aria-hidden="true" className="wb-chat-blur-b" />
-                <div aria-hidden="true" className="wb-chat-blur-c" />
-              </>
+              <div aria-hidden="true" className="wb-chat-ambient">
+                <div className="wb-chat-blur-a" />
+                <div className="wb-chat-blur-b" />
+                <div className="wb-chat-blur-c" />
+              </div>
             )}
             <div className="relative z-10">
             {/* Clean Collapsible Thinking -> Planning -> Solving & Lean 4 Verification Bar */}
@@ -1792,7 +1826,7 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
       setCitePickerOpen(false);
       setAttachMenuOpen(false);
       setSettingsPopoverOpen(false);
-      if (!overrideText && !axiomAttack && filesToSend.length === 0 && composerMode === 'research' && onRunInlineResearch) {
+      if (!axiomAttack && filesToSend.length === 0 && composerMode === 'research' && onRunInlineResearch) {
         await onRunInlineResearch(txt);
         return;
       }
@@ -1859,10 +1893,6 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
   }, []);
 
   const handleSaveWs = async () => {
-    if (!userProfile) {
-      onOpenAuth('Sign in to save workspaces.');
-      return;
-    }
     const clean =
       wsName.trim() ||
       `Workspace ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
@@ -1876,7 +1906,7 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
   };
 
   const startHeaderTitleEdit = () => {
-    if (!activeThreadId || !onRenameThread || !userProfile) return;
+    if (!activeThreadId || !onRenameThread) return;
     setEditingThreadId(null);
     setEditingWorkspaceId(null);
     setHeaderTitleDraft(activeThreadTitle);
@@ -1901,7 +1931,7 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
   };
 
   const startSidebarThreadEdit = (t: ChatThreadDoc) => {
-    if (!onRenameThread || !userProfile) return;
+    if (!onRenameThread) return;
     setEditingHeaderTitle(false);
     setEditingWorkspaceId(null);
     setEditingThreadId(t.id);
@@ -1925,7 +1955,7 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
   };
 
   const startWorkspaceNameEdit = (ws: QuantumWorkspaceDoc) => {
-    if (!onRenameWorkspace || !userProfile) return;
+    if (!onRenameWorkspace) return;
     setEditingHeaderTitle(false);
     setEditingThreadId(null);
     setEditingWorkspaceId(ws.id);
@@ -1969,10 +1999,11 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
         <button
           type="button"
           onClick={() => {
+            if (streaming) onStopStreaming();
             onNewThread();
             if (isMobileDrawer) setMobileDrawerOpen(false);
           }}
-          className="flex min-h-[42px] sm:min-h-0 flex-1 items-center gap-2 rounded-lg border border-white/[0.11] bg-[#191B22] px-3 py-2.5 text-xs font-medium text-white transition-colors duration-150 hover:border-white/25 hover:bg-[#1F222C]"
+          className="flex min-h-[40px] sm:min-h-0 flex-1 items-center gap-2 rounded-lg border border-white/[0.11] bg-[#141A2B] px-3 py-2 text-xs font-medium text-white transition-colors duration-150 hover:border-accent/45 hover:bg-[#192136]"
         >
           <Plus className="h-3.5 w-3.5 text-emphasis" />
           <span>New chat</span>
@@ -2081,6 +2112,7 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
                       <button
                         type="button"
                         onClick={() => {
+                          if (streaming) onStopStreaming();
                           void onSelectThread(t.id);
                           if (isMobileDrawer) setMobileDrawerOpen(false);
                         }}
@@ -2406,7 +2438,9 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
   const canSubmit = Boolean(input.trim() || attachedFiles.length > 0);
 
   // Sleek, uncluttered responsive composer (zero horizontal scrollbars on mobile, iPad, or desktop)
-  const renderUnifiedComposer = (variant: 'hero' | 'docked') => (
+  const renderUnifiedComposer = (variant: 'hero' | 'docked') => {
+    const popoverPos = variant === 'hero' ? 'top-full mt-2' : 'bottom-full mb-2';
+    return (
     <div className="relative w-full">
       {/* Hidden quick local upload input */}
       <input
@@ -2425,7 +2459,7 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
       {citePickerOpen && (
         <div
           ref={citePopoverRef}
-          className="absolute bottom-full left-0 z-30 mb-2 w-full max-w-[420px] rounded-xl border border-white/[0.14] bg-[#0D1324]/95 p-3 shadow-2xl backdrop-blur-xl"
+          className={`absolute left-0 z-30 ${popoverPos} w-full max-w-[420px] rounded-xl border border-white/[0.13] bg-[#0E1426] p-3 shadow-[0_24px_60px_-16px_rgba(0,0,0,0.88)]`}
         >
           <div className="flex items-center justify-between gap-2 pb-2">
             <span className="text-xs font-semibold text-white">
@@ -2511,7 +2545,7 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
       {attachMenuOpen && (
         <div
           ref={attachMenuRef}
-          className="absolute bottom-full left-0 z-30 mb-2 w-60 rounded-xl border border-white/[0.14] bg-[#0D1324]/95 p-1.5 shadow-2xl backdrop-blur-xl"
+          className={`absolute left-0 z-30 ${popoverPos} w-64 rounded-xl border border-white/[0.13] bg-[#0E1426] p-1.5 shadow-[0_24px_60px_-16px_rgba(0,0,0,0.88)]`}
         >
           <button
             type="button"
@@ -2569,7 +2603,7 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
       {settingsPopoverOpen && (
         <div
           ref={settingsPopoverRef}
-          className="absolute bottom-full right-0 z-30 mb-2 max-h-[min(70vh,520px)] w-[290px] max-w-[calc(100vw-2rem)] overflow-y-auto rounded-xl border border-white/[0.14] bg-[#0D1324]/95 p-3.5 shadow-2xl backdrop-blur-xl"
+          className={`absolute right-0 z-30 ${popoverPos} max-h-[min(70vh,520px)] w-[296px] max-w-[calc(100vw-2rem)] overflow-y-auto rounded-xl border border-white/[0.13] bg-[#0E1426] p-3.5 shadow-[0_24px_60px_-16px_rgba(0,0,0,0.88)]`}
         >
           <div className="text-[11px] font-medium text-[#8C919F]">Reasoning depth</div>
           <div className="mt-2 grid grid-cols-3 gap-1 rounded-lg border border-white/[0.08] bg-[#0D0F15] p-0.5">
@@ -2657,10 +2691,12 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
             : 'p-2.5 sm:p-3.5'
         }`}
       >
-        {/* Ambient Animated Gradient Blurs (orbit smoothly around when thinking/streaming) */}
-        <div aria-hidden="true" className="wb-chat-blur-a" />
-        <div aria-hidden="true" className="wb-chat-blur-b" />
-        <div aria-hidden="true" className="wb-chat-blur-c" />
+        {/* Ambient GPU-only radial glows (strictly contained to prevent backdrop flicker) */}
+        <div aria-hidden="true" className="wb-chat-ambient">
+          <div className="wb-chat-blur-a" />
+          <div className="wb-chat-blur-b" />
+          <div className="wb-chat-blur-c" />
+        </div>
 
         <div className="relative z-10">
         {/* Attached Runnable Files & Cited Knowledge Strip (shown only when populated) */}
@@ -2911,13 +2947,14 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
         )}
       </div>
     </div>
-  );
+    );
+  };
 
   return (
     <div className="flex h-full min-h-0 flex-1 bg-transparent text-[#F4F5F7]">
-      {/* Desktop & Landscape iPad Signed-in Left Thread & Saved Workspaces Rail */}
+      {/* Desktop & Landscape iPad Left Thread & Saved Workspaces Rail */}
       {(userProfile || threads.length > 0) && sidebarOpen && (
-        <aside className="hidden lg:flex w-64 shrink-0 flex-col border-r border-white/[0.08] bg-[#13151B]">
+        <aside className="hidden lg:flex w-64 shrink-0 flex-col border-r border-white/[0.08] bg-[#0D111C]/95">
           {renderRailContent(false)}
         </aside>
       )}
@@ -2943,7 +2980,7 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
       {/* Main Studio Chat Canvas */}
       <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
         {/* Clean Minimal Chat Sub-Header */}
-        <div className="flex items-center justify-between gap-2 border-b border-white/[0.07] bg-[#13151B]/90 px-3 py-1.5 sm:px-5 sm:py-2">
+        <div className="flex items-center justify-between gap-2 border-b border-white/[0.08] bg-[#0D111C]/92 px-3 py-1.5 sm:px-5 sm:py-2">
           <div className="flex min-w-0 items-center gap-2">
             {userProfile || threads.length > 0 ? (
               <>
@@ -3024,7 +3061,7 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
                       <X className="h-3.5 w-3.5" />
                     </button>
                   </div>
-                ) : activeThreadId && userProfile && onRenameThread ? (
+                ) : activeThreadId && onRenameThread ? (
                   <button
                     type="button"
                     onClick={startHeaderTitleEdit}
@@ -3047,8 +3084,11 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
             {hasMessages && (
               <button
                 type="button"
-                onClick={onNewThread}
-                className="flex min-h-[38px] lg:min-h-0 lg:h-8 items-center gap-1.5 rounded-lg border border-white/[0.09] bg-[#171A22] px-2.5 text-xs font-medium text-[#D4D8E4] whitespace-nowrap hover:border-white/25 hover:text-white"
+                onClick={() => {
+                  if (streaming) onStopStreaming();
+                  onNewThread();
+                }}
+                className="flex min-h-[38px] lg:min-h-0 lg:h-8 items-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#141A2B] px-2.5 text-xs font-medium text-[#D4D8E4] whitespace-nowrap transition-colors hover:border-accent/45 hover:text-white"
               >
                 <Plus className="h-3.5 w-3.5 text-emphasis" />
                 <span>New</span>
@@ -3153,10 +3193,10 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
                           type="button"
                           onClick={() => void submitPrompt(suggestion)}
                           style={{ animationDelay: `${120 + i * 70}ms` }}
-                          className="wb-rise-in wb-idea-card group flex min-h-[38px] items-center gap-2 rounded-xl border border-white/[0.09] bg-[#161922]/95 px-3 py-2 text-left text-[12.5px] text-[#D4D6DF] hover:border-accent/45 hover:bg-[#1B1E28] hover:text-white"
+                          className="wb-rise-in wb-idea-card group flex min-h-[40px] items-center gap-2 rounded-xl border border-white/[0.09] bg-[#111625]/92 px-3.5 py-2 text-left text-[12.5px] text-[#D4D8E5] hover:border-accent/50 hover:bg-[#161D31] hover:text-white"
                         >
                           <span>{suggestion}</span>
-                          <ArrowUp className="wb-idea-arrow h-3.5 w-3.5 shrink-0 rotate-45 text-emphasis opacity-50" aria-hidden="true" />
+                          <ArrowUp className="wb-idea-arrow h-3.5 w-3.5 shrink-0 rotate-45 text-emphasis opacity-55" aria-hidden="true" />
                         </button>
                       ))}
                     </div>
@@ -3171,7 +3211,7 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
                 <button
                   type="button"
                   onClick={scrollToLatest}
-                  className="pointer-events-auto flex min-h-[36px] sm:min-h-0 items-center gap-1.5 rounded-full border border-white/[0.16] bg-[#14161D]/95 px-3.5 py-1.5 text-xs font-medium text-white shadow-lg backdrop-blur-sm transition-colors hover:border-accent hover:bg-[#1B1E28]"
+                  className="pointer-events-auto flex min-h-[36px] sm:min-h-0 items-center gap-1.5 rounded-full border border-white/[0.16] bg-[#111625] px-3.5 py-1.5 text-xs font-medium text-white shadow-[0_12px_28px_-8px_rgba(0,0,0,0.85)] transition-colors hover:border-accent hover:bg-[#182035]"
                 >
                   <ArrowDown className="h-3.5 w-3.5 text-emphasis" />
                   <span>Jump to latest</span>
@@ -3179,8 +3219,8 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
               </div>
             )}
 
-            {/* Bottom Docked Compact Unified Composer */}
-            <div className="border-t border-white/[0.08] bg-[#0B1020]/75 px-2.5 py-2 backdrop-blur-md sm:px-6 sm:py-3">
+            {/* Bottom Docked Compact Unified Composer (no nested backdrop-blur around .wb-chat-box) */}
+            <div className="border-t border-white/[0.08] bg-[#0A0E19]/96 px-2.5 py-2.5 sm:px-6 sm:py-3">
               <div className="mx-auto w-full max-w-5xl">{renderUnifiedComposer('docked')}</div>
             </div>
           </>

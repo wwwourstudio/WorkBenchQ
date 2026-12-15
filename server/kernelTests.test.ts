@@ -94,4 +94,11 @@ test('hubTotals safely handles undefined, null, or non-iterable kernels without 
     }),
     { ...zero, open: 1 },
   );
+  assert.deepEqual(
+    hubTotals({
+      kernels: new Set([kernel({ id: 'solved-1', eps: 8, pct: 80, status: 'solved' })]),
+      candidates: 'not-a-candidate-list' as unknown as never[],
+    }),
+    { ...zero, solved: 1 },
+  );
 });

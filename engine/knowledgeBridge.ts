@@ -24,7 +24,7 @@ import {
   WIKI_DOMAIN_META,
   WIKI_DOMAINS,
 } from './leanWikiEngine';
-import { getWorkbenchSessionId } from '../lib/sessionId';
+import { buildApiHeaders } from '../lib/authHeaders';
 
 const LOCAL_REPORTS_KEY = 'workbench_local_research_reports_v1';
 const LINEAGE_STORAGE_KEY = 'workbench_report_wiki_lineage_v1';
@@ -865,12 +865,10 @@ class KnowledgeResearchController {
     this.startElapsedClock();
 
     try {
+      const headers = await buildApiHeaders();
       const res = await fetch('/api/research', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-wb-session-id': getWorkbenchSessionId(),
-        },
+        headers,
         body: JSON.stringify({
           prompt: fullPrompt,
           agent: this.state.agentModel,
@@ -932,12 +930,10 @@ class KnowledgeResearchController {
     this.startElapsedClock();
 
     try {
+      const headers = await buildApiHeaders();
       const res = await fetch('/api/research', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-wb-session-id': getWorkbenchSessionId(),
-        },
+        headers,
         body: JSON.stringify({
           prompt: promptText,
           agent: this.state.agentModel,
@@ -996,8 +992,9 @@ class KnowledgeResearchController {
           return;
         }
         try {
+          const headers = await buildApiHeaders();
           const res = await fetch(`/api/research/${encodeURIComponent(interactionId)}`, {
-            headers: { 'x-wb-session-id': getWorkbenchSessionId() },
+            headers,
           });
           const data = (await res.json()) as Partial<ResearchInteractionSnapshot> & {
             error?: string;
@@ -1090,12 +1087,10 @@ class KnowledgeResearchController {
     });
 
     try {
+      const headers = await buildApiHeaders();
       const res = await fetch('/api/research/followup', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-wb-session-id': getWorkbenchSessionId(),
-        },
+        headers,
         body: JSON.stringify({
           question: q,
           previousInteractionId: prevId,

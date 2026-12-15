@@ -1362,12 +1362,17 @@ export default function App() {
         showToast('Unable to save the workspace on this device.');
       }
     },
-    [firebaseUser, showToast],
+    [firebaseUser, showToast, workOwnerId],
   );
 
   const handleSelectThread = useCallback(
     async (threadId: string) => {
       // Local work: available to guests and accounts alike.
+      if (chatAbortRef.current) {
+        chatAbortRef.current.abort();
+        chatAbortRef.current = null;
+        setChatStreaming(false);
+      }
       try {
         setActiveThreadId(threadId);
         const msgs = await loadThreadMessages(workOwnerId, threadId);
@@ -1394,7 +1399,7 @@ export default function App() {
         showToast('Unable to load conversation messages.');
       }
     },
-    [firebaseUser, showToast],
+    [firebaseUser, showToast, workOwnerId],
   );
 
   const handleDeleteThread = useCallback(
@@ -1403,6 +1408,11 @@ export default function App() {
       try {
         await deleteChatThread(workOwnerId, threadId);
         if (activeThreadId === threadId) {
+          if (chatAbortRef.current) {
+            chatAbortRef.current.abort();
+            chatAbortRef.current = null;
+            setChatStreaming(false);
+          }
           setActiveThreadId(null);
           setChatMessages([]);
         }
@@ -1411,7 +1421,7 @@ export default function App() {
         showToast('Unable to delete conversation.');
       }
     },
-    [activeThreadId, firebaseUser, showToast],
+    [activeThreadId, firebaseUser, showToast, workOwnerId],
   );
 
   const handleRenameThread = useCallback(
@@ -1940,9 +1950,10 @@ export default function App() {
       let turnVerifiedRuns: VerifiedQuantumRunDoc[] = [];
 
       try {
+        const headers = await buildApiHeaders();
         const response = await fetch('/api/chat', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers,
           signal: controller.signal,
           body: JSON.stringify({
             messages: [...baseMessages, userMsg].map((m) => ({ role: m.role, content: m.content })),
@@ -1972,6 +1983,76 @@ export default function App() {
         const decoder = new TextDecoder();
         let buffer = '';
 
+        const processSseLine = (rawLine: string) => {
+          const line = rawLine.trim();
+          if (!line.startsWith('data:')) return;
+          const dataStr = line.slice(5).trim();
+          if (dataStr === '[DONE]') return;
+
+          let parsed: {
+            text?: string;
+            error?: string;
+            toolEvent?: ChatToolTraceItem;
+            axiomReport?: ChatAxiomVerificationReport;
+            verifiedRun?: Omit<VerifiedQuantumRunDoc, 'ownerId' | 'createdAtMs'>;
+          };
+          try {
+            parsed = JSON.parse(dataStr) as typeof parsed;
+          } catch {
+            return;
+          }
+          if (parsed.error) throw new Error(parsed.error);
+          if (parsed.axiomReport) {
+            const latestAxiomReport = parsed.axiomReport;
+            setChatMessages((prev) =>
+              prev.map((m) =>
+                m.id === assistantMsgId ? { ...m, axiomReport: latestAxiomReport } : m,
+              ),
+            );
+          }
+          if (parsed.toolEvent) {
+            const ev = parsed.toolEvent;
+            const existsIdx = turnToolTraces.findIndex((t) => t.id === ev.id);
+            turnToolTraces =
+              existsIdx >= 0
+                ? turnToolTraces.map((t, idx) => (idx === existsIdx ? ev : t))
+                : [...turnToolTraces, ev];
+            setChatMessages((prev) =>
+              prev.map((m) =>
+                m.id === assistantMsgId ? { ...m, toolTraces: turnToolTraces } : m,
+              ),
+            );
+          }
+          if (parsed.verifiedRun) {
+            const localRun: VerifiedQuantumRunDoc = {
+              ...parsed.verifiedRun,
+              ownerId: firebaseUser?.uid ?? 'local_session',
+              createdAtMs: Date.now(),
+            };
+            turnVerifiedRuns = [
+              ...turnVerifiedRuns.filter((r) => r.id !== localRun.id),
+              localRun,
+            ];
+            setVerifiedRuns((prev) =>
+              [localRun, ...prev.filter((r) => r.id !== localRun.id)].slice(0, 30),
+            );
+            setChatMessages((prev) =>
+              prev.map((m) =>
+                m.id === assistantMsgId ? { ...m, verifiedRuns: turnVerifiedRuns } : m,
+              ),
+            );
+            {
+              void recordVerifiedQuantumRun(workOwnerId, parsed.verifiedRun).catch(() => {});
+            }
+          }
+          if (parsed.text) {
+            accumulated += parsed.text;
+            setChatMessages((prev) =>
+              prev.map((m) => (m.id === assistantMsgId ? { ...m, content: accumulated } : m)),
+            );
+          }
+        };
+
         while (true) {
           const { done, value } = await reader.read();
           if (done) break;
@@ -1980,73 +2061,13 @@ export default function App() {
           buffer = lines.pop() ?? '';
 
           for (const rawLine of lines) {
-            const line = rawLine.trim();
-            if (!line.startsWith('data:')) continue;
-            const dataStr = line.slice(5).trim();
-            if (dataStr === '[DONE]') continue;
-
-            let parsed: {
-              text?: string;
-              error?: string;
-              toolEvent?: ChatToolTraceItem;
-              axiomReport?: ChatAxiomVerificationReport;
-              verifiedRun?: Omit<VerifiedQuantumRunDoc, 'ownerId' | 'createdAtMs'>;
-            };
-            try {
-              parsed = JSON.parse(dataStr) as typeof parsed;
-            } catch {
-              continue;
-            }
-            if (parsed.error) throw new Error(parsed.error);
-            if (parsed.axiomReport) {
-              const latestAxiomReport = parsed.axiomReport;
-              setChatMessages((prev) =>
-                prev.map((m) =>
-                  m.id === assistantMsgId ? { ...m, axiomReport: latestAxiomReport } : m,
-                ),
-              );
-            }
-            if (parsed.toolEvent) {
-              const ev = parsed.toolEvent;
-              const existsIdx = turnToolTraces.findIndex((t) => t.id === ev.id);
-              turnToolTraces =
-                existsIdx >= 0
-                  ? turnToolTraces.map((t, idx) => (idx === existsIdx ? ev : t))
-                  : [...turnToolTraces, ev];
-              setChatMessages((prev) =>
-                prev.map((m) =>
-                  m.id === assistantMsgId ? { ...m, toolTraces: turnToolTraces } : m,
-                ),
-              );
-            }
-            if (parsed.verifiedRun) {
-              const localRun: VerifiedQuantumRunDoc = {
-                ...parsed.verifiedRun,
-                ownerId: firebaseUser?.uid ?? 'local_session',
-                createdAtMs: Date.now(),
-              };
-              turnVerifiedRuns = [
-                ...turnVerifiedRuns.filter((r) => r.id !== localRun.id),
-                localRun,
-              ];
-              setVerifiedRuns((prev) =>
-                [localRun, ...prev.filter((r) => r.id !== localRun.id)].slice(0, 30),
-              );
-              setChatMessages((prev) =>
-                prev.map((m) =>
-                  m.id === assistantMsgId ? { ...m, verifiedRuns: turnVerifiedRuns } : m,
-                ),
-              );
-              {
-                void recordVerifiedQuantumRun(workOwnerId, parsed.verifiedRun).catch(() => {});
-              }
-            }
-            if (parsed.text) {
-              accumulated += parsed.text;
-              setChatMessages((prev) =>
-                prev.map((m) => (m.id === assistantMsgId ? { ...m, content: accumulated } : m)),
-              );
-            }
+            processSseLine(rawLine);
+          }
+        }
+        buffer += decoder.decode();
+        if (buffer.trim()) {
+          for (const trailingLine of buffer.split('\n')) {
+            processSseLine(trailingLine);
           }
         }
 
@@ -2168,6 +2189,7 @@ export default function App() {
       meshNodes,
       showToast,
       userProfile,
+      workOwnerId,
     ],
   );
 
@@ -2479,7 +2501,7 @@ export default function App() {
         );
       }
     },
-    [activeThreadId, firebaseUser, handleBillTokenAction, userProfile],
+    [activeThreadId, firebaseUser, handleBillTokenAction, userProfile, workOwnerId],
   );
 
   const handleFormalizeToWiki = useCallback(
@@ -2734,6 +2756,11 @@ export default function App() {
                   guestTokenLimit={GUEST_TOKEN_ALLOWANCE}
                   onSelectThread={handleSelectThread}
                   onNewThread={() => {
+                    if (chatAbortRef.current) {
+                      chatAbortRef.current.abort();
+                      chatAbortRef.current = null;
+                      setChatStreaming(false);
+                    }
                     setActiveThreadId(null);
                     setChatMessages([]);
                   }}
