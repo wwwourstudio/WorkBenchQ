@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { StabilizerTableau } from '../src/engine/stabilizerSim.ts';
-import { MatrixProductState, mpsGateMatrix } from '../src/engine/mpsSim.ts';
+import { StabilizerTableau } from '../engine/stabilizerSim.ts';
+import { MatrixProductState, mpsGateMatrix } from '../engine/mpsSim.ts';
 import {
   ROUTER_EXAMPLES,
   isCliffordOp,
@@ -12,7 +12,7 @@ import {
   runDense,
   sampleStabilizer,
   type RouterOp,
-} from '../src/engine/simRouter.ts';
+} from '../engine/simRouter.ts';
 
 const CLIFFORD_1Q = ['h', 's', 'sdg', 'x', 'y', 'z', 'sx'];
 const CLIFFORD_2Q = ['cx', 'cz', 'swap'];

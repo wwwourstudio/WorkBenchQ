@@ -3,7 +3,7 @@ import path from 'path';
 import {
   QUANTUM_MASTERY_CAPABILITIES,
   QUANTUM_MASTERY_DOMAIN_MAP,
-} from '../src/engine/quantumMasteryCatalog.ts';
+} from '../engine/quantumMasteryCatalog.ts';
 
 export interface KnowledgeDoc {
   id: string;

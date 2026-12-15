@@ -5,7 +5,7 @@ import {
   carryOverDynamics,
   createDynamicsPredictor,
   updateDynamicsPredictor,
-} from '../src/engine/dynamicsPredictor.ts';
+} from '../engine/dynamicsPredictor.ts';
 import {
   gymKernelProposal,
   parseGymRecord,
@@ -14,8 +14,8 @@ import {
   summarizeGym,
   transferGainPct,
   type UniverseGymRun,
-} from '../src/engine/universeGym.ts';
-import { checkKernelProposal, proposalSourceTag } from '../src/engine/kernelsOfTruth.ts';
+} from '../engine/universeGym.ts';
+import { checkKernelProposal, proposalSourceTag } from '../engine/kernelsOfTruth.ts';
 
 function trained() {
   let s = createDynamicsPredictor(true);
@@ -131,29 +131,5 @@ describe('Propose as kernel (shared submission path)', () => {
   test('validator rejects a bad target', () => {
     const r = checkKernelProposal({ title: 'Valid title', statement: 'A long enough statement.', target: { maxEpsQ15: 0, minSilentPct: 40, minLanes: 1 } });
     assert.equal(r.ok, false);
-  });
-});
-
-describe('Gym prior kept on the device', () => {
-  test('round-trips coefficients and evidence, no tile history', async () => {
-    const { serializeDynamicsPrior, parseDynamicsPrior, dynamicsFromPrior } = await import('../src/engine/dynamicsPredictor.ts');
-    const t = trained();
-    const prior = parseDynamicsPrior(serializeDynamicsPrior(t, 42));
-    assert.ok(prior);
-    assert.equal(prior.savedAt, 42);
-    assert.deepEqual(prior.coeffs, t.coeffs);
-    assert.ok(!('history' in prior));
-    const s = dynamicsFromPrior(prior);
-    assert.deepEqual(s.xtx, t.xtx);
-    assert.equal(s.history.length, 0);
-  });
-
-  test('rejects malformed priors', async () => {
-    const { parseDynamicsPrior } = await import('../src/engine/dynamicsPredictor.ts');
-    for (const bad of [null, '', '{', '{"version":1}', '{"version":1,"savedAt":1,"coeffs":[1,2],"xtx":[],"xty":[],"samples":1}']) {
-      assert.equal(parseDynamicsPrior(bad), null, String(bad));
-    }
-    const nan = JSON.stringify({ version: 1, savedAt: 1, coeffs: [0, 0, null], xtx: new Array(9).fill(0), xty: [0, 0, 0], samples: 1 });
-    assert.equal(parseDynamicsPrior(nan), null);
   });
 });

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { computeFreeWillDigestCpu } from '../src/engine/freeWillAndGpuEngine.ts';
-import { clampQ15, mixU32 } from '../src/engine/q15.ts';
-import type { TileFrame4D } from '../src/types/workbench.ts';
+import { computeFreeWillDigestCpu } from '../engine/freeWillAndGpuEngine.ts';
+import { clampQ15, mixU32 } from '../engine/q15.ts';
+import type { TileFrame4D } from '../types/workbench.ts';
 
 const tiles = Array.from({ length: 40 }, (_, i) => ({
   tileId: i,

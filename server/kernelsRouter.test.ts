@@ -4,7 +4,7 @@ import { after, before, describe, test } from 'node:test';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import express from 'express';
-import { gateResidual3, type ZeptoEnvelope, type ZeptoTransition } from '../src/engine/zeptoWire.ts';
+import { gateResidual3, type ZeptoEnvelope, type ZeptoTransition } from '../engine/zeptoWire.ts';
 import { createKernelsRouter, createMemoryKernelStore, newKernel, seedKernels } from './kernelsRouter.ts';
 import { createZeptoProver } from './zeptoProver.ts';
 
@@ -311,8 +311,8 @@ describe('Kernels of Truth bounty deadlines', () => {
   });
 
   test('fee split: the platform keeps 10% of a bounty pool, rounded down', async () => {
-    const { feeSplit, PLATFORM_FEE_BPS } = await import('../src/engine/paymentsCore.ts');
-    const { bountyPayout, totalPledgedCents } = await import('../src/engine/kernelsOfTruth.ts');
+    const { feeSplit, PLATFORM_FEE_BPS } = await import('../engine/paymentsCore.ts');
+    const { bountyPayout, totalPledgedCents } = await import('../engine/kernelsOfTruth.ts');
     assert.deepEqual(feeSplit(12_345, PLATFORM_FEE_BPS.kernel_bounty), { gross: 12_345, fee: 1_234, net: 11_111 });
     const bounties = [
       { amountCents: 10_000, state: 'awarded' },

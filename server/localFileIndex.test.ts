@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { chunkText, rankChunksBm25 } from '../src/services/localFileIndex.ts';
+import { chunkText, rankChunksBm25 } from '../services/localFileIndex.ts';
 
 test('chunks long text on paragraph breaks within the size cap', () => {
   const text = Array.from({ length: 30 }, (_, i) => `Paragraph ${i} ${'word '.repeat(20)}`).join('\n\n');
@@ -25,7 +25,7 @@ test('ranks the chunk that mentions the query terms first', () => {
 });
 
 test('report gains a "From your files" section from files added on this device', async () => {
-  const { addLocalFiles, appendLocalFileFindings, listLocalFiles } = await import('../src/services/localFileIndex.ts');
+  const { addLocalFiles, appendLocalFileFindings, listLocalFiles } = await import('../services/localFileIndex.ts');
   const r = await addLocalFiles([
     new File(['Our lab note: the surface code threshold we measured was 0.94 percent with MWPM.\n\nBuy coffee.'], 'lab-notes.md'),
     new File([new Uint8Array([1, 2, 3])], 'photo.png'),

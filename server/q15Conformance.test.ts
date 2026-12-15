@@ -12,7 +12,7 @@ import {
   jepaBatchClosedLoopCpu,
   mulQ15,
   quantizeQ15,
-} from '../src/engine/q15.ts';
+} from '../engine/q15.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const vectorsPath = path.resolve(here, '..', 'artifacts', 'q15_conformance_v1.txt');
