@@ -1,41 +1,85 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Activity,
-  Box,
+  ArrowUpRight,
+  BookOpen,
   Camera,
+  CheckCircle2,
+  ChevronDown,
   Cpu,
   Crosshair,
   Flame,
-  Grid,
+  GitBranch,
+  HelpCircle,
   Layers,
   Maximize2,
+  MessageSquare,
   Minimize2,
+  Network,
   Orbit,
   Pause,
   Play,
   Radio,
+  RefreshCw,
   RotateCcw,
   Search,
+  SkipForward,
   SlidersHorizontal,
-  Sparkles,
-  StepForward,
   Zap,
 } from 'lucide-react';
 import {
   computeReggeCurvature,
   verifyErEprMeshIntegrity,
 } from '../engine/formalMath';
+import type { WebGpuPrecompileReport } from '../engine/webgpuPipelineCache';
 import {
+  type ChatKnowledgeAttachment,
   ComputeBackendKind,
   CouplingRegime,
   GateEnvelope,
   ModalityKind,
+  type NavTab,
   StepBatchReport,
   TileFrame4D,
   TileStatus,
 } from '../types/workbench';
 import { CameraPreset, ConstellationCanvas } from './ConstellationCanvas';
+import { LatticeExperimentPanel } from './LatticeExperimentPanel';
+import { QuantumHeroHeader } from './QuantumHeroHeader';
+import { MobileAccordion, MobileVisualizerFrame } from './mobile/MobilePrimitives';
+import {
+  LATTICE_LEVERS,
+  type LatticeExperimentResult,
+  type LatticeLever,
+} from '../engine/latticeExperiment';
 import { TelemetrySeriesConfig, WebGpuTelemetryGraph } from './WebGpuTelemetryGraph';
+import { SurpriseSpacetimePanel } from './universe/SurpriseSpacetimePanel';
+import { UniverseGymPanel } from './universe/UniverseGymPanel';
+import type { UniverseGymRun, UniverseSpec } from '../engine/universeGym';
+import type { FreeWillFrame, UniverseLink } from '../engine/surpriseSpacetime';
+
+export interface UniverseModelProps {
+  universe: UniverseSpec | null;
+  gymRuns: UniverseGymRun[];
+  universeLinks: UniverseLink[];
+  gymRunning: boolean;
+  gymProgress: number;
+  gymSavedAt?: number | null;
+  envelope?: { epsQ15: number; maxDeltaQ15: number };
+  surpriseFrames: FreeWillFrame[];
+  surpriseHistory: number[];
+  dynamicsPredictor?: {
+    enabled: boolean;
+    samples: number;
+    periodTicks: number | null;
+    prior?: { savedAt: number; samples: number; periodTicks: number | null; inUse: boolean } | null;
+  };
+  onToggleDynamics?: (enabled: boolean) => void;
+  onUseDynamicsPrior?: (use: boolean) => void;
+  onForgetDynamicsPrior?: () => void;
+  onLoadUniverse: (seed: number | null) => void;
+  onRunGym: (opts: { count: number; ticks: number; baseSeed: number }) => void;
+}
 
 interface ViewportViewProps {
   tiles: TileFrame4D[];
@@ -69,11 +113,27 @@ interface ViewportViewProps {
   modality: ModalityKind;
   onChangeModality: (modality: ModalityKind) => void;
   onInjectAnomaly: () => void;
+  onRunExperiment?: (lever: LatticeLever, ticksPerArm: number) => Promise<LatticeExperimentResult>;
+  onApplyLever?: (lever: LatticeLever) => void;
   wgpuAdapterName: string | null;
+  webgpuPrecompileStatus?: 'idle' | 'compiling' | 'ready' | 'cpu_fallback';
+  webgpuPrecompileReport?: WebGpuPrecompileReport | null;
+  onPrecompileWebGpu?: (forceRecompile?: boolean) => Promise<unknown> | void;
+  onConnectWebGpuNodeToMesh?: () => Promise<unknown> | void;
+  connectingWebGpuNode?: boolean;
+  universeModel?: UniverseModelProps;
+  fleetNodesCount?: number;
+  fleetOnlineCount?: number;
+  activeMeshName?: string | null;
+  onNavigateTab?: (tab: NavTab) => void;
+  onDiscussInChat?: (attachment: ChatKnowledgeAttachment, prefillPrompt?: string) => void;
+  onShowToast?: (msg: string) => void;
 }
 
-type DockTab = 'envelope' | 'inspector' | 'physics';
+type DockTab = 'envelope' | 'inspector' | 'physics' | 'gym';
 type TelemetryMode = 'savings' | 'latency' | 'bandwidth';
+
+const GUIDE_DISMISSED_KEY = 'wb_viewport_guide_dismissed_v1';
 
 const FILTER_OPTIONS: Array<{ id: 'all' | TileStatus; label: string }> = [
   { id: 'all', label: 'All' },
@@ -89,8 +149,29 @@ const MODALITY_OPTIONS: Array<{ id: ModalityKind; label: string; qubits: number 
   { id: 'neutral_atom_64q', label: '64Q Atom', qubits: 64 },
 ];
 
-const REGIME_OPTIONS: CouplingRegime[] = ['local', 'balanced', 'chaotic'];
+const REGIME_OPTIONS: Array<{ id: CouplingRegime; label: string }> = [
+  { id: 'local', label: 'Local' },
+  { id: 'balanced', label: 'Balanced' },
+  { id: 'chaotic', label: 'Chaotic' },
+];
+
 const TILE_COUNT_OPTIONS = [64, 128, 256, 512];
+
+function formatTileStatusLabel(status: TileStatus): string {
+  if (status === 'divergent') return 'Divergent';
+  if (status === 'resync') return 'Resync';
+  if (status === 'anchored') return 'Anchored';
+  if (status === 'rolled_back') return 'Rollback';
+  return 'Nominal';
+}
+
+function tileStatusTone(status: TileStatus): string {
+  if (status === 'divergent') return 'text-[#ff6e30]';
+  if (status === 'resync') return 'text-amber-300';
+  if (status === 'anchored') return 'text-emerald-400';
+  if (status === 'rolled_back') return 'text-rose-400';
+  return 'text-[#9BA4BA]';
+}
 
 export const ViewportView: React.FC<ViewportViewProps> = ({
   tiles,
@@ -124,7 +205,21 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
   modality,
   onChangeModality,
   onInjectAnomaly,
+  onRunExperiment,
+  onApplyLever,
   wgpuAdapterName,
+  webgpuPrecompileStatus = 'idle',
+  webgpuPrecompileReport = null,
+  onPrecompileWebGpu,
+  onConnectWebGpuNodeToMesh,
+  connectingWebGpuNode = false,
+  universeModel,
+  fleetNodesCount = 0,
+  fleetOnlineCount = 0,
+  activeMeshName = null,
+  onNavigateTab,
+  onDiscussInChat,
+  onShowToast,
 }) => {
   const [statusFilter, setStatusFilter] = useState<'all' | TileStatus>('all');
   const [slabSliceT, setSlabSliceT] = useState<number | null>(null);
@@ -133,13 +228,34 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
   const [theaterMode, setTheaterMode] = useState<boolean>(false);
   const [dockTab, setDockTab] = useState<DockTab>('inspector');
   const [telemetryMode, setTelemetryMode] = useState<TelemetryMode>('savings');
-  const [activeCameraPreset, setActiveCameraPreset] = useState<CameraPreset>('perspective');
+  const [activeCameraPreset, setActiveCameraPreset] = useState<CameraPreset | null>('perspective');
   const [cameraCmd, setCameraCmd] = useState<{ preset: CameraPreset; seq: number } | null>(null);
   const [ricciOverlay, setRicciOverlay] = useState<boolean>(false);
   const [snapshotSeq, setSnapshotSeq] = useState<number>(0);
   const [snapshotFeedback, setSnapshotFeedback] = useState<string | null>(null);
   const [tileSearchInput, setTileSearchInput] = useState<string>('');
+  const [tileSearchError, setTileSearchError] = useState<string | null>(null);
   const [hoveredBranchIdx, setHoveredBranchIdx] = useState<number | null>(null);
+  const [showPipelinePanel, setShowPipelinePanel] = useState<boolean>(false);
+  const [showGuide, setShowGuide] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem(GUIDE_DISMISSED_KEY) === 'open';
+    } catch {
+      return false;
+    }
+  });
+
+  const toggleGuide = useCallback((next?: boolean) => {
+    setShowGuide((prev) => {
+      const target = typeof next === 'boolean' ? next : !prev;
+      try {
+        window.localStorage.setItem(GUIDE_DISMISSED_KEY, target ? 'open' : 'closed');
+      } catch {
+        // Ignore storage failures
+      }
+      return target;
+    });
+  }, []);
 
   const selectedTile = useMemo(
     () => tiles.find((t) => t.tileId === selectedTileId) ?? tiles[0] ?? null,
@@ -175,7 +291,7 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
     return counts;
   }, [tiles]);
 
-  // Top-5 hottest tiles sorted by |actualQ15 - predQ15| for instant triage
+  // Top-5 hottest tiles sorted by |actualQ15 - predQ15|
   const hotTiles = useMemo(() => {
     const scored = tiles.map((t) => ({
       tile: t,
@@ -190,15 +306,16 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
     [circuitDepth, gateCount, driftIntensity],
   );
 
-  const reggeSnapshot = useMemo(
+  const anchorTileIds = useMemo(
     () =>
-      computeReggeCurvature(
-        tiles,
-        latestReport?.anchoredTileIds ??
-          tiles.filter((t) => t.status === 'anchored' || t.anchorSourceQubit !== null).map((t) => t.tileId),
-        estimatedCycleNs,
-      ),
-    [tiles, latestReport?.anchoredTileIds, estimatedCycleNs],
+      latestReport?.anchoredTileIds ??
+      tiles.filter((t) => t.status === 'anchored' || t.anchorSourceQubit !== null).map((t) => t.tileId),
+    [tiles, latestReport?.anchoredTileIds],
+  );
+
+  const reggeSnapshot = useMemo(
+    () => computeReggeCurvature(tiles, anchorTileIds, estimatedCycleNs, envelope.epsQ15),
+    [tiles, anchorTileIds, estimatedCycleNs, envelope.epsQ15],
   );
 
   const erEprCheck = useMemo(
@@ -213,7 +330,6 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
 
   const effectiveQubits = tileCount * activeModalityMeta.qubits;
 
-  // Telemetry window & 3-mode series builder
   const telemetryWindow = useMemo(() => history.slice(-120), [history]);
   const telemetryTicks = useMemo(() => telemetryWindow.map((h) => h.tick), [telemetryWindow]);
 
@@ -222,8 +338,8 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
       return [
         {
           id: 'savings',
-          label: 'QPU Savings',
-          color: '#10B981',
+          label: 'QPU savings',
+          color: '#34D399',
           unit: '%',
           values: telemetryWindow.map((h) => h.savingsPct),
           areaFill: true,
@@ -231,8 +347,8 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
         },
         {
           id: 'divergent',
-          label: 'Divergent Tiles',
-          color: '#FF5516',
+          label: 'Divergent',
+          color: '#ff4d00',
           unit: '%',
           values: telemetryWindow.map((h) =>
             h.totalTiles > 0
@@ -248,8 +364,8 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
       return [
         {
           id: 'total_ms',
-          label: 'Active Dispatch',
-          color: '#22D3EE',
+          label: 'Dispatch',
+          color: '#38BDF8',
           unit: ' ms',
           values: telemetryWindow.map((h) => Number((h.executionUs / 1000).toFixed(3))),
           areaFill: true,
@@ -257,16 +373,16 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
         },
         {
           id: 'gpu_ms',
-          label: 'GPU Pass',
-          color: '#FF5516',
+          label: 'GPU',
+          color: '#ff4d00',
           unit: ' ms',
           values: telemetryWindow.map((h) => Number((h.gpuLatencyUs / 1000).toFixed(3))),
           decimals: 2,
         },
         {
           id: 'cpu_ms',
-          label: 'CPU Parity',
-          color: '#A78BFA',
+          label: 'CPU parity',
+          color: '#94A3B8',
           unit: ' ms',
           values: telemetryWindow.map((h) => Number((h.cpuLatencyUs / 1000).toFixed(3))),
           dashed: true,
@@ -274,12 +390,11 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
         },
       ];
     }
-    // Readback Bandwidth mode: Full Uncompacted vs Compacted Prefix-Sum Readback (KB/tick)
     return [
       {
         id: 'uncompacted_kb',
-        label: 'Full Lattice Baseline',
-        color: '#6E7485',
+        label: 'Dense baseline',
+        color: '#64748B',
         unit: ' KB',
         values: telemetryWindow.map((h) =>
           Number(((h.baselineBytes || h.totalTiles * 32) / 1024).toFixed(2)),
@@ -289,7 +404,7 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
       },
       {
         id: 'compacted_kb',
-        label: 'Compacted Readback',
+        label: 'Compacted',
         color: '#34D399',
         unit: ' KB',
         values: telemetryWindow.map((h) => Number((h.readbackBytes / 1024).toFixed(2))),
@@ -299,13 +414,11 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
     ];
   }, [telemetryMode, telemetryWindow]);
 
-  // Actions: select & focus tile
   const handleSelectAndFocus = useCallback(
     (tileId: number, focusCamera = false) => {
       onSelectTile(tileId);
       setDockTab('inspector');
       if (focusCamera && viewMode3D) {
-        // Trigger focus on next tick once selectedPos syncs
         window.setTimeout(() => issueCameraCommand('focus'), 30);
       }
     },
@@ -330,35 +443,110 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
   const handleTileJumpSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const cleaned = tileSearchInput.replace(/[^0-9]/g, '');
-    if (!cleaned) return;
+    if (!cleaned) {
+      setTileSearchError('Enter a numeric tile ID.');
+      return;
+    }
     const targetId = Number(cleaned);
     const match = tiles.find((t) => t.tileId === targetId);
     if (match) {
       handleSelectAndFocus(match.tileId, true);
       setTileSearchInput('');
+      setTileSearchError(null);
+    } else {
+      const maxId = tiles.length > 0 ? tiles[tiles.length - 1].tileId : tileCount - 1;
+      setTileSearchError(`Tile #${targetId} not found (0–${maxId}).`);
     }
   };
+
+  useEffect(() => {
+    if (!tileSearchError) return;
+    const id = window.setTimeout(() => setTileSearchError(null), 3000);
+    return () => window.clearTimeout(id);
+  }, [tileSearchError]);
 
   const handleSnapshotReady = useCallback(
     (dataUrl: string) => {
       try {
         const a = document.createElement('a');
         a.href = dataUrl;
-        a.download = `workbenchq-viewport-t${tick}-${viewMode3D ? '3d' : '2d'}.png`;
+        a.download = `workbenchq-lattice-t${tick}-${viewMode3D ? '3d' : '2d'}.png`;
         document.body.appendChild(a);
         a.click();
         a.remove();
         setSnapshotFeedback('Saved PNG');
+        onShowToast?.('Saved 4D lattice frame as PNG.');
         window.setTimeout(() => setSnapshotFeedback(null), 2000);
       } catch {
-        setSnapshotFeedback('Export failed');
+        setSnapshotFeedback('Failed');
         window.setTimeout(() => setSnapshotFeedback(null), 2000);
       }
     },
-    [tick, viewMode3D],
+    [onShowToast, tick, viewMode3D],
   );
 
-  // Keyboard shortcuts (safely ignored inside form controls)
+  const handleShareLatticeToChat = useCallback(() => {
+    if (!onDiscussInChat) return;
+    const savingsText = latestReport ? `${latestReport.savingsPct.toFixed(1)}%` : '—';
+    const rmseText = latestReport ? `${latestReport.rmseQ15.toFixed(1)} Q15` : '0.0 Q15';
+    onDiscussInChat(
+      {
+        kind: 'report',
+        id: `lattice-snapshot-t${tick}`,
+        title: `4D Lattice Snapshot · Tick ${tick}`,
+        domain: 'quantum',
+        summary: `${tileCount} tiles (${effectiveQubits.toLocaleString()}Q eff. on ${activeModalityMeta.label}), ${statusCounts.divergent} divergent, ${savingsText} QPU savings, RMSE ${rmseText}, Regge flatness ${(reggeSnapshot.flatnessPct ?? 0).toFixed(0)}%.`,
+      },
+      `Review this 4D lattice state at tick ${tick} (${statusCounts.divergent}/${tileCount} divergent, eps_q15=${envelope.epsQ15}, ${savingsText} QPU savings, Regge curvature ${reggeSnapshot.meanRicciScalar.toFixed(2)}). What envelope tuning or QEC strategy would you test next?`,
+    );
+  }, [
+    activeModalityMeta.label,
+    effectiveQubits,
+    envelope.epsQ15,
+    latestReport,
+    onDiscussInChat,
+    reggeSnapshot.flatnessPct,
+    reggeSnapshot.meanRicciScalar,
+    statusCounts.divergent,
+    tick,
+    tileCount,
+  ]);
+
+  const handleShareTileToChat = useCallback(() => {
+    if (!onDiscussInChat || !selectedTile) return;
+    const residual = Math.abs(selectedTile.actualQ15 - selectedTile.predQ15);
+    const pct = Math.round((residual / Math.max(1, envelope.epsQ15)) * 100);
+    onDiscussInChat(
+      {
+        kind: 'report',
+        id: `lattice-tile-${selectedTile.tileId}-t${tick}`,
+        title: `Lattice Tile #${selectedTile.tileId} (${formatTileStatusLabel(selectedTile.status)})`,
+        domain: 'quantum',
+        summary: `Coord (${selectedTile.coord.join(', ')}) · pred ${selectedTile.predQ15} / actual ${selectedTile.actualQ15} Q15 · |residual| ${residual} (${pct}% of eps_q15=${envelope.epsQ15}) · ${selectedTile.ticksSinceAnchor}/${envelope.maxResyncTicks} ticks since anchor.`,
+      },
+      `Diagnose Tile #${selectedTile.tileId} at (${selectedTile.coord.join(', ')}): status=${formatTileStatusLabel(selectedTile.status)}, |residual|=${residual} Q15 (${pct}% of eps_q15=${envelope.epsQ15}), ${selectedTile.anchorSourceQubit !== null ? `anchored to QPU qubit #${selectedTile.anchorSourceQubit}` : 'JEPA projected'}. Should I tighten eps_q15, lower max_resync_ticks, or trigger resync?`,
+    );
+  }, [envelope.epsQ15, envelope.maxResyncTicks, onDiscussInChat, selectedTile, tick]);
+
+  const handleShareExperimentToChat = useCallback(
+    (res: LatticeExperimentResult, verdictSummary: string) => {
+      if (!onDiscussInChat) return;
+      const label = LATTICE_LEVERS.find((l) => l.id === res.lever)?.label ?? res.lever;
+      onDiscussInChat(
+        {
+          kind: 'report',
+          id: `lattice-ab-${res.lever}-${res.finishedAt}`,
+          title: `4D Lattice A/B: ${label}`,
+          domain: 'quantum',
+          summary: `${verdictSummary} Savings ${res.baseline.savingsPct.toFixed(1)}% -> ${res.treatment.savingsPct.toFixed(1)}%, RMSE ${res.baseline.rmseQ15.toFixed(1)} -> ${res.treatment.rmseQ15.toFixed(1)} Q15 over ${res.ticksPerArm}x2 ticks.`,
+        },
+        `Evaluate this 4D lattice A/B experiment ("${label}", ${res.ticksPerArm} ticks/arm): ${verdictSummary} Baseline savings=${res.baseline.savingsPct.toFixed(1)}% (RMSE ${res.baseline.rmseQ15.toFixed(1)}) vs treatment savings=${res.treatment.savingsPct.toFixed(1)}% (RMSE ${res.treatment.rmseQ15.toFixed(1)}). Recommend whether to apply this change or adjust another lever.`,
+      );
+    },
+    [onDiscussInChat],
+  );
+
+  // Keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -398,7 +586,7 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
 
   const selectedResidual = selectedTile ? Math.abs(selectedTile.actualQ15 - selectedTile.predQ15) : 0;
   const boundRatioPct = selectedTile
-    ? Math.min(180, Math.round((selectedResidual / Math.max(1, envelope.epsQ15)) * 100))
+    ? Math.round((selectedResidual / Math.max(1, envelope.epsQ15)) * 100)
     : 0;
   const readbackSavedPct =
     latestReport && latestReport.baselineBytes > 0
@@ -411,290 +599,601 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
   const divergentPct = tileCount > 0 ? Math.min(100, Math.round((statusCounts.divergent / tileCount) * 100)) : 0;
   const savingsPctVal = latestReport ? Math.max(0, Math.min(100, latestReport.savingsPct)) : 0;
 
-  return (
-    <div className="mx-auto max-w-[1440px] space-y-5 px-4 py-4 sm:px-6 sm:py-5">
-      {/* Row 1: Unified Precision Viewport Subheader (Context Strip + Interactive Telemetry Rail) */}
-      <section
-        aria-label="4D Viewport context and live lattice telemetry"
-        className="overflow-hidden rounded-xl border border-white/[0.085] bg-[#181A21]/92"
-      >
-        {/* Top Context Band */}
-        <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-white/[0.07] px-4 py-3 sm:px-5">
-          <div className="flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
-            <h1 className="font-display text-base font-semibold tracking-tight text-white whitespace-nowrap sm:text-lg">
-              4D Quantum Constellation
-            </h1>
-            <div className="flex flex-wrap items-center gap-x-2 font-mono text-[11px] tabular-nums text-[#858B9D]">
-              <span className="text-[#C8CDD9]">{activeModalityMeta.label}</span>
-              <span aria-hidden="true" className="text-white/20">
-                ·
-              </span>
-              <span>{tileCount} tiles</span>
-              <span aria-hidden="true" className="text-white/20">
-                ·
-              </span>
-              <span>Tick {tick}</span>
-              <span aria-hidden="true" className="hidden sm:inline text-white/20">
-                ·
-              </span>
-              <span className="hidden sm:inline capitalize">{regime} coupling</span>
-            </div>
-          </div>
+  const activePresetKey = useMemo<'tight' | 'balanced' | 'throughput' | null>(() => {
+    if (envelope.epsQ15 <= 64 && envelope.maxDeltaQ15 <= 2048 && envelope.maxResyncTicks <= 16) return 'tight';
+    if (envelope.epsQ15 === 128 && envelope.maxDeltaQ15 === 4096 && envelope.maxResyncTicks === 32) return 'balanced';
+    if (envelope.epsQ15 >= 320 && envelope.maxDeltaQ15 >= 6144) return 'throughput';
+    return null;
+  }, [envelope.epsQ15, envelope.maxDeltaQ15, envelope.maxResyncTicks]);
 
-          {/* Right Quick Actions: Inline Transport, Backend, 3D/2D Projection & Theater */}
-          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-            <div className="inline-flex items-center overflow-hidden rounded-lg border border-white/[0.08] bg-[#0B0D12]">
-              <button
-                type="button"
-                onClick={onTogglePlay}
-                className={`inline-flex h-[30px] items-center gap-1.5 px-2.5 text-[11px] font-medium whitespace-nowrap transition-colors ${
-                  isPlaying
-                    ? 'bg-[#FF5516] text-white'
-                    : 'text-[#D6DAE6] hover:bg-white/[0.05] hover:text-white'
-                }`}
-                title="Play or pause 4D stream (Space)"
-              >
-                {isPlaying ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}
-                <span>{isPlaying ? 'Live' : 'Paused'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={onStepOnce}
-                className="inline-flex h-[30px] items-center gap-1 border-l border-white/[0.08] px-2 text-[11px] text-[#9BA1B0] hover:bg-white/[0.05] hover:text-white"
-                title="Step single tick"
-              >
-                <StepForward className="h-3 w-3" />
-                <span className="hidden sm:inline">Step</span>
-              </button>
-              <button
-                type="button"
-                onClick={onResetStream}
-                className="inline-flex h-[30px] items-center px-2 border-l border-white/[0.08] text-[#9BA1B0] hover:bg-white/[0.05] hover:text-white"
-                title="Reset stream trace"
-              >
-                <RotateCcw className="h-3 w-3" />
-              </button>
-            </div>
+  const scrollToExperimentLab = useCallback(() => {
+    const el = document.getElementById('lattice-experiment-lab');
+    el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, []);
+
+  return (
+    <div className="space-y-4 sm:space-y-5">
+      {/* ===================================================================== */}
+      {/* COMPACT HERO HEADER                                                   */}
+      {/* ===================================================================== */}
+      <QuantumHeroHeader
+        accent="copper"
+        meta={
+          <>
+            <span className="inline-flex items-center gap-1.5 font-mono font-medium text-white">
+              <span className="h-1.5 w-1.5 rounded-full bg-[#ff4d00]" aria-hidden="true" />
+              Tick {tick}
+            </span>
+            <span aria-hidden="true" className="text-white/20">·</span>
+            <span className="font-mono text-[#D6DAE6]">{tileCount} tiles</span>
+            <span aria-hidden="true" className="text-white/20">·</span>
+            <span className="font-mono text-[#D6DAE6]">{activeModalityMeta.label}</span>
+            <span aria-hidden="true" className="text-white/20">·</span>
+            <span className={!forceCpu && backend === 'webgpu' ? 'font-mono text-cyan-300' : 'font-mono text-[#9BA4BA]'}>
+              {forceCpu ? 'CPU parity' : backend === 'webgpu' ? 'WebGPU' : 'CPU'}
+            </span>
+            {fleetOnlineCount > 0 && (
+              <>
+                <span aria-hidden="true" className="text-white/20">·</span>
+                <span className="font-mono text-emerald-400">
+                  {fleetOnlineCount}/{fleetNodesCount} QPUs
+                  {activeMeshName ? ` · ${activeMeshName}` : ''}
+                </span>
+              </>
+            )}
+          </>
+        }
+        title="4D Quantum Lattice"
+        subtitle="Stream Q15 lattice drift, slice 4D slabs, and test speculative QPU bounds."
+        actions={
+          <>
+            <button
+              type="button"
+              onClick={() => toggleGuide()}
+              aria-expanded={showGuide}
+              className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium whitespace-nowrap transition-colors ${
+                showGuide
+                  ? 'border-[#ff4d00]/55 bg-[#ff4d00]/16 text-white'
+                  : 'border-white/[0.12] bg-white/[0.04] text-[#D6DAE6] hover:border-white/25 hover:text-white'
+              }`}
+              title="Toggle workflow guide and shortcuts"
+            >
+              <HelpCircle className="h-3.5 w-3.5 text-[#ff6e30]" />
+              <span className="hidden xs:inline sm:inline">Guide</span>
+            </button>
 
             <button
               type="button"
-              onClick={onToggleForceCpu}
-              className={`hidden md:inline-flex h-[30px] items-center gap-1.5 rounded-lg border px-2.5 font-mono text-[10.5px] whitespace-nowrap shrink-0 transition-colors ${
-                backend === 'webgpu' && !forceCpu
-                  ? 'border-emerald-400/35 bg-emerald-500/10 text-emerald-300'
-                  : 'border-white/[0.09] bg-[#181B24] text-[#9BA1B0] hover:text-white'
-              }`}
-              title={
-                wgpuAdapterName
-                  ? `Adapter: ${wgpuAdapterName} (click to switch compute backend)`
-                  : 'Switch compute backend (WebGPU / CPU)'
-              }
+              onClick={onInjectAnomaly}
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-white/[0.12] bg-white/[0.04] px-3 text-xs font-medium text-[#D6DAE6] whitespace-nowrap transition-colors hover:border-[#ff4d00]/55 hover:text-white"
+              title="Inject a Q15 phase-drift spike"
             >
-              <Cpu className="h-3 w-3" />
-              <span>{backend === 'webgpu' && !forceCpu ? 'WebGPU' : 'CPU'}</span>
+              <Zap className="h-3.5 w-3.5 text-[#ff6e30]" />
+              <span>Spike</span>
             </button>
 
-            <div
-              role="group"
-              aria-label="Viewport projection"
-              className="inline-flex items-center gap-0.5 rounded-lg border border-white/[0.08] bg-[#0B0D12] p-0.5 font-mono text-[10.5px]"
+            <button
+              type="button"
+              onClick={onStepOnce}
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-white/[0.12] bg-white/[0.04] px-3 text-xs font-medium text-[#D6DAE6] whitespace-nowrap transition-colors hover:border-white/25 hover:text-white"
+              title="Step simulation 1 tick"
+            >
+              <SkipForward className="h-3.5 w-3.5 text-cyan-300" />
+              <span>Step</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onResetStream}
+              className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-white/[0.12] bg-white/[0.04] text-[#C8CDD9] transition-colors hover:border-white/25 hover:text-white"
+              title="Reset stream to tick 1"
+              aria-label="Reset stream"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+            </button>
+
+            <button
+              type="button"
+              onClick={onTogglePlay}
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#ff4d00] px-4 text-xs font-semibold text-white whitespace-nowrap shadow-[0_8px_24px_-10px_rgba(255,77,0,0.75)] transition-colors hover:bg-[#ff621f]"
+              title="Play or pause stream (Space)"
+            >
+              {isPlaying ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
+              <span>{isPlaying ? 'Pause' : 'Live'}</span>
+            </button>
+          </>
+        }
+        footer={
+          <>
+            <nav
+              aria-label="Viewport projection mode"
+              className="inline-flex items-center gap-0.5 rounded-lg border border-white/[0.08] bg-[#0A0E1B]/90 p-0.5"
             >
               <button
                 type="button"
+                aria-pressed={viewMode3D}
                 onClick={() => {
                   if (!viewMode3D) onToggleViewMode3D();
                 }}
-                className={`inline-flex h-[24px] items-center gap-1 rounded px-2 transition-colors ${
-                  viewMode3D ? 'bg-white/[0.14] text-white' : 'text-[#858B9D] hover:text-white'
+                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors ${
+                  viewMode3D
+                    ? 'bg-[#ff4d00] text-white shadow-[0_0_16px_-4px_rgba(255,77,0,0.65)]'
+                    : 'text-[#9BA1B0] hover:text-white'
                 }`}
               >
-                <Box className="h-3 w-3" />
-                <span>3D</span>
+                <span>3D Lattice</span>
               </button>
               <button
                 type="button"
+                aria-pressed={!viewMode3D}
                 onClick={() => {
                   if (viewMode3D) onToggleViewMode3D();
                 }}
-                className={`inline-flex h-[24px] items-center gap-1 rounded px-2 transition-colors ${
-                  !viewMode3D ? 'bg-white/[0.14] text-white' : 'text-[#858B9D] hover:text-white'
+                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors ${
+                  !viewMode3D
+                    ? 'bg-[#ff4d00] text-white shadow-[0_0_16px_-4px_rgba(255,77,0,0.65)]'
+                    : 'text-[#9BA1B0] hover:text-white'
                 }`}
               >
-                <Grid className="h-3 w-3" />
-                <span>2D</span>
+                <span>2D Slabs</span>
               </button>
-            </div>
+            </nav>
 
-            <button
-              type="button"
-              onClick={() => setTheaterMode((v) => !v)}
-              className={`inline-flex h-[30px] items-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors ${
-                theaterMode
-                  ? 'border-[#FF5516]/45 bg-[#FF5516]/12 text-[#FF9A70]'
-                  : 'border-white/[0.09] bg-[#181B24] text-[#D6DAE6] hover:border-white/20 hover:text-white'
-              }`}
-              title="Toggle full-width stage focus (T)"
-            >
-              {theaterMode ? (
-                <Minimize2 className="h-3 w-3" />
-              ) : (
-                <Maximize2 className="h-3 w-3" />
-              )}
-              <span className="hidden sm:inline">{theaterMode ? 'Split View' : 'Focus Stage'}</span>
-            </button>
-          </div>
-        </div>
+            <div className="flex flex-wrap items-center gap-2.5 text-xs text-[#9BA4BA]">
+              <button
+                type="button"
+                onClick={() => setTheaterMode((v) => !v)}
+                className={`hidden sm:inline-flex items-center gap-1.5 whitespace-nowrap transition-colors ${
+                  theaterMode ? 'text-[#ff6e30]' : 'hover:text-white'
+                }`}
+                title="Toggle full-width stage focus (T)"
+              >
+                {theaterMode ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+                <span>{theaterMode ? 'Split view' : 'Focus stage'}</span>
+              </button>
 
-        {/* Bottom Band: Interactive 4-Column Scientific Telemetry Rail */}
-        <div className="grid grid-cols-2 divide-y divide-white/[0.06] sm:divide-y-0 lg:grid-cols-4 lg:divide-x">
-          {/* Metric 1: Lattice Scale */}
-          <button
-            type="button"
-            onClick={() => setDockTab('envelope')}
-            className="group px-4 py-3 text-left transition-colors hover:bg-white/[0.02]"
-            title="Inspect lattice envelope and tile scale"
-          >
-            <div className="text-[11px] font-medium text-[#858B9D] group-hover:text-[#B4BAC8]">
-              Lattice Scale
-            </div>
-            <div className="mt-1 flex items-baseline gap-1 font-mono tabular-nums">
-              <span className="text-[20px] leading-none font-semibold text-white">
-                {effectiveQubits.toLocaleString()}
-              </span>
-              <span className="text-[11px] text-[#7E8494]">Q eff.</span>
-            </div>
-            <div className="mt-1.5 font-mono text-[11px] tabular-nums text-[#858B9D]">
-              {tileCount} tiles · {activeModalityMeta.qubits}Q/tile
-            </div>
-          </button>
-
-          {/* Metric 2: QPU Compute Saved */}
-          <button
-            type="button"
-            onClick={() => setTelemetryMode('savings')}
-            className="group border-l border-white/[0.06] px-4 py-3 text-left transition-colors hover:bg-white/[0.02] lg:border-l-0"
-            title="Focus QPU Savings telemetry graph"
-          >
-            <div className="text-[11px] font-medium text-[#858B9D] group-hover:text-[#B4BAC8]">
-              QPU Compute Saved
-            </div>
-            <div className="mt-1 flex items-baseline gap-1 font-mono tabular-nums">
-              <span className="text-[20px] leading-none font-semibold text-emerald-400">
-                {latestReport ? latestReport.savingsPct.toFixed(1) : '—'}
-              </span>
-              <span className="text-[11px] text-emerald-400/70">%</span>
-            </div>
-            <div className="mt-1.5 flex items-center gap-2">
-              <div className="h-1 w-14 overflow-hidden rounded-full bg-white/[0.08]">
-                <div
-                  className="h-full bg-emerald-400 transition-all duration-300"
-                  style={{ width: `${savingsPctVal}%` }}
-                />
-              </div>
-              <span className="truncate font-mono text-[11px] tabular-nums text-[#858B9D]">
-                {readbackSavedPct > 0 ? `−${readbackSavedPct}% bus` : 'prefix compact'}
-              </span>
-            </div>
-          </button>
-
-          {/* Metric 3: Divergent Tiles & RMSE */}
-          <button
-            type="button"
-            onClick={() =>
-              setStatusFilter((prev) => (prev === 'divergent' ? 'all' : 'divergent'))
-            }
-            className={`group px-4 py-3 text-left transition-colors hover:bg-white/[0.02] ${
-              statusFilter === 'divergent' ? 'bg-[#FF5516]/[0.06]' : ''
-            }`}
-            title="Filter stage to divergent tiles"
-          >
-            <div className="text-[11px] font-medium text-[#858B9D] group-hover:text-[#B4BAC8]">
-              Divergent Tiles
-            </div>
-            <div className="mt-1 flex items-baseline gap-1 font-mono tabular-nums">
-              <span
-                className={`text-[20px] leading-none font-semibold ${
-                  statusCounts.divergent > 0 ? 'text-[#FF8C5A]' : 'text-white'
+              <span aria-hidden="true" className="hidden text-white/20 sm:inline">·</span>
+              <button
+                type="button"
+                onClick={onToggleForceCpu}
+                aria-pressed={!forceCpu && backend === 'webgpu'}
+                title={
+                  wgpuAdapterName
+                    ? `Adapter: ${wgpuAdapterName}. Toggle WebGPU vs CPU parity`
+                    : 'Toggle WebGPU vs CPU parity'
+                }
+                className={`inline-flex items-center gap-1.5 font-mono text-[11px] whitespace-nowrap transition-colors ${
+                  !forceCpu && backend === 'webgpu' ? 'text-emerald-300 hover:text-emerald-200' : 'hover:text-white'
                 }`}
               >
-                {statusCounts.divergent}
-              </span>
-              <span className="text-[11px] text-[#7E8494]">/ {tileCount}</span>
-            </div>
-            <div className="mt-1.5 flex items-center gap-2">
-              <div className="h-1 w-14 overflow-hidden rounded-full bg-white/[0.08]">
-                <div
-                  className="h-full bg-[#FF5516] transition-all duration-300"
-                  style={{ width: `${divergentPct}%` }}
-                />
-              </div>
-              <span className="truncate font-mono text-[11px] tabular-nums text-[#858B9D]">
-                RMSE {latestReport ? latestReport.rmseQ15.toFixed(1) : '0.0'} Q15
-              </span>
-            </div>
-          </button>
+                <Cpu className="h-3.5 w-3.5 shrink-0" />
+                <span>{forceCpu ? 'CPU parity' : 'WebGPU'}</span>
+              </button>
 
-          {/* Metric 4: Regge & ER=EPR Integrity */}
-          <button
-            type="button"
-            onClick={() => setDockTab('physics')}
-            className="group border-l border-white/[0.06] px-4 py-3 text-left transition-colors hover:bg-white/[0.02] lg:border-l-0"
-            title="Inspect Regge curvature and ER=EPR mesh integrity"
-          >
-            <div className="text-[11px] font-medium text-[#858B9D] group-hover:text-[#B4BAC8]">
-              Regge & ER=EPR
+              {onPrecompileWebGpu && (
+                <>
+                  <span aria-hidden="true" className="text-white/20">·</span>
+                  <button
+                    type="button"
+                    disabled={webgpuPrecompileStatus === 'compiling'}
+                    onClick={() => {
+                      setShowPipelinePanel((v) => !v);
+                      if (webgpuPrecompileStatus !== 'ready') {
+                        void onPrecompileWebGpu(false);
+                      }
+                    }}
+                    className={`inline-flex items-center gap-1.5 font-mono text-[11px] whitespace-nowrap transition-colors disabled:opacity-60 ${
+                      webgpuPrecompileStatus === 'ready'
+                        ? 'text-cyan-300 hover:text-cyan-200'
+                        : webgpuPrecompileStatus === 'compiling'
+                          ? 'text-amber-300'
+                          : 'hover:text-white'
+                    }`}
+                  >
+                    <RefreshCw
+                      className={`h-3 w-3 shrink-0 ${
+                        webgpuPrecompileStatus === 'compiling' ? 'animate-spin text-amber-300' : ''
+                      }`}
+                    />
+                    <span>
+                      {webgpuPrecompileStatus === 'compiling'
+                        ? 'Warming…'
+                        : webgpuPrecompileStatus === 'ready' && webgpuPrecompileReport
+                          ? `WGSL ${webgpuPrecompileReport.warmedCount}/${webgpuPrecompileReport.totalKernels}`
+                          : 'WGSL Cache'}
+                    </span>
+                  </button>
+                </>
+              )}
+
+              {onDiscussInChat && (
+                <>
+                  <span aria-hidden="true" className="text-white/20">·</span>
+                  <button
+                    type="button"
+                    onClick={handleShareLatticeToChat}
+                    className="inline-flex items-center gap-1.5 whitespace-nowrap transition-colors hover:text-white"
+                  >
+                    <MessageSquare className="h-3.5 w-3.5 text-[#ff6e30]" />
+                    <span>Discuss</span>
+                  </button>
+                </>
+              )}
+
+              {onNavigateTab && (
+                <>
+                  <span aria-hidden="true" className="hidden text-white/20 sm:inline">·</span>
+                  <button
+                    type="button"
+                    onClick={() => onNavigateTab('mesh')}
+                    className="whitespace-nowrap transition-colors hover:text-white"
+                  >
+                    Scale to Mesh →
+                  </button>
+                </>
+              )}
             </div>
-            <div className="mt-1 flex items-baseline gap-1 font-mono tabular-nums">
-              <span className="text-[20px] leading-none font-semibold text-white">
-                {erEprCheck.integrityPct.toFixed(1)}
-              </span>
-              <span className="text-[11px] text-[#7E8494]">%</span>
+          </>
+        }
+        extra={
+          (showPipelinePanel || webgpuPrecompileStatus === 'compiling') && (
+            <div className="wb-lattice-subcard px-3.5 py-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 font-mono text-[11px] tabular-nums">
+                  <span className="inline-flex items-center gap-1.5 font-semibold text-white">
+                    <CheckCircle2
+                      className={`h-3.5 w-3.5 ${
+                        webgpuPrecompileStatus === 'ready'
+                          ? 'text-emerald-400'
+                          : webgpuPrecompileStatus === 'compiling'
+                            ? 'text-amber-300'
+                            : 'text-cyan-300'
+                      }`}
+                    />
+                    WebGPU WGSL Cache
+                  </span>
+                  <span aria-hidden="true" className="text-white/20">·</span>
+                  <span className="text-[#9BA4BA]">
+                    {webgpuPrecompileReport
+                      ? `${webgpuPrecompileReport.adapterName} · ${
+                          webgpuPrecompileReport.supported
+                            ? `${webgpuPrecompileReport.warmedCount}/${webgpuPrecompileReport.totalKernels} warm · ${(
+                                webgpuPrecompileReport.persistedShaderBytes / 1024
+                              ).toFixed(1)} KB IDB`
+                            : 'Q15 CPU parity active'
+                        }`
+                      : 'Compiling shader modules…'}
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  {onConnectWebGpuNodeToMesh && (
+                    <button
+                      type="button"
+                      disabled={connectingWebGpuNode}
+                      onClick={() => void onConnectWebGpuNodeToMesh()}
+                      className="inline-flex h-7 items-center gap-1.5 rounded-md border border-[#ff4d00]/45 bg-[#ff4d00]/14 px-2.5 text-[11px] font-medium text-white whitespace-nowrap transition-colors hover:bg-[#ff4d00]/25 disabled:opacity-60"
+                    >
+                      <Network className="h-3 w-3 text-[#ff6e30]" />
+                      <span>{connectingWebGpuNode ? 'Attaching…' : 'Attach GPU'}</span>
+                    </button>
+                  )}
+                  {onPrecompileWebGpu && (
+                    <button
+                      type="button"
+                      disabled={webgpuPrecompileStatus === 'compiling'}
+                      onClick={() => void onPrecompileWebGpu(true)}
+                      className="inline-flex h-7 items-center gap-1 rounded-md border border-white/[0.1] bg-[#0B1020] px-2.5 font-mono text-[11px] text-[#D6DAE6] whitespace-nowrap transition-colors hover:border-white/25 hover:text-white disabled:opacity-60"
+                    >
+                      <RefreshCw
+                        className={`h-3 w-3 ${webgpuPrecompileStatus === 'compiling' ? 'animate-spin' : ''}`}
+                      />
+                      <span>Re-warm</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setShowPipelinePanel(false)}
+                    className="inline-flex h-7 items-center rounded-md px-2 text-[11px] text-[#858B9D] transition-colors hover:text-white"
+                  >
+                    Hide
+                  </button>
+                </div>
+              </div>
+
+              {webgpuPrecompileReport && webgpuPrecompileReport.kernels.length > 0 && (
+                <div className="mt-2.5 grid grid-cols-1 gap-px overflow-hidden rounded-lg border border-white/[0.07] bg-white/[0.07] sm:grid-cols-2 lg:grid-cols-4">
+                  {webgpuPrecompileReport.kernels.map((kernel) => {
+                    const tone =
+                      kernel.status === 'memory_hit' || kernel.status === 'storage_warmed'
+                        ? 'text-emerald-400'
+                        : kernel.status === 'compiled'
+                          ? 'text-cyan-300'
+                          : kernel.status === 'cpu_fallback'
+                            ? 'text-[#9BA4BA]'
+                            : 'text-rose-400';
+                    const statusLabel =
+                      kernel.status === 'memory_hit'
+                        ? 'L1 Warm'
+                        : kernel.status === 'storage_warmed'
+                          ? 'IDB Warm'
+                          : kernel.status === 'compiled'
+                            ? `${kernel.compileMs}ms`
+                            : kernel.status === 'cpu_fallback'
+                              ? 'CPU Q15'
+                              : 'Error';
+                    return (
+                      <div
+                        key={kernel.cacheKey}
+                        className="flex items-center justify-between gap-2 bg-[#0B1020] px-3 py-1.5 font-mono text-[10.5px] tabular-nums"
+                      >
+                        <div className="min-w-0">
+                          <div className="truncate font-medium text-[#E4E7EF]">{kernel.label}</div>
+                          <div className="truncate text-[10px] text-[#7E89A1]">{kernel.entryPoint}</div>
+                        </div>
+                        <span className={`shrink-0 font-medium ${tone}`}>{statusLabel}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
-            <div className="mt-1.5 font-mono text-[11px] tabular-nums text-[#858B9D]">
-              R_p {reggeSnapshot.meanRicciScalar >= 0 ? '+' : ''}
-              {reggeSnapshot.meanRicciScalar.toFixed(3)} ·{' '}
-              {erEprCheck.integrityPct >= 95 ? 'Nominal' : 'Drift'}
+          )
+        }
+      />
+
+      {/* ===================================================================== */}
+      {/* COLLAPSED-DEFAULT GLASSMORPHIC WORKFLOW GUIDE                         */}
+      {/* ===================================================================== */}
+      <section
+        aria-label="4D Lattice workflow guide"
+        className={`wb-guide-glass ${showGuide ? 'wb-guide-glass--expanded' : ''}`}
+      >
+        <div aria-hidden="true" className="wb-guide-blur-a" />
+        <div aria-hidden="true" className="wb-guide-blur-b" />
+
+        <button
+          type="button"
+          onClick={() => toggleGuide()}
+          aria-expanded={showGuide}
+          className="relative z-10 flex w-full items-center justify-between gap-3 px-4 py-2.5 text-left transition-colors hover:bg-white/[0.02]"
+        >
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-[#ff4d00]/35 bg-[#ff4d00]/15 text-[#ff6e30]">
+              <BookOpen className="h-3.5 w-3.5" />
+            </span>
+            <span className="truncate font-display text-xs font-semibold text-white sm:text-[13px]">
+              Lattice Workflow &amp; Shortcuts
+            </span>
+          </div>
+
+          <span className="inline-flex shrink-0 items-center gap-1.5 font-mono text-[11px] text-[#B6BCCB]">
+            <span className="hidden sm:inline">{showGuide ? 'Hide' : 'Expand'}</span>
+            <ChevronDown
+              className={`h-3.5 w-3.5 text-[#ff6e30] transition-transform duration-200 ${
+                showGuide ? 'rotate-180' : ''
+              }`}
+            />
+          </span>
+        </button>
+
+        <div className={`wb-guide-collapse relative z-10 ${showGuide ? 'wb-guide-collapse--open' : ''}`}>
+          <div>
+            <div className="space-y-2.5 border-t border-white/[0.08] px-4 pb-3.5 pt-3">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-4">
+                <button
+                  type="button"
+                  onClick={onInjectAnomaly}
+                  className="wb-lattice-subcard flex items-center gap-2.5 px-3 py-2 text-left transition-colors hover:border-[#ff4d00]/45"
+                >
+                  <span className="font-mono text-[11px] font-semibold text-[#ff6e30] tabular-nums">01</span>
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-white">Inject Drift Spike</div>
+                    <div className="truncate text-[11px] text-[#8E98B0]">Test envelope clamp reaction.</div>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={selectWorstTile}
+                  className="wb-lattice-subcard flex items-center gap-2.5 px-3 py-2 text-left transition-colors hover:border-cyan-400/45"
+                >
+                  <span className="font-mono text-[11px] font-semibold text-cyan-300 tabular-nums">02</span>
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-white">Focus Peak Tile</div>
+                    <div className="truncate text-[11px] text-[#8E98B0]">Jump camera to max residual.</div>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDockTab('physics');
+                    setRicciOverlay(true);
+                  }}
+                  className="wb-lattice-subcard flex items-center gap-2.5 px-3 py-2 text-left transition-colors hover:border-emerald-400/45"
+                >
+                  <span className="font-mono text-[11px] font-semibold text-emerald-400 tabular-nums">03</span>
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-white">Inspect Ricci Curvature</div>
+                    <div className="truncate text-[11px] text-[#8E98B0]">Overlay prediction error field.</div>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={scrollToExperimentLab}
+                  className="wb-lattice-subcard flex items-center gap-2.5 px-3 py-2 text-left transition-colors hover:border-white/30"
+                >
+                  <span className="font-mono text-[11px] font-semibold text-[#D4D4DC] tabular-nums">04</span>
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-white">Run A/B Experiment</div>
+                    <div className="truncate text-[11px] text-[#8E98B0]">Benchmark tuning levers live.</div>
+                  </div>
+                </button>
+              </div>
+
+              <div className="hidden flex-wrap items-center justify-between gap-2 font-mono text-[10.5px] text-[#7E89A1] lg:flex">
+                <span>Space Play · 1/2/3 Camera · F Focus · R Reset · G Ricci · T Theater</span>
+                <span>Drag Explode slider to separate 4D temporal t-slabs vertically</span>
+              </div>
             </div>
-          </button>
+          </div>
         </div>
       </section>
 
-      {/* Row 2: Hero 4D Constellation Stage + Tabbed Precision Workbench Rail */}
+      {/* ===================================================================== */}
+      {/* 4-CELL INTERACTIVE KPI RAIL                                           */}
+      {/* ===================================================================== */}
+      <section
+        aria-label="4D Lattice live telemetry metrics"
+        className="wb-lattice-glass grid grid-cols-2 gap-px overflow-hidden bg-white/[0.08] lg:grid-cols-4"
+      >
+        <button
+          type="button"
+          onClick={() => setDockTab('envelope')}
+          className="group bg-[#0C1224] px-3 py-2.5 text-left transition-colors hover:bg-[#111933] sm:px-4 sm:py-3.5"
+        >
+          <div className="flex items-center justify-between text-xs font-medium text-[#8E98B0] group-hover:text-white">
+            <span>Lattice scale</span>
+            <span className="font-mono text-[10.5px] text-[#758099]">Tune</span>
+          </div>
+          <div className="mt-1.5 flex items-baseline gap-1 font-mono tabular-nums">
+            <span className="text-lg sm:text-xl leading-none font-semibold text-white">
+              {effectiveQubits.toLocaleString()}
+            </span>
+            <span className="text-xs text-[#7E89A1]">Q eff.</span>
+          </div>
+          <div className="mt-1.5 truncate font-mono text-[11px] tabular-nums text-[#858F9E]">
+            {tileCount} tiles · {activeModalityMeta.qubits}Q/tile
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setTelemetryMode('savings')}
+          className="group bg-[#0C1224] px-3 py-2.5 text-left transition-colors hover:bg-[#111933] sm:px-4 sm:py-3.5"
+        >
+          <div className="flex items-center justify-between text-xs font-medium text-[#8E98B0] group-hover:text-white">
+            <span>QPU compute saved</span>
+            <span className="font-mono text-[10.5px] text-[#758099]">Chart</span>
+          </div>
+          <div className="mt-1.5 flex items-baseline gap-1 font-mono tabular-nums">
+            <span className="text-lg sm:text-xl leading-none font-semibold text-emerald-400">
+              {latestReport ? latestReport.savingsPct.toFixed(1) : '—'}
+            </span>
+            <span className="text-xs text-emerald-400/70">%</span>
+          </div>
+          <div className="mt-1.5 flex items-center gap-2">
+            <div className="h-1 w-12 sm:w-14 overflow-hidden rounded-full bg-white/[0.08]">
+              <div
+                className="h-full bg-emerald-400 transition-all duration-300"
+                style={{ width: `${savingsPctVal}%` }}
+              />
+            </div>
+            <span className="truncate font-mono text-[11px] tabular-nums text-[#858F9E]">
+              {readbackSavedPct > 0 ? `-${readbackSavedPct}% IO` : 'prefix compact'}
+            </span>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() =>
+            setStatusFilter((prev) => (prev === 'divergent' ? 'all' : 'divergent'))
+          }
+          className={`group px-3 py-2.5 text-left transition-colors sm:px-4 sm:py-3.5 ${
+            statusFilter === 'divergent' ? 'bg-[#171E36]' : 'bg-[#0C1224] hover:bg-[#111933]'
+          }`}
+        >
+          <div className="flex items-center justify-between text-xs font-medium text-[#8E98B0] group-hover:text-white">
+            <span>Divergent</span>
+            <span className={`font-mono text-[10.5px] ${statusFilter === 'divergent' ? 'text-[#ff6e30]' : 'text-[#758099]'}`}>
+              {statusFilter === 'divergent' ? 'Filtered' : 'Filter'}
+            </span>
+          </div>
+          <div className="mt-1.5 flex items-baseline gap-1 font-mono tabular-nums">
+            <span
+              className={`text-lg sm:text-xl leading-none font-semibold ${
+                statusCounts.divergent > 0 ? 'text-[#ff6e30]' : 'text-white'
+              }`}
+            >
+              {statusCounts.divergent}
+            </span>
+            <span className="text-xs text-[#7E89A1]">/ {tileCount}</span>
+          </div>
+          <div className="mt-1.5 flex items-center gap-2">
+            <div className="h-1 w-12 sm:w-14 overflow-hidden rounded-full bg-white/[0.08]">
+              <div
+                className="h-full bg-[#ff4d00] transition-all duration-300"
+                style={{ width: `${divergentPct}%` }}
+              />
+            </div>
+            <span className="truncate font-mono text-[11px] tabular-nums text-[#858F9E]">
+              RMSE {latestReport ? latestReport.rmseQ15.toFixed(1) : '0.0'}
+            </span>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setDockTab('physics')}
+          className="group bg-[#0C1224] px-3 py-2.5 text-left transition-colors hover:bg-[#111933] sm:px-4 sm:py-3.5"
+        >
+          <div className="flex items-center justify-between text-xs font-medium text-[#8E98B0] group-hover:text-white">
+            <span>Spacetime</span>
+            <span className="font-mono text-[10.5px] text-[#758099]">Inspect</span>
+          </div>
+          <div className="mt-1.5 flex items-baseline gap-1 font-mono tabular-nums">
+            <span className="text-lg sm:text-xl leading-none font-semibold text-white">
+              {(reggeSnapshot.flatnessPct ?? 0).toFixed(0)}
+            </span>
+            <span className="text-xs text-[#7E89A1]">% flat</span>
+          </div>
+          <div className="mt-1.5 truncate font-mono text-[11px] tabular-nums text-[#858F9E]">
+            Ricci {reggeSnapshot.meanRicciScalar.toFixed(2)} · Mesh {erEprCheck.integrityPct.toFixed(0)}%
+          </div>
+        </button>
+      </section>
+
+      {/* ===================================================================== */}
+      {/* 4D CONSTELLATION STAGE + PRECISION INSPECTOR                          */}
+      {/* ===================================================================== */}
       <div
-        className={`grid grid-cols-1 gap-5 ${
+        className={`grid grid-cols-1 items-stretch gap-4 sm:gap-5 ${
           theaterMode ? 'lg:grid-cols-1' : 'lg:grid-cols-12'
         }`}
       >
         {/* Spatial 3D/2D Stage */}
         <section
           aria-label="4D quantum constellation viewport"
-          className={`flex flex-col overflow-hidden rounded-xl border border-white/[0.085] bg-[#181A21]/92 ${
+          className={`wb-lattice-glass flex flex-col overflow-hidden ${
             theaterMode ? 'lg:col-span-1' : 'lg:col-span-8'
           }`}
         >
           {/* Stage Top Control Bar */}
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.07] bg-[#14161D]/90 px-3 py-2.5 sm:px-4">
-            {/* Calm Segmented Status Filter Tabs with Semantic Count Accents */}
+          <div className="flex flex-col gap-2 border-b border-white/[0.08] bg-[#0B1020]/90 px-3 py-2.5 sm:px-4 xl:flex-row xl:items-center xl:justify-between">
+            {/* Status Filter Tabs */}
             <div
               role="tablist"
               aria-label="Filter lattice tiles by status"
-              className="no-scrollbar flex items-center gap-0.5 overflow-x-auto rounded-lg border border-white/[0.07] bg-[#0B0D12] p-0.5"
+              className="no-scrollbar flex items-center gap-0.5 overflow-x-auto rounded-lg border border-white/[0.08] bg-[#070B16] p-0.5"
             >
               {FILTER_OPTIONS.map((opt) => {
                 const count = statusCounts[opt.id];
                 const isActive = statusFilter === opt.id;
                 const countTone =
                   opt.id === 'divergent' && count > 0
-                    ? 'text-[#FF8C5A]'
+                    ? 'text-[#ff6e30]'
                     : opt.id === 'resync' && count > 0
-                      ? 'text-cyan-300'
+                      ? 'text-amber-300'
                       : opt.id === 'anchored' && count > 0
                         ? 'text-emerald-300'
                         : opt.id === 'rolled_back' && count > 0
                           ? 'text-rose-300'
                           : isActive
-                            ? 'text-[#D6DAE6]'
-                            : 'text-[#6E7485]';
+                            ? 'text-white'
+                            : 'text-[#758099]';
 
                 return (
                   <button
@@ -703,10 +1202,10 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
                     role="tab"
                     aria-selected={isActive}
                     onClick={() => setStatusFilter(opt.id)}
-                    className={`inline-flex h-[28px] items-center gap-1.5 rounded-md px-2.5 text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 ${
+                    className={`inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 ${
                       isActive
-                        ? 'bg-white/[0.11] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]'
-                        : 'text-[#8B91A2] hover:text-white'
+                        ? 'bg-[#ff4d00]/22 text-white border border-[#ff4d00]/45'
+                        : 'text-[#8B95A8] hover:text-white border border-transparent'
                     }`}
                   >
                     <span>{opt.label}</span>
@@ -718,18 +1217,18 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
               })}
             </div>
 
-            {/* Right: Quick Tile Search + t-Slab Slice + 4D Explode */}
-            <div className="flex flex-wrap items-center gap-2">
+            {/* Right: t-Slab Slice + 4D Explode + Tile Jump */}
+            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
               {availableSlabs.length > 1 && (
-                <div className="inline-flex items-center gap-1 rounded-md border border-white/[0.07] bg-[#0B0D12] px-1.5 py-0.5 font-mono text-[10.5px]">
-                  <span className="px-1 text-[#6E7485]">Slab</span>
+                <div className="no-scrollbar inline-flex max-w-full items-center gap-0.5 overflow-x-auto rounded-md border border-white/[0.08] bg-[#070B16] px-1.5 py-0.5 font-mono text-[10.5px]">
+                  <span className="px-1 text-[#7E89A1]">Slab</span>
                   <button
                     type="button"
                     onClick={() => setSlabSliceT(null)}
                     className={`rounded px-1.5 py-0.5 transition-colors ${
                       effectiveSlabT === null
                         ? 'bg-white/[0.14] text-white'
-                        : 'text-[#8C919F] hover:text-white'
+                        : 'text-[#8C95A8] hover:text-white'
                     }`}
                   >
                     All
@@ -741,8 +1240,8 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
                       onClick={() => setSlabSliceT(tVal)}
                       className={`rounded px-1.5 py-0.5 transition-colors tabular-nums ${
                         effectiveSlabT === tVal
-                          ? 'bg-[#FF5516] text-white'
-                          : 'text-[#8C919F] hover:text-white'
+                          ? 'bg-[#ff4d00] text-white'
+                          : 'text-[#8C95A8] hover:text-white'
                       }`}
                     >
                       t{tVal}
@@ -753,44 +1252,98 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
 
               {viewMode3D && availableSlabs.length > 1 && effectiveSlabT === null && (
                 <label
-                  title="Explode 4D temporal t-slabs vertically to inspect parallel spacetime layers"
-                  className="inline-flex items-center gap-1.5 rounded-md border border-white/[0.07] bg-[#0B0D12] px-2 py-1 font-mono text-[10.5px] text-[#9AA0B0] tabular-nums"
+                  title="Explode 4D temporal t-slabs vertically"
+                  className="inline-flex h-7 items-center gap-1.5 rounded-md border border-white/[0.08] bg-[#070B16] px-2 font-mono text-[10.5px] text-[#9AA4BA] tabular-nums"
                 >
-                  <Layers className="h-3 w-3 text-cyan-400" />
-                  <span className="hidden xl:inline">4D Explode</span>
+                  <Layers className="h-3 w-3 text-[#ff6e30]" />
+                  <span className="hidden sm:inline">Explode</span>
                   <input
                     type="range"
                     min={0}
                     max={100}
-                    step={5}
+                    step={2}
                     value={Math.round(slabExplode * 100)}
                     onChange={(e) => setSlabExplode(Number(e.target.value) / 100)}
-                    aria-label="4D temporal slab vertical separation"
-                    className="h-1 w-14 cursor-pointer accent-[#22D3EE]"
+                    aria-label="4D temporal slab separation"
+                    className="h-1 w-14 cursor-pointer accent-[#ff4d00]"
                   />
-                  <span className="w-7 text-right text-cyan-300">
+                  <span className="w-7 text-right text-[#ff6e30]">
                     {Math.round(slabExplode * 100)}%
                   </span>
                 </label>
               )}
 
               <form onSubmit={handleTileJumpSubmit} className="relative flex items-center">
-                <Search className="pointer-events-none absolute left-2 h-3 w-3 text-[#6E7485]" />
+                <Search className="pointer-events-none absolute left-2 h-3 w-3 text-[#6E7891]" />
                 <input
                   type="text"
                   inputMode="numeric"
                   value={tileSearchInput}
-                  onChange={(e) => setTileSearchInput(e.target.value)}
+                  onChange={(e) => {
+                    setTileSearchInput(e.target.value);
+                    if (tileSearchError) setTileSearchError(null);
+                  }}
                   placeholder="Jump #id"
                   aria-label="Jump to tile ID"
-                  className="h-[30px] w-[86px] rounded-md border border-white/[0.08] bg-[#0B0D12] pl-6 pr-2 font-mono text-[11px] text-white placeholder:text-[#6E7485] focus:border-[#FF5516]/60 focus:outline-none"
+                  className={`h-7 w-[86px] rounded-md border bg-[#070B16] pl-6 pr-2 font-mono text-[11px] text-white placeholder:text-[#6E7891] focus:outline-none ${
+                    tileSearchError
+                      ? 'border-rose-400/60 focus:border-rose-400'
+                      : 'border-white/[0.08] focus:border-[#ff4d00]/65'
+                  }`}
                 />
               </form>
             </div>
           </div>
 
+          {tileSearchError && (
+            <div className="flex items-center justify-between border-b border-rose-400/20 bg-rose-500/[0.08] px-4 py-1.5 text-xs text-rose-200">
+              <span>{tileSearchError}</span>
+              <button
+                type="button"
+                onClick={() => setTileSearchError(null)}
+                className="text-[#C8CCD8] hover:text-white"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
+
           {/* Unobstructed 3D WebGL / 2D Matrix Canvas */}
-          <div className="relative bg-[#07070A]">
+          <MobileVisualizerFrame
+            title="4D Quantum Lattice"
+            subtitle={`Tick ${tick} · ${tileCount} tiles · ${activeModalityMeta.label}`}
+            previewHeightClass="h-[270px]"
+            className="flex-1 bg-[#080D1A]"
+            fullscreenControls={
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={onInjectAnomaly}
+                  aria-label="Inject drift spike"
+                  className="inline-flex min-h-[40px] items-center gap-1 rounded-xl border border-white/[0.12] bg-[#161C31] px-2.5 text-[11px] text-white"
+                >
+                  <Zap className="h-3.5 w-3.5 text-[#ff6e30]" />
+                  <span className="hidden xs:inline">Spike</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onStepOnce}
+                  aria-label="Step one tick"
+                  className="inline-flex min-h-[40px] items-center gap-1 rounded-xl border border-white/[0.12] bg-[#161C31] px-2.5 text-[11px] text-white"
+                >
+                  <SkipForward className="h-3.5 w-3.5 text-cyan-300" />
+                </button>
+                <button
+                  type="button"
+                  onClick={onTogglePlay}
+                  aria-label={isPlaying ? 'Pause stream' : 'Play stream'}
+                  className="inline-flex min-h-[40px] items-center gap-1 rounded-xl bg-[#ff4d00] px-3 text-[11px] font-semibold text-white"
+                >
+                  {isPlaying ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
+                </button>
+              </div>
+            }
+          >
             <ConstellationCanvas
               tiles={tiles}
               selectedTileId={selectedTile?.tileId ?? null}
@@ -804,42 +1357,41 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
               autoOrbit={autoOrbit}
               snapshotSeq={snapshotSeq}
               onSnapshotReady={handleSnapshotReady}
+              onUserInteract={() => setActiveCameraPreset(null)}
               hideInternalHud
               externalCameraCommand={cameraCmd}
               externalRicciOverlay={ricciOverlay}
               heightClass={
                 theaterMode
-                  ? 'h-[58vh] sm:h-[66vh] min-h-[420px]'
-                  : 'h-[340px] sm:h-[420px] lg:h-[510px]'
+                  ? 'h-full md:h-[64vh] md:min-h-[440px]'
+                  : 'h-full md:h-[460px] lg:h-[550px]'
               }
             />
-          </div>
+          </MobileVisualizerFrame>
 
-          {/* Stage Footer: Legend + Camera Controls + Ricci + Snapshot */}
-          <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-white/[0.07] bg-[#14161D]/90 px-3 py-2.5 sm:px-4">
-            {/* Static Legend (switches cleanly between Status and Ricci Heatmap scale) */}
+          {/* Stage Footer: Unified Legend + Camera Controls + Ricci + PNG */}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.08] bg-[#0B1020]/90 px-3 py-2.5 sm:px-4">
             {ricciOverlay ? (
-              <div className="flex items-center gap-2 font-mono text-[10.5px] text-[#9AA0B0]">
-                <span className="text-amber-300">Ricci Curvature Scale</span>
-                <span className="text-[#6E7485]">Flat</span>
+              <div className="flex items-center gap-2 font-mono text-[11px] text-[#9AA4BA]">
+                <span className="text-cyan-300">Flat</span>
                 <span
                   aria-hidden="true"
                   className="h-2 w-24 rounded-sm"
                   style={{
                     background:
-                      'linear-gradient(90deg, rgb(46,204,230) 0%, rgb(180,150,115) 55%, rgb(255,90,46) 100%)',
+                      'linear-gradient(90deg, #38BDF8 0%, #818CF8 45%, #FF4D00 100%)',
                   }}
                 />
-                <span className="text-[#FF8C5A]">High Deficit</span>
+                <span className="text-[#ff6e30]">High surprise</span>
               </div>
             ) : (
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[10.5px] text-[#9AA0B0]">
-                <span className="inline-flex items-center gap-1.5 text-white">
-                  <span className="h-1.5 w-1.5 rounded-full bg-[#D4D4DC]" aria-hidden="true" />
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[#9AA4BA]">
+                <span className="inline-flex items-center gap-1.5 text-slate-200">
+                  <span className="h-1.5 w-1.5 rounded-full bg-slate-300" aria-hidden="true" />
                   Nominal
                 </span>
-                <span className="inline-flex items-center gap-1.5 text-[#FF8C5A]">
-                  <span className="h-1.5 w-1.5 rounded-full bg-[#FF5516]" aria-hidden="true" />
+                <span className="inline-flex items-center gap-1.5 text-[#ff6e30]">
+                  <span className="h-1.5 w-1.5 rounded-full bg-[#ff4d00]" aria-hidden="true" />
                   Divergent
                 </span>
                 <span className="inline-flex items-center gap-1.5 text-amber-300">
@@ -857,8 +1409,7 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
               </div>
             )}
 
-            {/* Camera Presets + Orbit + Ricci + PNG Export */}
-            <div className="flex flex-wrap items-center gap-1 font-mono text-[10.5px]">
+            <div className="no-scrollbar flex max-w-full items-center gap-1 overflow-x-auto font-mono text-[11px]">
               {viewMode3D && (
                 <>
                   {(['perspective', 'top', 'front'] as CameraPreset[]).map((preset) => (
@@ -866,10 +1417,10 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
                       key={preset}
                       type="button"
                       onClick={() => issueCameraCommand(preset)}
-                      className={`min-h-[30px] rounded px-2 py-1 transition-colors whitespace-nowrap shrink-0 ${
+                      className={`min-h-[28px] rounded px-2 py-1 transition-colors whitespace-nowrap shrink-0 ${
                         activeCameraPreset === preset
-                          ? 'bg-[#FF5516] font-medium text-white'
-                          : 'text-[#9AA0B0] hover:bg-white/[0.06] hover:text-white'
+                          ? 'bg-[#ff4d00] font-medium text-white'
+                          : 'text-[#9AA4BA] hover:bg-white/[0.06] hover:text-white'
                       }`}
                     >
                       {preset === 'top' ? 'Top' : preset === 'front' ? 'Front' : 'Persp'}
@@ -879,11 +1430,11 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
                     type="button"
                     onClick={() => issueCameraCommand('focus')}
                     disabled={!selectedTile}
-                    title="Fly camera to selected tile (F)"
-                    className={`inline-flex min-h-[30px] items-center gap-1 rounded px-2 py-1 transition-colors whitespace-nowrap shrink-0 disabled:opacity-40 ${
+                    title="Focus selected tile (F)"
+                    className={`inline-flex min-h-[28px] items-center gap-1 rounded px-2 py-1 transition-colors whitespace-nowrap shrink-0 disabled:opacity-40 ${
                       activeCameraPreset === 'focus'
                         ? 'bg-white/[0.15] text-white'
-                        : 'text-[#9AA0B0] hover:bg-white/[0.06] hover:text-white'
+                        : 'text-[#9AA4BA] hover:bg-white/[0.06] hover:text-white'
                     }`}
                   >
                     <Crosshair className="h-3 w-3" />
@@ -892,11 +1443,11 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setAutoOrbit((v) => !v)}
-                    title="Toggle smooth camera auto-orbit"
-                    className={`inline-flex min-h-[30px] items-center gap-1 rounded px-2 py-1 transition-colors whitespace-nowrap shrink-0 ${
+                    title="Toggle camera auto-orbit"
+                    className={`inline-flex min-h-[28px] items-center gap-1 rounded px-2 py-1 transition-colors whitespace-nowrap shrink-0 ${
                       autoOrbit
                         ? 'border border-cyan-400/40 bg-cyan-500/15 text-cyan-200'
-                        : 'text-[#9AA0B0] hover:bg-white/[0.06] hover:text-white'
+                        : 'text-[#9AA4BA] hover:bg-white/[0.06] hover:text-white'
                     }`}
                   >
                     <Orbit className="h-3 w-3" />
@@ -905,8 +1456,8 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
                   <button
                     type="button"
                     onClick={() => issueCameraCommand('reset')}
-                    title="Reset camera angle (R)"
-                    className="min-h-[30px] rounded px-2 py-1 text-[#9AA0B0] transition-colors hover:bg-white/[0.06] hover:text-white whitespace-nowrap shrink-0"
+                    title="Reset camera (R)"
+                    className="min-h-[28px] rounded px-2 py-1 text-[#9AA4BA] transition-colors hover:bg-white/[0.06] hover:text-white whitespace-nowrap shrink-0"
                   >
                     Reset
                   </button>
@@ -917,11 +1468,11 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
               <button
                 type="button"
                 onClick={() => setRicciOverlay((v) => !v)}
-                title="Toggle Regge Ricci curvature heatmap overlay (G)"
-                className={`min-h-[30px] rounded border px-2 py-1 transition-colors whitespace-nowrap shrink-0 ${
+                title="Toggle Ricci curvature heatmap (G)"
+                className={`min-h-[28px] rounded border px-2 py-1 transition-colors whitespace-nowrap shrink-0 ${
                   ricciOverlay
-                    ? 'border-amber-400/45 bg-amber-500/15 text-amber-200'
-                    : 'border-white/[0.08] bg-transparent text-[#9AA0B0] hover:border-white/20 hover:text-white'
+                    ? 'border-[#ff4d00]/55 bg-[#ff4d00]/20 text-[#ff8a4c]'
+                    : 'border-white/[0.08] bg-transparent text-[#9AA4BA] hover:border-white/20 hover:text-white'
                 }`}
               >
                 Ricci {ricciOverlay ? 'ON' : 'OFF'}
@@ -930,8 +1481,8 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
               <button
                 type="button"
                 onClick={() => setSnapshotSeq((s) => s + 1)}
-                title="Download crisp PNG snapshot of the current 4D lattice frame"
-                className="inline-flex min-h-[30px] items-center gap-1 rounded border border-white/[0.08] bg-transparent px-2 py-1 text-[#9AA0B0] transition-colors hover:border-white/20 hover:text-white whitespace-nowrap shrink-0"
+                title="Download PNG snapshot"
+                className="inline-flex min-h-[28px] items-center gap-1 rounded border border-white/[0.08] bg-transparent px-2 py-1 text-[#9AA4BA] transition-colors hover:border-white/20 hover:text-white whitespace-nowrap shrink-0"
               >
                 <Camera className="h-3 w-3" />
                 {snapshotFeedback ?? 'PNG'}
@@ -940,90 +1491,91 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
           </div>
         </section>
 
-        {/* Tabbed Precision Workbench Rail (Envelope | Inspector + Hotlist | Physics & QEC) */}
+        {/* Tabbed Precision Inspector Rail */}
         <aside
           aria-label="Viewport precision inspector and envelope controls"
-          className={`flex flex-col overflow-hidden rounded-xl border border-white/[0.085] bg-[#181A21]/92 ${
-            theaterMode ? 'lg:col-span-1' : 'lg:col-span-4'
+          className={`wb-lattice-glass flex flex-col overflow-hidden ${
+            theaterMode ? 'lg:col-span-1 lg:max-h-[540px]' : 'lg:col-span-4 lg:h-[648px]'
           }`}
         >
-          {/* 3-Tab Switcher */}
+          {/* Tab Switcher */}
           <div
             role="tablist"
             aria-label="Inspector tabs"
-            className="grid grid-cols-3 border-b border-white/[0.07] bg-[#14161D]/90"
+            className={`grid ${universeModel ? 'grid-cols-4' : 'grid-cols-3'} border-b border-white/[0.08] bg-[#0B1020]/90`}
           >
             <button
               type="button"
               role="tab"
               aria-selected={dockTab === 'inspector'}
               onClick={() => setDockTab('inspector')}
-              className={`inline-flex min-h-[42px] items-center justify-center gap-1.5 border-b-2 px-2 font-mono text-[11px] font-medium transition-colors whitespace-nowrap ${
+              className={`inline-flex min-h-[42px] items-center justify-center gap-1.5 border-b-2 px-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
                 dockTab === 'inspector'
-                  ? 'border-[#FF5516] bg-[#181A21] text-white'
-                  : 'border-transparent text-[#8C919F] hover:text-white'
+                  ? 'border-[#ff4d00] bg-white/[0.04] text-white'
+                  : 'border-transparent text-[#8E98B0] hover:text-white'
               }`}
             >
-              <Crosshair className="h-3.5 w-3.5" />
-              Inspector
+              <Crosshair className="h-3.5 w-3.5 shrink-0" />
+              <span>Inspector</span>
             </button>
             <button
               type="button"
               role="tab"
               aria-selected={dockTab === 'envelope'}
               onClick={() => setDockTab('envelope')}
-              className={`inline-flex min-h-[42px] items-center justify-center gap-1.5 border-b-2 px-2 font-mono text-[11px] font-medium transition-colors whitespace-nowrap ${
+              className={`inline-flex min-h-[42px] items-center justify-center gap-1.5 border-b-2 px-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
                 dockTab === 'envelope'
-                  ? 'border-[#FF5516] bg-[#181A21] text-white'
-                  : 'border-transparent text-[#8C919F] hover:text-white'
+                  ? 'border-[#ff4d00] bg-white/[0.04] text-white'
+                  : 'border-transparent text-[#8E98B0] hover:text-white'
               }`}
             >
-              <SlidersHorizontal className="h-3.5 w-3.5" />
-              Envelope
+              <SlidersHorizontal className="h-3.5 w-3.5 shrink-0" />
+              <span>Envelope</span>
             </button>
             <button
               type="button"
               role="tab"
               aria-selected={dockTab === 'physics'}
               onClick={() => setDockTab('physics')}
-              className={`inline-flex min-h-[42px] items-center justify-center gap-1.5 border-b-2 px-2 font-mono text-[11px] font-medium transition-colors whitespace-nowrap ${
+              className={`inline-flex min-h-[42px] items-center justify-center gap-1.5 border-b-2 px-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
                 dockTab === 'physics'
-                  ? 'border-[#FF5516] bg-[#181A21] text-white'
-                  : 'border-transparent text-[#8C919F] hover:text-white'
+                  ? 'border-[#ff4d00] bg-white/[0.04] text-white'
+                  : 'border-transparent text-[#8E98B0] hover:text-white'
               }`}
             >
-              <Activity className="h-3.5 w-3.5" />
-              Physics
+              <Activity className="h-3.5 w-3.5 shrink-0" />
+              <span>Spacetime</span>
             </button>
+            {universeModel && (
+              <button
+                type="button"
+                role="tab"
+                aria-selected={dockTab === 'gym'}
+                onClick={() => setDockTab('gym')}
+                className={`inline-flex min-h-[42px] items-center justify-center gap-1.5 border-b-2 px-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                  dockTab === 'gym'
+                    ? 'border-[#ff4d00] bg-white/[0.04] text-white'
+                    : 'border-transparent text-[#8E98B0] hover:text-white'
+                }`}
+              >
+                <Orbit className="h-3.5 w-3.5 shrink-0" />
+                <span>Gym</span>
+              </button>
+            )}
           </div>
 
           {/* Tab Panel Content */}
-          <div className="flex-1 overflow-y-auto p-4">
+          <div className="flex-1 overflow-y-auto p-3.5 sm:p-4">
             {dockTab === 'inspector' && (
-              <div className="space-y-4">
-                {/* Selected Tile Header & Quick Jump Actions */}
+              <div className="space-y-3.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <div className="font-mono text-[10px] uppercase tracking-wider text-[#7E8494]">
-                      Selected Tile Register
-                    </div>
+                    <div className="text-[11px] font-medium text-[#8E98B0]">Selected tile</div>
                     <div className="mt-0.5 flex items-center gap-2 font-mono text-sm font-semibold text-white tabular-nums">
                       <span>{selectedTile ? `Tile #${selectedTile.tileId}` : 'None'}</span>
                       {selectedTile && (
-                        <span
-                          className={`text-[11px] font-normal capitalize ${
-                            selectedTile.status === 'divergent'
-                              ? 'text-[#FF8C5A]'
-                              : selectedTile.status === 'anchored'
-                              ? 'text-emerald-400'
-                              : selectedTile.status === 'resync'
-                              ? 'text-amber-300'
-                              : selectedTile.status === 'rolled_back'
-                              ? 'text-rose-400'
-                              : 'text-[#8C919F]'
-                          }`}
-                        >
-                          · {selectedTile.status.replace('_', ' ')}
+                        <span className={`text-xs font-normal ${tileStatusTone(selectedTile.status)}`}>
+                          · {formatTileStatusLabel(selectedTile.status)}
                         </span>
                       )}
                     </div>
@@ -1032,33 +1584,32 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
                     <button
                       type="button"
                       onClick={selectWorstTile}
-                      className="min-h-[30px] rounded-md border border-white/[0.1] bg-[#0B0D12] px-2 py-1 font-mono text-[10.5px] text-[#C8CCD8] hover:border-[#FF5516]/50 hover:text-white whitespace-nowrap shrink-0"
+                      className="min-h-[28px] rounded-md border border-white/[0.1] bg-[#090D1A] px-2.5 py-1 text-xs text-[#C8CCD8] hover:border-[#ff4d00]/55 hover:text-white whitespace-nowrap shrink-0"
                     >
                       Worst
                     </button>
                     <button
                       type="button"
                       onClick={selectNextAnchor}
-                      className="min-h-[30px] rounded-md border border-white/[0.1] bg-[#0B0D12] px-2 py-1 font-mono text-[10.5px] text-emerald-300 hover:border-emerald-400/40 hover:text-emerald-200 whitespace-nowrap shrink-0"
+                      className="min-h-[28px] rounded-md border border-white/[0.1] bg-[#090D1A] px-2.5 py-1 text-xs text-emerald-300 hover:border-emerald-400/45 hover:text-emerald-200 whitespace-nowrap shrink-0"
                     >
-                      Next 50Q
+                      Next anchor
                     </button>
                   </div>
                 </div>
 
                 {selectedTile ? (
                   <>
-                    {/* Bound Proximity Gauge */}
                     <div className="space-y-1.5">
                       <div className="flex items-center justify-between font-mono text-[11px] tabular-nums">
-                        <span className="text-[#8C919F]">Envelope Bound Proximity</span>
+                        <span className="text-[#8E98B0]">Envelope saturation</span>
                         <span
                           className={
                             boundRatioPct >= 100
-                              ? 'font-semibold text-[#FF8C5A]'
+                              ? 'font-semibold text-[#ff6e30]'
                               : boundRatioPct >= 75
-                              ? 'text-amber-300'
-                              : 'text-emerald-400'
+                                ? 'text-amber-300'
+                                : 'text-emerald-400'
                           }
                         >
                           {boundRatioPct}% of {envelope.epsQ15} Q15
@@ -1068,114 +1619,136 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
                         <div
                           className={`h-full transition-all duration-150 ${
                             boundRatioPct >= 100
-                              ? 'bg-[#FF5516]'
+                              ? 'bg-[#ff4d00]'
                               : boundRatioPct >= 75
-                              ? 'bg-amber-400'
-                              : 'bg-emerald-400'
+                                ? 'bg-amber-400'
+                                : 'bg-emerald-400'
                           }`}
                           style={{ width: `${Math.min(100, boundRatioPct)}%` }}
                         />
                       </div>
                     </div>
 
-                    {/* Flat 2-Col Key/Value Register Grid */}
-                    <dl className="grid grid-cols-2 gap-x-4 gap-y-2 border-y border-white/[0.06] py-3 font-mono text-[11.5px] tabular-nums">
+                    <dl className="grid grid-cols-2 gap-x-4 gap-y-2 border-y border-white/[0.07] py-2.5 font-mono text-[11.5px] tabular-nums">
                       <div>
-                        <dt className="text-[10px] text-[#7E8494]">4D Coord (x,y,z,t)</dt>
+                        <dt className="text-[10.5px] text-[#7E89A1]">4D coord (x,y,z,t)</dt>
                         <dd className="text-white">({selectedTile.coord.join(', ')})</dd>
                       </div>
                       <div>
-                        <dt className="text-[10px] text-[#7E8494]">Anchor Source</dt>
+                        <dt className="text-[10.5px] text-[#7E89A1]">Anchor source</dt>
                         <dd className="text-emerald-300">
                           {selectedTile.anchorSourceQubit !== null
-                            ? `QPU Qubit #${selectedTile.anchorSourceQubit}`
-                            : 'JEPA Projected'}
+                            ? `QPU #${selectedTile.anchorSourceQubit}`
+                            : 'JEPA projected'}
                         </dd>
                       </div>
                       <div>
-                        <dt className="text-[10px] text-[#7E8494]">Predicted / Actual</dt>
+                        <dt className="text-[10.5px] text-[#7E89A1]">Pred / Actual</dt>
                         <dd className="text-white">
                           {selectedTile.predQ15} / {selectedTile.actualQ15}
                         </dd>
                       </div>
                       <div>
-                        <dt className="text-[10px] text-[#7E8494]">|Residual| Q15</dt>
+                        <dt className="text-[10.5px] text-[#7E89A1]">|Residual| Q15</dt>
                         <dd
                           className={
-                            selectedResidual > envelope.epsQ15 ? 'font-semibold text-[#FF8C5A]' : 'text-white'
+                            selectedResidual > envelope.epsQ15 ? 'font-semibold text-[#ff6e30]' : 'text-white'
                           }
                         >
                           {selectedResidual} Q15
                         </dd>
                       </div>
                       <div>
-                        <dt className="text-[10px] text-[#7E8494]">Clamped Delta</dt>
+                        <dt className="text-[10.5px] text-[#7E89A1]">Clamped delta</dt>
                         <dd className="text-white">{selectedTile.clampedDeltaQ15} Q15</dd>
                       </div>
                       <div>
-                        <dt className="text-[10px] text-[#7E8494]">Resync Horizon</dt>
+                        <dt className="text-[10.5px] text-[#7E89A1]">Resync horizon</dt>
                         <dd className="text-white">
                           {selectedTile.ticksSinceAnchor} / {envelope.maxResyncTicks} ticks
                         </dd>
                       </div>
                     </dl>
+
+                    {(onDiscussInChat || onNavigateTab) && (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {onDiscussInChat && (
+                          <button
+                            type="button"
+                            onClick={handleShareTileToChat}
+                            className="inline-flex h-7 items-center gap-1.5 rounded-md border border-white/[0.09] bg-[#090D1A] px-2.5 text-[11px] font-medium text-[#D6DAE6] whitespace-nowrap transition-colors hover:border-[#ff4d00]/50 hover:text-white"
+                          >
+                            <MessageSquare className="h-3 w-3 text-[#ff6e30]" />
+                            <span>Discuss tile</span>
+                          </button>
+                        )}
+                        {onNavigateTab && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => onNavigateTab('compiler')}
+                              className="inline-flex h-7 items-center gap-1 rounded-md border border-white/[0.08] bg-[#090D1A] px-2 text-[11px] text-[#9BA4BA] whitespace-nowrap transition-colors hover:border-white/25 hover:text-white"
+                            >
+                              <span>Compiler</span>
+                              <ArrowUpRight className="h-3 w-3" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onNavigateTab('mesh')}
+                              className="inline-flex h-7 items-center gap-1 rounded-md border border-white/[0.08] bg-[#090D1A] px-2 text-[11px] text-[#9BA4BA] whitespace-nowrap transition-colors hover:border-white/25 hover:text-white"
+                            >
+                              <span>Mesh</span>
+                              <ArrowUpRight className="h-3 w-3" />
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    )}
                   </>
                 ) : (
-                  <p className="font-mono text-xs text-[#8C919F]">
-                    Select any tile in the 4D lattice to inspect its Q15 register.
+                  <p className="text-xs text-[#8E98B0]">
+                    Select a tile in the viewport to inspect its register.
                   </p>
                 )}
 
-                {/* Top-5 Hottest Divergent Tiles Live Triage Watchlist */}
-                <div className="space-y-2">
+                {/* Top-5 Hottest Tiles Watchlist */}
+                <div className="space-y-1.5">
                   <div className="flex items-center justify-between">
-                    <span className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-[#7E8494]">
-                      <Flame className="h-3 w-3 text-[#FF5516]" />
-                      Top Divergent Watchlist
+                    <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#9BA4BA]">
+                      <Flame className="h-3.5 w-3.5 text-[#ff6e30]" />
+                      Hot tiles
                     </span>
-                    <span className="font-mono text-[10px] text-[#6E7485]">Click to focus</span>
+                    <span className="text-[10.5px] text-[#78829A]">Click to focus</span>
                   </div>
-                  <div className="divide-y divide-white/[0.05] rounded-lg border border-white/[0.06] bg-[#0D0F14]">
+                  <div className="wb-lattice-subcard divide-y divide-white/[0.05]">
                     {hotTiles.map(({ tile, residual }) => {
-                      const pct = Math.min(100, Math.round((residual / Math.max(1, envelope.epsQ15)) * 100));
+                      const pct = Math.round((residual / Math.max(1, envelope.epsQ15)) * 100);
                       const isSel = selectedTile?.tileId === tile.tileId;
                       return (
                         <button
                           key={tile.tileId}
                           type="button"
                           onClick={() => handleSelectAndFocus(tile.tileId, true)}
-                          className={`flex w-full items-center justify-between gap-2 px-2.5 py-2 text-left font-mono text-[11px] tabular-nums transition-colors ${
+                          className={`flex w-full items-center justify-between gap-2 px-2.5 py-1.5 text-left font-mono text-[11px] tabular-nums transition-colors ${
                             isSel
-                              ? 'bg-[#FF5516]/15 text-white'
+                              ? 'bg-[#ff4d00]/16 text-white'
                               : 'text-[#C8CCD8] hover:bg-white/[0.04] hover:text-white'
                           }`}
                         >
-                          <div className="flex items-center gap-2 min-w-0">
-                            <span
-                              className={`h-2 w-2 shrink-0 rounded-full ${
-                                tile.status === 'divergent'
-                                  ? 'bg-[#FF5516]'
-                                  : tile.status === 'resync'
-                                  ? 'bg-amber-400'
-                                  : tile.status === 'rolled_back'
-                                  ? 'bg-rose-400'
-                                  : 'bg-emerald-400'
-                              }`}
-                            />
+                          <div className="flex items-center gap-1.5 min-w-0">
                             <span className="font-semibold text-white">#{tile.tileId}</span>
-                            <span className="truncate text-[10px] text-[#6E7485]">
+                            <span className={`font-sans text-[11px] ${tileStatusTone(tile.status)}`}>
+                              {formatTileStatusLabel(tile.status)}
+                            </span>
+                            <span className="truncate text-[10.5px] text-[#7E89A1]">
                               ({tile.coord[0]},{tile.coord[1]},{tile.coord[2]},t{tile.coord[3]})
                             </span>
                           </div>
                           <div className="flex items-center gap-2 shrink-0">
-                            <span
-                              className={
-                                residual > envelope.epsQ15 ? 'text-[#FF8C5A]' : 'text-[#9AA0B0]'
-                              }
-                            >
-                              {residual} Q15
+                            <span className={residual > envelope.epsQ15 ? 'text-[#ff6e30]' : 'text-[#9AA4BA]'}>
+                              {residual}
                             </span>
-                            <span className="w-9 text-right text-[10px] text-[#6E7485]">{pct}%</span>
+                            <span className="w-10 text-right text-[10.5px] text-[#7E89A1]">{pct}%</span>
                           </div>
                         </button>
                       );
@@ -1186,12 +1759,9 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
             )}
 
             {dockTab === 'envelope' && (
-              <div className="space-y-4">
-                {/* Hardware Modality & Fault Injection (Viewport-specific controls not in global bar) */}
+              <div className="space-y-3.5">
                 <div className="space-y-2">
-                  <div className="font-mono text-[10px] uppercase tracking-wider text-[#7E8494]">
-                    QPU Modality &amp; Stress Injection
-                  </div>
+                  <div className="text-xs font-medium text-[#9BA4BA]">Modality &amp; crosstalk</div>
                   <div className="grid grid-cols-3 gap-1.5">
                     {MODALITY_OPTIONS.map((m) => (
                       <button
@@ -1200,8 +1770,8 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
                         onClick={() => onChangeModality(m.id)}
                         className={`min-h-[34px] rounded-md border px-2 font-mono text-[11px] transition-colors whitespace-nowrap ${
                           modality === m.id
-                            ? 'border-[#FF5516] bg-[#FF5516] font-semibold text-white'
-                            : 'border-white/[0.08] bg-[#0B0D12] text-[#C8CCD8] hover:border-white/20 hover:text-white'
+                            ? 'border-[#ff4d00]/65 bg-[#ff4d00]/20 font-semibold text-white'
+                            : 'border-white/[0.08] bg-[#090D1A] text-[#C8CCD8] hover:border-white/25 hover:text-white'
                         }`}
                       >
                         {m.label}
@@ -1212,10 +1782,10 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
                     <button
                       type="button"
                       onClick={onToggleCrosstalk}
-                      className={`inline-flex min-h-[34px] items-center justify-center gap-1.5 rounded-md border px-2 font-mono text-[11px] transition-colors whitespace-nowrap ${
+                      className={`inline-flex min-h-[34px] items-center justify-center gap-1.5 rounded-md border px-2 text-xs font-medium transition-colors whitespace-nowrap ${
                         crosstalkActive
                           ? 'border-amber-400/50 bg-amber-500/15 text-amber-200'
-                          : 'border-white/[0.08] bg-[#0B0D12] text-[#9AA0B0] hover:border-white/20 hover:text-white'
+                          : 'border-white/[0.08] bg-[#090D1A] text-[#9AA4BA] hover:border-white/25 hover:text-white'
                       }`}
                     >
                       <Radio className="h-3.5 w-3.5" />
@@ -1223,54 +1793,79 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
                     </button>
                     <button
                       type="button"
-                      onClick={onInjectAnomaly}
-                      className="inline-flex min-h-[34px] items-center justify-center gap-1.5 rounded-md border border-[#FF5516]/40 bg-[#FF5516]/12 px-2 font-mono text-[11px] font-medium text-[#FF8C5A] transition-colors hover:bg-[#FF5516]/20 hover:text-white whitespace-nowrap"
+                      onClick={() => onApplyPreset('balanced')}
+                      className="inline-flex min-h-[34px] items-center justify-center gap-1.5 rounded-md border border-white/[0.08] bg-[#090D1A] px-2 text-xs font-medium text-[#D6DAE6] transition-colors hover:border-white/25 hover:text-white whitespace-nowrap"
                     >
-                      <Zap className="h-3.5 w-3.5" />
-                      Spike Anomaly
+                      <RotateCcw className="h-3.5 w-3.5 text-[#8E98B0]" />
+                      Reset balanced
                     </button>
                   </div>
                 </div>
 
-                {/* Live Q15 Bound & Drift Sliders */}
-                <div className="space-y-3.5 border-y border-white/[0.06] py-3.5">
+                <div className="space-y-1.5 border-t border-white/[0.06] pt-3">
+                  <div className="text-xs font-medium text-[#9BA4BA]">Envelope preset</div>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {(
+                      [
+                        { id: 'tight', label: 'Tight' },
+                        { id: 'balanced', label: 'Balanced' },
+                        { id: 'throughput', label: 'Throughput' },
+                      ] as const
+                    ).map((preset) => (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => onApplyPreset(preset.id)}
+                        className={`min-h-[34px] rounded-md border px-2 text-xs whitespace-nowrap transition-colors ${
+                          activePresetKey === preset.id
+                            ? 'border-[#ff4d00]/65 bg-[#ff4d00]/20 font-semibold text-white'
+                            : 'border-white/[0.08] bg-[#090D1A] text-[#C8CCD8] hover:border-white/25 hover:text-white'
+                        }`}
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="space-y-3 border-y border-white/[0.06] py-3">
                   <div>
                     <div className="mb-1 flex justify-between font-mono text-[11px] tabular-nums">
-                      <span className="text-[#9AA0B0]">eps_q15 (Deviation Bound)</span>
+                      <span className="text-[#9AA4BA]">eps_q15 (deviation bound)</span>
                       <span className="font-semibold text-white">{envelope.epsQ15}</span>
                     </div>
                     <input
                       type="range"
                       min={24}
-                      max={320}
-                      step={4}
+                      max={384}
+                      step={8}
                       value={envelope.epsQ15}
                       onChange={(e) => onUpdateEnvelope({ epsQ15: Number(e.target.value) })}
                       aria-label="Deviation bound eps_q15"
-                      className="w-full cursor-pointer accent-[#FF5516]"
+                      className="w-full cursor-pointer accent-[#ff4d00]"
                     />
                   </div>
 
                   <div>
                     <div className="mb-1 flex justify-between font-mono text-[11px] tabular-nums">
-                      <span className="text-[#9AA0B0]">max_delta_q15 (Step Velocity)</span>
+                      <span className="text-[#9AA4BA]">max_delta_q15 (step clamp)</span>
                       <span className="font-semibold text-white">{envelope.maxDeltaQ15}</span>
                     </div>
                     <input
                       type="range"
-                      min={16}
-                      max={200}
-                      step={4}
-                      value={envelope.maxDeltaQ15}
+                      min={256}
+                      max={8192}
+                      step={128}
+                      value={Math.min(8192, Math.max(256, envelope.maxDeltaQ15))}
                       onChange={(e) => onUpdateEnvelope({ maxDeltaQ15: Number(e.target.value) })}
-                      aria-label="Step velocity max_delta_q15"
-                      className="w-full cursor-pointer accent-[#FF5516]"
+                      aria-label="Step clamp max_delta_q15"
+                      className="w-full cursor-pointer accent-[#ff4d00]"
                     />
                   </div>
 
                   <div>
                     <div className="mb-1 flex justify-between font-mono text-[11px] tabular-nums">
-                      <span className="text-[#9AA0B0]">max_resync_ticks (Horizon)</span>
+                      <span className="text-[#9AA4BA]">max_resync_ticks (horizon)</span>
                       <span className="font-semibold text-white">{envelope.maxResyncTicks}</span>
                     </div>
                     <input
@@ -1281,16 +1876,16 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
                       value={envelope.maxResyncTicks}
                       onChange={(e) => onUpdateEnvelope({ maxResyncTicks: Number(e.target.value) })}
                       aria-label="Resync horizon max_resync_ticks"
-                      className="w-full cursor-pointer accent-[#FF5516]"
+                      className="w-full cursor-pointer accent-[#ff4d00]"
                     />
                   </div>
 
                   <div>
                     <div className="mb-1 flex justify-between font-mono text-[11px] tabular-nums">
-                      <span className="text-[#9AA0B0]">Hardware Drift Intensity</span>
+                      <span className="text-[#9AA4BA]">Drift intensity</span>
                       <span
                         className={`font-semibold ${
-                          driftIntensity > 0.65 ? 'text-amber-300' : 'text-cyan-300'
+                          driftIntensity > 0.65 ? 'text-[#ff6e30]' : 'text-cyan-300'
                         }`}
                       >
                         {Math.round(driftIntensity * 100)}%
@@ -1304,16 +1899,15 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
                       value={Math.round(driftIntensity * 100)}
                       onChange={(e) => onChangeDriftIntensity(Number(e.target.value) / 100)}
                       aria-label="Hardware drift intensity"
-                      className="w-full cursor-pointer accent-[#22D3EE]"
+                      className="w-full cursor-pointer accent-[#ff4d00]"
                     />
                   </div>
                 </div>
 
-                {/* Active 4D Tile Count */}
                 <div className="space-y-1.5">
-                  <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-wider text-[#7E8494]">
-                    <span>Active 4D Tiles</span>
-                    <span className="text-[#9AA0B0] tabular-nums">
+                  <div className="flex items-center justify-between text-xs font-medium text-[#9BA4BA]">
+                    <span>Active 4D tiles</span>
+                    <span className="font-mono text-[11px] text-[#7E89A1] tabular-nums">
                       {effectiveQubits.toLocaleString()}Q eff.
                     </span>
                   </div>
@@ -1325,8 +1919,8 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
                         onClick={() => onChangeTileCount(cnt)}
                         className={`min-h-[34px] rounded-md border font-mono text-[11px] tabular-nums transition-colors ${
                           tileCount === cnt
-                            ? 'border-[#FF5516] bg-[#FF5516] font-semibold text-white'
-                            : 'border-white/[0.08] bg-[#0B0D12] text-[#9AA0B0] hover:border-white/20 hover:text-white'
+                            ? 'border-[#ff4d00]/65 bg-[#ff4d00]/20 font-semibold text-white'
+                            : 'border-white/[0.08] bg-[#090D1A] text-[#9AA4BA] hover:border-white/25 hover:text-white'
                         }`}
                       >
                         {cnt}
@@ -1335,332 +1929,311 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
                   </div>
                 </div>
 
-                {/* Coupling Regime */}
                 <div className="space-y-1.5">
-                  <div className="font-mono text-[10px] uppercase tracking-wider text-[#7E8494]">
-                    Coupling Regime
-                  </div>
+                  <div className="text-xs font-medium text-[#9BA4BA]">Coupling regime</div>
                   <div className="grid grid-cols-3 gap-1.5">
                     {REGIME_OPTIONS.map((r) => (
                       <button
-                        key={r}
+                        key={r.id}
                         type="button"
-                        onClick={() => onChangeRegime(r)}
-                        className={`min-h-[34px] rounded-md border font-mono text-[11px] capitalize transition-colors ${
-                          regime === r
-                            ? 'border-[#FF5516] bg-[#FF5516] font-semibold text-white'
-                            : 'border-white/[0.08] bg-[#0B0D12] text-[#9AA0B0] hover:border-white/20 hover:text-white'
+                        onClick={() => onChangeRegime(r.id)}
+                        className={`min-h-[34px] rounded-md border text-xs transition-colors ${
+                          regime === r.id
+                            ? 'border-[#ff4d00]/65 bg-[#ff4d00]/20 font-semibold text-white'
+                            : 'border-white/[0.08] bg-[#090D1A] text-[#9AA4BA] hover:border-white/25 hover:text-white'
                         }`}
                       >
-                        {r}
+                        {r.label}
                       </button>
                     ))}
+                  </div>
+                </div>
+
+                <div className="wb-lattice-subcard p-3">
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="font-medium text-white">Mesh fleet bridge</span>
+                    <span className="font-mono text-[11px] text-[#8E98B0] tabular-nums">
+                      {fleetOnlineCount}/{fleetNodesCount} online
+                    </span>
+                  </div>
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {onConnectWebGpuNodeToMesh && (
+                      <button
+                        type="button"
+                        disabled={connectingWebGpuNode}
+                        onClick={() => void onConnectWebGpuNodeToMesh()}
+                        className="inline-flex h-7 items-center gap-1.5 rounded-md border border-[#ff4d00]/45 bg-[#ff4d00]/14 px-2.5 text-[11px] font-medium text-white whitespace-nowrap transition-colors hover:bg-[#ff4d00]/25 disabled:opacity-60"
+                      >
+                        <Network className="h-3 w-3 text-[#ff6e30]" />
+                        <span>{connectingWebGpuNode ? 'Attaching…' : 'Attach GPU'}</span>
+                      </button>
+                    )}
+                    {onNavigateTab && (
+                      <button
+                        type="button"
+                        onClick={() => onNavigateTab('mesh')}
+                        className="inline-flex h-7 items-center gap-1 rounded-md border border-white/[0.08] bg-[#0B1020] px-2.5 text-[11px] text-[#C8CCD8] whitespace-nowrap transition-colors hover:border-white/25 hover:text-white"
+                      >
+                        <span>Mesh Scale</span>
+                        <ArrowUpRight className="h-3 w-3" />
+                      </button>
+                    )}
                   </div>
                 </div>
               </div>
             )}
 
             {dockTab === 'physics' && (
-              <div className="space-y-4">
-                <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <div className="font-mono text-[10px] uppercase tracking-wider text-[#7E8494]">
-                      Discrete Quantum Geometry
-                    </div>
-                    <div className="mt-0.5 font-display text-sm font-semibold text-white">
-                      Regge Gravity & ER=EPR Monitor
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setRicciOverlay((v) => !v)}
-                    className={`min-h-[30px] rounded-md border px-2.5 font-mono text-[10.5px] transition-colors whitespace-nowrap shrink-0 ${
-                      ricciOverlay
-                        ? 'border-amber-400/45 bg-amber-500/15 text-amber-200'
-                        : 'border-white/[0.1] bg-[#0B0D12] text-[#C8CCD8] hover:text-white'
-                    }`}
-                  >
-                    {ricciOverlay ? 'Heatmap ON' : 'Show Heatmap'}
-                  </button>
-                </div>
+              <SurpriseSpacetimePanel
+                tiles={tiles}
+                anchorTileIds={anchorTileIds}
+                envelope={envelope}
+                regge={reggeSnapshot}
+                erEprCheck={erEprCheck}
+                estimatedCycleNs={estimatedCycleNs}
+                surpriseFrames={universeModel?.surpriseFrames ?? []}
+                surpriseHistory={universeModel?.surpriseHistory ?? []}
+                dynamicsPredictor={universeModel?.dynamicsPredictor}
+                onToggleDynamics={universeModel?.onToggleDynamics}
+                onUseDynamicsPrior={universeModel?.onUseDynamicsPrior}
+                onForgetDynamicsPrior={universeModel?.onForgetDynamicsPrior}
+                overlayOn={ricciOverlay}
+                onToggleOverlay={() => setRicciOverlay((v) => !v)}
+                onSelectTile={(id) => handleSelectAndFocus(id, true)}
+              />
+            )}
 
-                <dl className="divide-y divide-white/[0.06] border-y border-white/[0.06] font-mono text-[11.5px] tabular-nums">
-                  <div className="flex items-center justify-between py-2.5">
-                    <dt className="text-[#8C919F]">Regge Action S_R</dt>
-                    <dd className="font-semibold text-white">
-                      {reggeSnapshot.totalAction.toFixed(3)}
-                    </dd>
-                  </div>
-                  <div className="flex items-center justify-between py-2.5">
-                    <dt className="text-[#8C919F]">Mean Ricci Scalar R_p</dt>
-                    <dd
-                      className={
-                        Math.abs(reggeSnapshot.meanRicciScalar) > 0.35
-                          ? 'font-semibold text-amber-300'
-                          : 'text-white'
-                      }
-                    >
-                      {reggeSnapshot.meanRicciScalar >= 0 ? '+' : ''}
-                      {reggeSnapshot.meanRicciScalar.toFixed(3)}
-                    </dd>
-                  </div>
-                  <div className="flex items-center justify-between py-2.5">
-                    <dt className="text-[#8C919F]">Max Curved Strut</dt>
-                    <dd className="text-white">
-                      {reggeSnapshot.maxCurvatureCurvedLink.toFixed(3)}
-                    </dd>
-                  </div>
-                  <div className="flex items-center justify-between py-2.5">
-                    <dt className="text-[#8C919F]">ER=EPR Integrity (64 pairs)</dt>
-                    <dd
-                      className={`font-semibold ${
-                        erEprCheck.integrityPct >= 95 ? 'text-emerald-400' : 'text-amber-300'
-                      }`}
-                    >
-                      {erEprCheck.integrityPct.toFixed(1)}% (
-                      {erEprCheck.sampledPairs - erEprCheck.failedPairs}/{erEprCheck.sampledPairs})
-                    </dd>
-                  </div>
-                </dl>
-
-                {/* Zeno Step Horizon Meter */}
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between font-mono text-[11px] tabular-nums">
-                    <span className="text-[#9AA0B0]">Quantum Zeno Cycle Horizon</span>
-                    <span
-                      className={
-                        reggeSnapshot.zenoAdmissible ? 'text-emerald-300' : 'text-rose-400'
-                      }
-                    >
-                      {estimatedCycleNs} / {reggeSnapshot.zenoHorizonBoundNs * 2} ns
-                    </span>
-                  </div>
-                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/[0.07]">
-                    <div
-                      className={`h-full transition-all ${
-                        reggeSnapshot.zenoAdmissible ? 'bg-cyan-400' : 'bg-rose-500'
-                      }`}
-                      style={{
-                        width: `${Math.min(
-                          100,
-                          Math.round(
-                            (estimatedCycleNs / Math.max(1, reggeSnapshot.zenoHorizonBoundNs * 2)) *
-                              100,
-                          ),
-                        )}%`,
-                      }}
-                    />
-                  </div>
-                  <div className="font-mono text-[10.5px] text-[#7E8494]">
-                    {reggeSnapshot.zenoAdmissible
-                      ? 'Admissible: QEC feedback cycle stays strictly inside the 2·t₀ Zeno coherence ceiling.'
-                      : 'Warning: Cycle latency approaches Zeno ceiling — tighten drift or circuit depth.'}
-                  </div>
-                </div>
-
-                <div className="rounded-lg border border-white/[0.06] bg-[#0D0F14] p-3 font-mono text-[10.5px] leading-relaxed text-[#8C919F]">
-                  <span className="text-white">Wormhole Struts:</span>{' '}
-                  {crosstalkActive
-                    ? 'Elevated ZZ crosstalk active — orange ER=EPR edges show stressed syndrome transport paths.'
-                    : 'Nominal lattice topology — toggle Crosstalk or Spike Anomaly in the top bar to stress curvature.'}
-                </div>
-              </div>
+            {dockTab === 'gym' && universeModel && (
+              <UniverseGymPanel
+                universe={universeModel.universe}
+                runs={universeModel.gymRuns}
+                links={universeModel.universeLinks}
+                running={universeModel.gymRunning}
+                progress={universeModel.gymProgress}
+                savedAt={universeModel.gymSavedAt ?? null}
+                envelope={universeModel.envelope}
+                onLoadUniverse={universeModel.onLoadUniverse}
+                onRunGym={universeModel.onRunGym}
+              />
             )}
           </div>
         </aside>
       </div>
 
-      {/* Row 3: Lower Analytical Telemetry Row (WebGPU Telemetry + Speculative Decoding) */}
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-        {/* Left: WebGPU Pipeline Telemetry with 3 analytical views */}
-        <section
-          aria-label="WebGPU pipeline telemetry graph"
-          className="rounded-xl border border-white/[0.085] bg-[#181A21]/92 p-4 sm:p-5 lg:col-span-7"
-        >
-          <WebGpuTelemetryGraph
-            title="WebGPU Pipeline Telemetry"
-            subtitle={
-              latestReport
-                ? `${latestReport.totalTiles} tiles · ${(latestReport.executionUs / 1000).toFixed(2)} ms/tick · ${latestReport.readbackBytes} B compacted`
-                : 'Awaiting WebGPU pipeline telemetry frames'
-            }
-            ticks={telemetryTicks}
-            series={telemetrySeries}
-            yUnit={
-              telemetryMode === 'savings'
-                ? '%'
-                : telemetryMode === 'latency'
-                ? 'ms'
-                : 'KB'
-            }
-            fixedYDomain={telemetryMode === 'savings' ? [0, 100] : undefined}
-            height={190}
-            defaultSmoothingMode="ema"
-            defaultSmoothingStrength={0.62}
-            headerRight={
-              <div className="inline-flex items-center rounded-md border border-white/[0.08] bg-[#0B0D12] p-0.5 font-mono text-[10.5px]">
-                <button
-                  type="button"
-                  onClick={() => setTelemetryMode('savings')}
-                  className={`rounded px-2 py-1 transition-colors whitespace-nowrap shrink-0 ${
-                    telemetryMode === 'savings'
-                      ? 'bg-[#FF5516] font-semibold text-white'
-                      : 'text-[#8C919F] hover:text-white'
-                  }`}
-                >
-                  Savings & Drift
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setTelemetryMode('latency')}
-                  className={`rounded px-2 py-1 transition-colors whitespace-nowrap shrink-0 ${
-                    telemetryMode === 'latency'
-                      ? 'bg-[#FF5516] font-semibold text-white'
-                      : 'text-[#8C919F] hover:text-white'
-                  }`}
-                >
-                  Latency
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setTelemetryMode('bandwidth')}
-                  className={`rounded px-2 py-1 transition-colors whitespace-nowrap shrink-0 ${
-                    telemetryMode === 'bandwidth'
-                      ? 'bg-[#FF5516] font-semibold text-white'
-                      : 'text-[#8C919F] hover:text-white'
-                  }`}
-                >
-                  Readback
-                </button>
-              </div>
-            }
-          />
-        </section>
-
-        {/* Right: Interactive Quantum Speculative Decoding (Top-4 Syndrome Futures) */}
-        <section
-          aria-label="Quantum speculative decoding branches"
-          className="flex flex-col justify-between rounded-xl border border-white/[0.085] bg-[#181A21]/92 p-4 sm:p-5 lg:col-span-5"
-        >
-          <div>
-            <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
-              <div>
-                <h3 className="flex items-center gap-1.5 font-display text-sm font-semibold text-white">
-                  <Sparkles className="h-3.5 w-3.5 text-[#FF5516]" />
-                  Speculative Syndrome Futures
-                </h3>
-                <p className="mt-0.5 font-mono text-[10.5px] text-[#8C919F]">
-                  Top-4 branch prediction with deterministic Q15 rollback
-                </p>
-              </div>
-              {statusCounts.rolled_back > 0 && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    setStatusFilter((cur) => (cur === 'rolled_back' ? 'all' : 'rolled_back'))
-                  }
-                  className={`rounded-md border px-2 py-1 font-mono text-[10.5px] transition-colors whitespace-nowrap shrink-0 ${
-                    statusFilter === 'rolled_back'
-                      ? 'border-rose-400/60 bg-rose-500/20 text-rose-200'
-                      : 'border-rose-400/30 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20'
-                  }`}
-                >
-                  {statusFilter === 'rolled_back'
-                    ? 'Showing Rollbacks'
-                    : `Filter ${statusCounts.rolled_back} Rollback`}
-                </button>
-              )}
-            </div>
-
-            {latestReport && latestReport.branches.length > 0 ? (
-              <div className="space-y-2">
-                {latestReport.branches.map((br, idx) => {
-                  const pct = Math.min(100, Math.round((br.probabilityQ15 / 32768) * 100));
-                  const isHovered = hoveredBranchIdx === idx;
-                  return (
-                    <div
-                      key={br.branchId}
-                      onMouseEnter={() => setHoveredBranchIdx(idx)}
-                      onMouseLeave={() => setHoveredBranchIdx(null)}
-                      className={`rounded-lg border px-3 py-2 transition-colors ${
-                        br.committed
-                          ? 'border-emerald-500/35 bg-emerald-500/[0.06]'
-                          : isHovered
-                          ? 'border-white/15 bg-white/[0.03]'
-                          : 'border-white/[0.06] bg-[#0D0F14]'
+      {/* ===================================================================== */}
+      {/* TELEMETRY + SPECULATIVE SYNDROME FUTURES                              */}
+      {/* ===================================================================== */}
+      <div className="grid grid-cols-1 items-stretch gap-4 sm:gap-5 lg:grid-cols-12">
+        <div className="lg:col-span-7">
+          <MobileAccordion
+            title="Pipeline Telemetry"
+            summary={latestReport ? `${latestReport.savingsPct.toFixed(1)}% saved` : 'Live series'}
+            defaultOpen={false}
+            desktopExpanded
+          >
+            <section
+              aria-label="WebGPU pipeline telemetry graph"
+              className="wb-lattice-glass h-full p-3.5 sm:p-5"
+            >
+              <WebGpuTelemetryGraph
+                title="Pipeline Telemetry"
+                subtitle={
+                  latestReport
+                    ? `${latestReport.totalTiles} tiles · ${(latestReport.executionUs / 1000).toFixed(2)} ms · ${latestReport.readbackBytes} B`
+                    : 'Awaiting frames'
+                }
+                ticks={telemetryTicks}
+                series={telemetrySeries}
+                yUnit={
+                  telemetryMode === 'savings'
+                    ? '%'
+                    : telemetryMode === 'latency'
+                      ? 'ms'
+                      : 'KB'
+                }
+                fixedYDomain={telemetryMode === 'savings' ? [0, 100] : undefined}
+                height={190}
+                defaultSmoothingMode="ema"
+                defaultSmoothingStrength={0.62}
+                headerRight={
+                  <div className="inline-flex items-center rounded-md border border-white/[0.08] bg-[#080D1A] p-0.5 font-mono text-[10.5px]">
+                    <button
+                      type="button"
+                      onClick={() => setTelemetryMode('savings')}
+                      className={`rounded px-2 py-1 transition-colors whitespace-nowrap shrink-0 ${
+                        telemetryMode === 'savings'
+                          ? 'bg-[#ff4d00] font-semibold text-white'
+                          : 'text-[#8E98B0] hover:text-white'
                       }`}
                     >
-                      <div className="flex items-center justify-between gap-2 font-mono text-[11px] tabular-nums">
-                        <span className="truncate font-medium text-white">
-                          B{br.branchId} · {br.syndromePattern}
-                        </span>
-                        <div className="flex items-center gap-2 shrink-0">
-                          <span className="text-[#9AA0B0]">{pct}%</span>
-                          <span
-                            className={
-                              br.committed
-                                ? 'font-semibold text-emerald-400'
-                                : br.rolledBack
-                                ? 'text-rose-400'
-                                : 'text-[#6E7485]'
-                            }
-                          >
-                            {br.committed ? 'Committed' : br.rolledBack ? 'Rolled Back' : 'Pruned'}
-                          </span>
-                        </div>
-                      </div>
-                      <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-white/[0.06]">
-                        <div
-                          className={`h-full transition-all duration-200 ${
-                            br.committed ? 'bg-emerald-400' : 'bg-[#4B5263]'
-                          }`}
-                          style={{ width: `${Math.max(4, pct)}%` }}
-                        />
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            ) : (
-              <div className="flex h-[180px] items-center justify-center rounded-lg border border-white/[0.06] bg-[#0D0F14] font-mono text-[11px] text-[#8C919F]">
-                Press Live or Step to evaluate top-4 syndrome futures…
-              </div>
-            )}
-          </div>
-
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.06] pt-2.5 font-mono text-[10.5px] text-[#7E8494] tabular-nums">
-            <span>
-              Committed:{' '}
-              <strong className="text-white">
-                {latestReport?.branches.find((b) => b.committed)?.syndromePattern ?? '—'}
-              </strong>
-            </span>
-            <span>
-              Rollbacks:{' '}
-              <strong
-                className={
-                  (latestReport?.rollbackCount ?? 0) > 0 ? 'text-rose-400' : 'text-emerald-400'
+                      Savings
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTelemetryMode('latency')}
+                      className={`rounded px-2 py-1 transition-colors whitespace-nowrap shrink-0 ${
+                        telemetryMode === 'latency'
+                          ? 'bg-[#ff4d00] font-semibold text-white'
+                          : 'text-[#8E98B0] hover:text-white'
+                      }`}
+                    >
+                      Latency
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTelemetryMode('bandwidth')}
+                      className={`rounded px-2 py-1 transition-colors whitespace-nowrap shrink-0 ${
+                        telemetryMode === 'bandwidth'
+                          ? 'bg-[#ff4d00] font-semibold text-white'
+                          : 'text-[#8E98B0] hover:text-white'
+                      }`}
+                    >
+                      Readback
+                    </button>
+                  </div>
                 }
-              >
-                {latestReport?.rollbackCount ?? 0}
-              </strong>
-            </span>
-          </div>
-        </section>
+              />
+            </section>
+          </MobileAccordion>
+        </div>
+
+        <div className="lg:col-span-5">
+          <MobileAccordion
+            title="Syndrome Futures"
+            summary={`${latestReport?.branches.length ?? 0} branches · ${latestReport?.rollbackCount ?? 0} rollbacks`}
+            defaultOpen={false}
+            desktopExpanded
+          >
+            <section
+              aria-label="Quantum speculative decoding branches"
+              className="wb-lattice-glass flex h-full flex-col justify-between p-3.5 sm:p-5"
+            >
+              <div>
+                <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <h3 className="flex items-center gap-2 font-display text-sm font-semibold text-white">
+                      <GitBranch className="h-4 w-4 text-[#ff6e30]" />
+                      Syndrome Futures
+                    </h3>
+                    <p className="mt-0.5 text-xs text-[#8E98B0]">
+                      Top-4 speculative branches with Q15 rollback
+                    </p>
+                  </div>
+                  {statusCounts.rolled_back > 0 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setStatusFilter((cur) => (cur === 'rolled_back' ? 'all' : 'rolled_back'))
+                      }
+                      className={`rounded-md border px-2.5 py-1 font-mono text-[11px] transition-colors whitespace-nowrap shrink-0 ${
+                        statusFilter === 'rolled_back'
+                          ? 'border-rose-400/60 bg-rose-500/20 text-rose-200'
+                          : 'border-rose-400/30 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20'
+                      }`}
+                    >
+                      {statusFilter === 'rolled_back'
+                        ? 'Showing rollbacks'
+                        : `Filter ${statusCounts.rolled_back}`}
+                    </button>
+                  )}
+                </div>
+
+                {latestReport && latestReport.branches.length > 0 ? (
+                  <div className="space-y-2">
+                    {latestReport.branches.map((br, idx) => {
+                      const pct = Math.min(100, Math.round((br.probabilityQ15 / 32768) * 100));
+                      const isHovered = hoveredBranchIdx === idx;
+                      return (
+                        <div
+                          key={br.branchId}
+                          onMouseEnter={() => setHoveredBranchIdx(idx)}
+                          onMouseLeave={() => setHoveredBranchIdx(null)}
+                          className={`rounded-lg border px-3 py-2 transition-colors ${
+                            br.committed
+                              ? 'border-emerald-500/35 bg-emerald-500/[0.08]'
+                              : isHovered
+                                ? 'border-white/20 bg-[#121A32]'
+                                : 'border-white/[0.07] bg-[#080D1A]'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2 font-mono text-[11px] tabular-nums">
+                            <span className="truncate font-medium text-white">
+                              B{br.branchId} · {br.syndromePattern}
+                            </span>
+                            <div className="flex items-center gap-2 shrink-0">
+                              <span className="text-[#9AA4BA]">{pct}%</span>
+                              <span
+                                className={
+                                  br.committed
+                                    ? 'font-semibold text-emerald-400'
+                                    : br.rolledBack
+                                      ? 'text-rose-400'
+                                      : 'text-[#758099]'
+                                }
+                              >
+                                {br.committed ? 'Committed' : br.rolledBack ? 'Rolled back' : 'Pruned'}
+                              </span>
+                            </div>
+                          </div>
+                          <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-white/[0.06]">
+                            <div
+                              className={`h-full transition-all duration-200 ${
+                                br.committed ? 'bg-emerald-400' : 'bg-[#475569]'
+                              }`}
+                              style={{ width: `${Math.max(4, pct)}%` }}
+                            />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="wb-lattice-subcard flex h-[180px] items-center justify-center text-xs text-[#8E98B0]">
+                    Press Live or Step to evaluate syndrome branches.
+                  </div>
+                )}
+              </div>
+
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.07] pt-2.5 font-mono text-[11px] text-[#7E89A1] tabular-nums">
+                <span>
+                  Committed:{' '}
+                  <strong className="text-white">
+                    {latestReport?.branches.find((b) => b.committed)?.syndromePattern ?? '—'}
+                  </strong>
+                </span>
+                <span>
+                  Rollbacks:{' '}
+                  <strong
+                    className={
+                      (latestReport?.rollbackCount ?? 0) > 0 ? 'text-rose-400' : 'text-emerald-400'
+                    }
+                  >
+                    {latestReport?.rollbackCount ?? 0}
+                  </strong>
+                </span>
+              </div>
+            </section>
+          </MobileAccordion>
+        </div>
       </div>
 
-      {/* Subtle Desktop Keyboard Shortcuts Footer */}
-      <div className="hidden items-center justify-between border-t border-white/[0.05] pt-2 font-mono text-[10px] text-[#6E7485] lg:flex">
-        <span>
-          Shortcuts: <kbd className="text-[#9AA0B0]">Space</kbd> Play/Pause ·{' '}
-          <kbd className="text-[#9AA0B0]">1/2/3</kbd> Camera ·{' '}
-          <kbd className="text-[#9AA0B0]">F</kbd> Focus Tile ·{' '}
-          <kbd className="text-[#9AA0B0]">R</kbd> Reset ·{' '}
-          <kbd className="text-[#9AA0B0]">G</kbd> Ricci Heatmap ·{' '}
-          <kbd className="text-[#9AA0B0]">T</kbd> Theater
-        </span>
-        <span>Drag to orbit · Scroll to zoom · Click any node to inspect</span>
-      </div>
+      {/* ===================================================================== */}
+      {/* A/B EXPERIMENT LAB                                                    */}
+      {/* ===================================================================== */}
+      {onRunExperiment && onApplyLever && (
+        <MobileAccordion
+          title="A/B Experiment Lab"
+          summary="Compare tuning levers"
+          defaultOpen={false}
+          desktopExpanded
+        >
+          <LatticeExperimentPanel
+            onRunExperiment={onRunExperiment}
+            onApplyLever={onApplyLever}
+            onShareVerdictToChat={onDiscussInChat ? handleShareExperimentToChat : undefined}
+          />
+        </MobileAccordion>
+      )}
     </div>
   );
 };

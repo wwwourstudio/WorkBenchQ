@@ -12,3 +12,4 @@ __pycache__/
 **/target/
 package-lock.json
 lean/.lake/
+.aistudio/

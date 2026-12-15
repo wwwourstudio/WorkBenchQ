@@ -281,6 +281,7 @@ interface LeanCompileRepairApiResponse {
 export async function runAutomatedCircuitLeanVerification(
   input: CircuitLeanVerificationInput,
   signal?: AbortSignal,
+  headers: Record<string, string> = { 'Content-Type': 'application/json' },
 ): Promise<CircuitLeanProofReport> {
   const spec = buildCircuitLeanVerificationSpec(input);
   const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
@@ -291,7 +292,7 @@ export async function runAutomatedCircuitLeanVerification(
   try {
     const res = await fetch('/api/research/lean-compile-repair', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       signal,
       body: JSON.stringify({
         theoremName: spec.theoremName,
@@ -303,7 +304,10 @@ export async function runAutomatedCircuitLeanVerification(
     });
     if (!res.ok) {
       const errBody = (await res.json().catch(() => ({}))) as { error?: string };
-      apiError = errBody.error ?? `Verifier HTTP ${res.status}`;
+      apiError =
+        res.status === 401 || res.status === 403
+          ? 'Sign in with a verified email to run the Lean check'
+          : errBody.error ?? `Verifier HTTP ${res.status}`;
     } else {
       apiRes = (await res.json()) as LeanCompileRepairApiResponse;
     }

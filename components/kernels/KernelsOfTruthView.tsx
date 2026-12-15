@@ -92,6 +92,8 @@ interface Props {
   onOpenAudit(): void;
   /** Hunt an open kernel: set the simulation to its envelope and open the lattice. */
   onHunt(kernel: PublicKernel): void;
+  /** Load a solved kernel's proven envelope into the 4D lattice. */
+  onLoadRegime?(kernel: PublicKernel): void;
   /** Launch any Mastery 100 capability into Solver, Deep Research, or Chat. */
   onLaunchMasteryCapability?: (cap: QuantumMasteryCapability, target: MasteryLaunchTarget) => void;
   /** Kernel to scroll to and expand (from the discovery moment). */
@@ -508,6 +510,7 @@ const KernelTile: React.FC<{
   onUpdate(k: PublicKernel): void;
   onRequireAuth(reason: string): void;
   onHunt(k: PublicKernel): void;
+  onLoadRegime?(k: PublicKernel): void;
   onTag(tag: string): void;
   onClaimed(): void;
 }> = ({
@@ -521,6 +524,7 @@ const KernelTile: React.FC<{
   onUpdate,
   onRequireAuth,
   onHunt,
+  onLoadRegime,
   onTag,
   onClaimed,
 }) => {
@@ -722,6 +726,16 @@ const KernelTile: React.FC<{
                   Hunt
                 </Button>
               ))}
+            {solved && onLoadRegime && kernel.proof.envelope && (
+              <Button
+                size="sm"
+                icon={<Crosshair className="h-3.5 w-3.5" />}
+                onClick={() => onLoadRegime(kernel)}
+                title="Load this kernel's proven envelope into the 4D lattice and start from it"
+              >
+                Load regime
+              </Button>
+            )}
             <Button
               size="sm"
               variant="ghost"
@@ -1656,6 +1670,7 @@ export const KernelsOfTruthView: React.FC<Props> = ({
   onRequireAuth,
   onOpenAudit,
   onHunt,
+  onLoadRegime,
   onLaunchMasteryCapability,
   focusKernelId,
 }) => {
@@ -2512,6 +2527,7 @@ export const KernelsOfTruthView: React.FC<Props> = ({
                         onUpdate={upsert}
                         onRequireAuth={onRequireAuth}
                         onHunt={onHunt}
+                        onLoadRegime={onLoadRegime}
                         onTag={setTag}
                         onClaimed={() => void refresh()}
                       />

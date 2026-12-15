@@ -21,13 +21,17 @@ let timer: number | null = null;
 let unsubCandidates: (() => void) | null = null;
 
 function set(patch: Partial<HubState>): void {
-  state = { ...state, ...patch };
+  const next: HubState = { ...state, ...patch };
+  if (!Array.isArray(next.kernels)) next.kernels = [];
+  if (!Array.isArray(next.candidates)) next.candidates = [];
+  state = next;
   listeners.forEach((l) => l());
 }
 
 export async function refreshKernelHub(): Promise<void> {
   try {
-    set({ kernels: await listKernels(), loaded: true, offline: false });
+    const kernels = await listKernels();
+    set({ kernels: Array.isArray(kernels) ? kernels : [], loaded: true, offline: false });
   } catch {
     set({ loaded: true, offline: true });
   }
@@ -79,11 +83,14 @@ export interface HubTotals {
 }
 
 export function hubTotals(s: Pick<HubState, 'kernels' | 'candidates'>): HubTotals {
+  const kernels = Array.isArray(s?.kernels) ? s.kernels : [];
+  const candidates = Array.isArray(s?.candidates) ? s.candidates : [];
   let openBountyCents = 0;
   let openBountyShotsK = 0;
   let awardedCents = 0;
-  for (const k of s.kernels) {
-    for (const b of k.bounties) {
+  for (const k of kernels) {
+    const bounties = Array.isArray(k?.bounties) ? k.bounties : [];
+    for (const b of bounties) {
       if (k.status !== 'solved' && (b.state === 'pledged' || b.state === 'held')) {
         openBountyCents += b.amountCents;
         openBountyShotsK += b.shotsK ?? 0;
@@ -92,9 +99,9 @@ export function hubTotals(s: Pick<HubState, 'kernels' | 'candidates'>): HubTotal
     }
   }
   return {
-    solved: s.kernels.filter((k) => k.status === 'solved').length,
-    open: s.kernels.filter((k) => k.status !== 'solved').length,
-    waitingOnDevice: s.candidates.length,
+    solved: kernels.filter((k) => k.status === 'solved').length,
+    open: kernels.filter((k) => k.status !== 'solved').length,
+    waitingOnDevice: candidates.length,
     openBountyCents,
     openBountyShotsK,
     awardedCents,
