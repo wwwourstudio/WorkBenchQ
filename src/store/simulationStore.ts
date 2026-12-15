@@ -105,8 +105,12 @@ import {
   applyDynamicsForecast,
   carryOverDynamics,
   createDynamicsPredictor,
+  dynamicsFromPrior,
   type DynamicsPredictorState,
   learnedPeriodTicks,
+  parseDynamicsPrior,
+  type SavedDynamicsPrior,
+  serializeDynamicsPrior,
   updateDynamicsPredictor,
 } from '../engine/dynamicsPredictor';
 import {
@@ -130,6 +134,36 @@ function loadGymRecord(): { runs: UniverseGymRun[]; links: UniverseLink[]; saved
     return rec ? { runs: rec.runs, links: rec.links, savedAt: rec.savedAt } : { runs: [], links: [], savedAt: null };
   } catch {
     return { runs: [], links: [], savedAt: null };
+  }
+}
+
+/** localStorage slot for the rhythm predictor the Gym trained (coefficients only, no tile data). */
+const DYNAMICS_PRIOR_SLOT = 'wb_dynamics_prior_v1';
+
+function loadDynamicsPrior(): SavedDynamicsPrior | null {
+  try {
+    return typeof localStorage === 'undefined' ? null : parseDynamicsPrior(localStorage.getItem(DYNAMICS_PRIOR_SLOT));
+  } catch {
+    return null;
+  }
+}
+
+function saveDynamicsPrior(state: DynamicsPredictorState): SavedDynamicsPrior | null {
+  try {
+    if (typeof localStorage === 'undefined') return null;
+    const raw = serializeDynamicsPrior(state);
+    localStorage.setItem(DYNAMICS_PRIOR_SLOT, raw);
+    return parseDynamicsPrior(raw);
+  } catch {
+    return null;
+  }
+}
+
+function clearSavedDynamicsPrior(): void {
+  try {
+    if (typeof localStorage !== 'undefined') localStorage.removeItem(DYNAMICS_PRIOR_SLOT);
+  } catch {
+    /* storage blocked */
   }
 }
 
@@ -328,13 +362,27 @@ export interface SimulationState {
 
 export interface DynamicsPredictorSummary {
   enabled: boolean;
+  /** The Gym-trained prior kept on this device, and whether new universes start from it. */
+  prior?: { savedAt: number; samples: number; periodTicks: number | null; inUse: boolean } | null;
   coeffs: number[];
   samples: number;
   periodTicks: number | null;
 }
 
-function summarizeDynamics(d: DynamicsPredictorState): DynamicsPredictorSummary {
+function summarizeDynamics(
+  d: DynamicsPredictorState,
+  prior: SavedDynamicsPrior | null = null,
+  usePrior = true,
+): DynamicsPredictorSummary {
   return {
+    prior: prior
+      ? {
+          savedAt: prior.savedAt,
+          samples: prior.samples,
+          periodTicks: learnedPeriodTicks(dynamicsFromPrior(prior)),
+          inUse: usePrior,
+        }
+      : null,
     enabled: d.enabled,
     coeffs: d.coeffs.map((c) => Number(c.toFixed(3))),
     samples: d.samples,
@@ -384,7 +432,20 @@ class SimulationStore {
   private failureSamples: Float32Array = new Float32Array(0);
   private anchorMap = new Map<number, number>();
   private anchorSet = new Set<number>();
-  private dynamics: DynamicsPredictorState = createDynamicsPredictor(true);
+  private dynamicsPrior: SavedDynamicsPrior | null = loadDynamicsPrior();
+  private usePrior = true;
+  private dynamics: DynamicsPredictorState = this.freshDynamics(true);
+
+  /** A new universe's predictor: the Gym's saved prior (damped) when there is one and it's in use. */
+  private freshDynamics(enabled: boolean): DynamicsPredictorState {
+    return this.dynamicsPrior && this.usePrior
+      ? carryOverDynamics(dynamicsFromPrior(this.dynamicsPrior, enabled))
+      : createDynamicsPredictor(enabled);
+  }
+
+  private dynamicsSummary(): DynamicsPredictorSummary {
+    return summarizeDynamics(this.dynamics, this.dynamicsPrior, this.usePrior);
+  }
   private timerId: number | null = null;
   private jepaUnsub: (() => void) | null = null;
   private lastAppliedThrottleMs = 320;
@@ -561,7 +622,7 @@ class SimulationStore {
       universeGymProgress: 0,
       surpriseFrames: [],
       surpriseHistory: [],
-      dynamicsPredictor: summarizeDynamics(createDynamicsPredictor(true)),
+      dynamicsPredictor: this.dynamicsSummary(),
       openAiMathCorpus: {
         totalIndexedFiles: 0,
         ingestedFilesCount: 0,
@@ -1132,7 +1193,7 @@ class SimulationStore {
       if (rawMiss) this.dynamics = updateDynamicsPredictor(this.dynamics, rawMiss);
 
       this.patch({
-        dynamicsPredictor: summarizeDynamics(this.dynamics),
+        dynamicsPredictor: this.dynamicsSummary(),
         surpriseFrames,
         surpriseHistory,
         freeWillState: nextState,
@@ -1273,14 +1334,36 @@ class SimulationStore {
 
   /** Load a seeded universe (its regime, drift, crosstalk and hidden laws); null restores defaults. */
   setDynamicsPredictorEnabled = (enabled: boolean): void => {
-    this.dynamics = createDynamicsPredictor(enabled);
-    this.patch({ dynamicsPredictor: summarizeDynamics(this.dynamics), surpriseHistory: [] });
-    this.onToast?.(enabled ? 'Rhythm predictor on: learning this universe from scratch' : 'Rhythm predictor off');
+    this.dynamics = this.freshDynamics(enabled);
+    this.patch({ dynamicsPredictor: this.dynamicsSummary(), surpriseHistory: [] });
+    this.onToast?.(
+      !enabled
+        ? 'Rhythm predictor off'
+        : this.dynamicsPrior && this.usePrior
+          ? 'Rhythm predictor on: starting from what the Gym learned'
+          : 'Rhythm predictor on: learning this universe from scratch',
+    );
+  };
+
+  /** Start new universes from the Gym's saved prior (true) or from scratch (false). */
+  setUseDynamicsPrior = (use: boolean): void => {
+    this.usePrior = use;
+    this.dynamics = this.freshDynamics(this.dynamics.enabled);
+    this.patch({ dynamicsPredictor: this.dynamicsSummary(), surpriseHistory: [] });
+  };
+
+  /** Forget the Gym's saved prior on this device. */
+  clearDynamicsPrior = (): void => {
+    clearSavedDynamicsPrior();
+    this.dynamicsPrior = null;
+    this.dynamics = this.freshDynamics(this.dynamics.enabled);
+    this.patch({ dynamicsPredictor: this.dynamicsSummary() });
+    this.onToast?.('Forgot the Gym-trained rhythm prior');
   };
 
   loadUniverse = (seed: number | null, opts: { quiet?: boolean } = {}): UniverseSpec | null => {
-    // A new universe starts with a fresh rhythm predictor, so gym results are honest per universe.
-    this.dynamics = createDynamicsPredictor(this.dynamics.enabled);
+    // A new universe starts fresh, or from the Gym's damped prior when one is saved and in use.
+    this.dynamics = this.freshDynamics(this.dynamics.enabled);
     if (seed === null) {
       this.patch({ universe: null, surpriseFrames: [], surpriseHistory: [] });
       if (!opts.quiet) this.onToast?.('Back to the default universe');
@@ -1342,7 +1425,9 @@ class SimulationStore {
 
     const enabled = this.dynamics.enabled;
     // One predictor shared across the training universes, so what it learns carries over.
-    let shared = createDynamicsPredictor(enabled);
+    // It continues from the saved prior, so learning also accumulates across sessions.
+    let shared = this.freshDynamics(enabled);
+    const trainingCount = ordered.filter((x) => !x.heldOut).length;
     const heldOutCount = ordered.filter((x) => x.heldOut).length;
     // Held-out universes run twice when the predictor is on: carried-over and cold, for the comparison.
     const totalPasses = ordered.length + (enabled ? heldOutCount : 0);
@@ -1405,6 +1490,11 @@ class SimulationStore {
       const universeLinks = linkUniverses(runs.map((r) => ({ seed: r.seed, signature: r.signature })));
       this.patch({ universeLinks });
       this.patch({ universeGymSavedAt: saveGymRecord(runs, universeLinks) });
+      // Keep what the training universes taught, so the live lattice can start from it.
+      if (enabled && trainingCount > 0 && shared.samples > 0) {
+        const saved = saveDynamicsPrior(shared);
+        if (saved) this.dynamicsPrior = saved;
+      }
       this.onToast?.(
         `Universe Gym finished: ${runs.length} universes, ${universeLinks.length} ER=EPR link${universeLinks.length === 1 ? '' : 's'}`,
       );
@@ -1418,14 +1508,14 @@ class SimulationStore {
         this.setDriftIntensity(prev.drift);
         if (this.state.crosstalkActive !== prev.crosstalk) this.toggleCrosstalk();
       }
-      this.patch({ universeGymRunning: false, universeGymProgress: 100 });
+      this.patch({ universeGymRunning: false, universeGymProgress: 100, dynamicsPredictor: this.dynamicsSummary() });
       if (wasPlaying) this.setIsPlaying(true);
     }
   };
 
   resetStream = (): void => {
     this.tickCounter = 1;
-    this.dynamics = createDynamicsPredictor(this.dynamics.enabled);
+    this.dynamics = this.freshDynamics(this.dynamics.enabled);
     const { tileCount, envelope, regime } = this.state;
     const fresh = buildSyntheticTiles(tileCount, 1, envelope.maxResyncTicks, regime, 5000);
     this.patch({
