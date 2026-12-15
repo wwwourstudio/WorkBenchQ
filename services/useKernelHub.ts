@@ -82,25 +82,35 @@ export interface HubTotals {
   awardedCents: number;
 }
 
-export function hubTotals(s: Pick<HubState, 'kernels' | 'candidates'>): HubTotals {
+export function hubTotals(
+  s?: { kernels?: PublicKernel[] | null; candidates?: KernelCandidate[] | null } | null,
+): HubTotals {
   const kernels = Array.isArray(s?.kernels) ? s.kernels : [];
   const candidates = Array.isArray(s?.candidates) ? s.candidates : [];
+  let solved = 0;
+  let open = 0;
   let openBountyCents = 0;
   let openBountyShotsK = 0;
   let awardedCents = 0;
   for (const k of kernels) {
-    const bounties = Array.isArray(k?.bounties) ? k.bounties : [];
+    if (!k) continue;
+    if (k.status === 'solved') solved += 1;
+    else open += 1;
+    const bounties = Array.isArray(k.bounties) ? k.bounties : [];
     for (const b of bounties) {
+      if (!b) continue;
+      const cents = typeof b.amountCents === 'number' && Number.isFinite(b.amountCents) ? b.amountCents : 0;
+      const shotsK = typeof b.shotsK === 'number' && Number.isFinite(b.shotsK) ? b.shotsK : 0;
       if (k.status !== 'solved' && (b.state === 'pledged' || b.state === 'held')) {
-        openBountyCents += b.amountCents;
-        openBountyShotsK += b.shotsK ?? 0;
+        openBountyCents += cents;
+        openBountyShotsK += shotsK;
       }
-      if (b.state === 'awarded' || b.state === 'released') awardedCents += b.amountCents;
+      if (b.state === 'awarded' || b.state === 'released') awardedCents += cents;
     }
   }
   return {
-    solved: kernels.filter((k) => k.status === 'solved').length,
-    open: kernels.filter((k) => k.status !== 'solved').length,
+    solved,
+    open,
     waitingOnDevice: candidates.length,
     openBountyCents,
     openBountyShotsK,
