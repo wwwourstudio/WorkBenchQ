@@ -222,20 +222,20 @@ export const Mastery100KernelsGrid: React.FC<Mastery100KernelsGridProps> = ({
   return (
     <section aria-label="Mastery 100 frontier targets and bounties" className="space-y-3 sm:space-y-4">
       {/* Section Header + Search + Status / Era Controls */}
-      <div className="kot-glass-bar rounded-2xl p-3 sm:p-4">
-        <div className="flex flex-wrap items-start justify-between gap-2.5 sm:gap-3">
+      <div className="rounded-xl border border-white/[0.08] bg-[#14161D] p-3.5 sm:p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <Sparkles className="h-4 w-4 shrink-0 text-[#ff4d00]" />
-              <h2 className="font-display text-[15px] font-semibold tracking-tight text-white sm:text-lg">
+              <Sparkles className="h-4 w-4 shrink-0 text-[#ff6e30]" />
+              <h2 className="font-display text-[15px] font-semibold tracking-tight text-white sm:text-[17px]">
                 Mastery 100 Frontier Grid
               </h2>
-              <span className="font-mono text-[10.5px] sm:text-[11px] tabular-nums text-[#9BA1B0]">
+              <span className="font-mono text-[11px] tabular-nums text-[#8E94A4]">
                 {filtered.length}/100 · {totals.solved} solved · {totals.activeBounty} bounties
               </span>
             </div>
-            <p className="mt-0.5 hidden sm:block text-[12px] text-[#9499A8]">
-              Every benchmark across 10 quantum domains — track which kernels are solved, hunt active bounties, or sponsor a bounty on any unsolved capability.
+            <p className="mt-0.5 hidden sm:block text-[12px] text-[#8E94A4]">
+              Benchmark coverage across 10 quantum domains — track solved kernels, hunt live bounties, or sponsor open targets.
             </p>
           </div>
 
@@ -243,7 +243,7 @@ export const Mastery100KernelsGrid: React.FC<Mastery100KernelsGridProps> = ({
           <div
             role="tablist"
             aria-label="Mastery era filter"
-            className="hidden md:inline-flex items-center gap-0.5 rounded-lg border border-white/[0.09] bg-[#0c0e14]/90 p-0.5 text-[11px]"
+            className="hidden md:inline-flex items-center gap-0.5 rounded-lg border border-white/[0.08] bg-[#0D0F14] p-0.5 text-[11px]"
           >
             {(
               [
@@ -266,8 +266,8 @@ export const Mastery100KernelsGrid: React.FC<Mastery100KernelsGridProps> = ({
                 }}
                 className={`whitespace-nowrap rounded-md px-2.5 py-1 font-medium transition-colors ${
                   eraFilter === opt.id
-                    ? 'bg-[#ff4d00] text-white shadow-[0_0_12px_rgba(255,77,0,0.3)]'
-                    : 'text-[#9499A8] hover:text-white'
+                    ? 'bg-[#1F232E] text-white'
+                    : 'text-[#8E94A4] hover:text-white'
                 }`}
               >
                 {opt.label}
@@ -286,7 +286,7 @@ export const Mastery100KernelsGrid: React.FC<Mastery100KernelsGridProps> = ({
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search 100 targets — VQE, Shor, QAOA…"
               aria-label="Search Mastery 100 categories and capabilities"
-              className="h-10 sm:h-9 w-full rounded-xl border border-white/[0.1] bg-[#0b0d13]/90 pl-9 pr-8 text-xs text-white placeholder-[#767B8A] focus:border-[#ff4d00]/70 focus:outline-none"
+              className="h-10 sm:h-9 w-full rounded-lg border border-white/[0.09] bg-[#0D0F14] pl-9 pr-8 text-xs text-white placeholder-[#6B7080] focus:border-[#ff4d00]/65 focus:outline-none"
             />
             {searchQuery && (
               <button
@@ -304,10 +304,10 @@ export const Mastery100KernelsGrid: React.FC<Mastery100KernelsGridProps> = ({
           <button
             type="button"
             onClick={() => setMobileFiltersOpen(true)}
-            className={`md:hidden inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-xl border px-3 text-xs font-medium transition-colors ${
+            className={`md:hidden inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition-colors ${
               activeMobileFilterCount > 0
-                ? 'border-[#ff4d00]/50 bg-[#ff4d00]/15 text-white'
-                : 'border-white/[0.1] bg-[#0c0e14]/90 text-[#D4D6DF]'
+                ? 'border-[#ff4d00]/45 bg-[#1F232E] text-white'
+                : 'border-white/[0.09] bg-[#0D0F14] text-[#D4D6DF]'
             }`}
           >
             <SlidersHorizontal className="h-3.5 w-3.5 text-[#ff6e30]" />
@@ -318,7 +318,7 @@ export const Mastery100KernelsGrid: React.FC<Mastery100KernelsGridProps> = ({
           <div
             role="radiogroup"
             aria-label="Filter by kernel status"
-            className="hidden md:inline-flex flex-wrap items-center gap-0.5 rounded-xl border border-white/[0.09] bg-[#0c0e14]/90 p-0.5 text-[11px]"
+            className="hidden md:inline-flex flex-wrap items-center gap-0.5 rounded-lg border border-white/[0.08] bg-[#0D0F14] p-0.5 text-[11px]"
           >
             {(
               [
@@ -334,10 +334,10 @@ export const Mastery100KernelsGrid: React.FC<Mastery100KernelsGridProps> = ({
                 role="radio"
                 aria-checked={statusFilter === s.id}
                 onClick={() => setStatusFilter(s.id)}
-                className={`whitespace-nowrap rounded-lg px-2.5 py-1.5 font-medium transition-colors ${
+                className={`whitespace-nowrap rounded-md px-2.5 py-1 font-medium transition-colors ${
                   statusFilter === s.id
-                    ? 'bg-[#ff4d00] text-white shadow-[0_0_12px_rgba(255,77,0,0.3)]'
-                    : 'text-[#9499A8] hover:text-white'
+                    ? 'bg-[#1F232E] text-white'
+                    : 'text-[#8E94A4] hover:text-white'
                 }`}
               >
                 {s.label}
@@ -450,25 +450,33 @@ export const Mastery100KernelsGrid: React.FC<Mastery100KernelsGridProps> = ({
               type="button"
               onClick={() => setDomainFilter(active ? 'all' : dom.id)}
               aria-pressed={active}
-              className={`group relative w-[166px] shrink-0 snap-start overflow-hidden rounded-xl p-2.5 text-left sm:w-auto sm:rounded-2xl sm:p-3 ${
-                active ? 'kot-glass-card kot-glass-card--active' : 'kot-glass-card'
+              className={`group relative w-[156px] shrink-0 snap-start overflow-hidden rounded-xl border p-2.5 text-left transition-colors sm:w-auto sm:p-3 ${
+                active
+                  ? 'border-[#ff4d00]/55 bg-[#1B1E28]'
+                  : 'border-white/[0.08] bg-[#14161D] hover:border-white/[0.16] hover:bg-[#171A23]'
               } ${stat.matched === 0 && searchQuery ? 'opacity-45' : ''}`}
             >
+              {active && (
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-x-3 top-0 h-[2px] rounded-b-full bg-[#ff4d00]"
+                />
+              )}
               <div className="flex items-center justify-between gap-2 font-mono text-[10px] tabular-nums">
-                <span className={active ? 'text-[#ff8547]' : 'text-[#7E8494]'}>
+                <span className={active ? 'text-[#ff6e30]' : 'text-[#7E8494]'}>
                   {String(dom.index).padStart(2, '0')} · {dom.era === 'ftqc_2050' ? 'FTQC' : 'HYBRID'}
                 </span>
                 <span className="text-[#c8cdd8]">
                   {stat.matched}/{stat.total}
                 </span>
               </div>
-              <div className="mt-1 truncate font-display text-[13px] font-semibold text-white group-hover:text-[#ffd5c2]">
+              <div className="mt-1 truncate font-display text-[12.5px] sm:text-[13px] font-semibold text-white">
                 {dom.shortLabel}
               </div>
-              <p className="mt-0.5 line-clamp-1 text-[11px] text-[#8E94A4]">
+              <p className="mt-0.5 line-clamp-1 text-[10.5px] sm:text-[11px] text-[#8E94A4]">
                 {dom.tagline}
               </p>
-              <div className="mt-2.5 flex items-center justify-between font-mono text-[10px] tabular-nums text-[#8E94A4]">
+              <div className="mt-2 flex items-center justify-between font-mono text-[10px] tabular-nums text-[#8E94A4]">
                 <span className={stat.solved > 0 ? 'text-emerald-400' : ''}>{stat.solved} solved</span>
                 <span className={stat.activeBounty > 0 ? 'text-[#ff6e30]' : ''}>
                   {stat.activeBounty} {stat.activeBounty === 1 ? 'bounty' : 'bounties'}
@@ -476,7 +484,9 @@ export const Mastery100KernelsGrid: React.FC<Mastery100KernelsGridProps> = ({
               </div>
               <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-white/[0.06]">
                 <div
-                  className="h-full rounded-full bg-gradient-to-r from-[#ff4d00] via-[#ff7a40] to-[#ffb085] transition-all duration-300"
+                  className={`h-full rounded-full transition-all duration-300 ${
+                    stat.solved > 0 ? 'bg-emerald-400' : 'bg-[#ff4d00]'
+                  }`}
                   style={{ width: `${Math.max(4, progressPct)}%` }}
                 />
               </div>
@@ -518,33 +528,33 @@ export const Mastery100KernelsGrid: React.FC<Mastery100KernelsGridProps> = ({
         </div>
       )}
 
-      {/* 100 Capabilities Responsive Glassmorphic Grid */}
+      {/* 100 Capabilities Responsive Graphite Grid */}
       {filtered.length === 0 ? (
-        <div className="kot-glass-card rounded-2xl p-8 text-center">
+        <div className="rounded-xl border border-white/[0.08] bg-[#14161D] p-8 text-center">
           <p className="text-sm font-medium text-white">No Mastery 100 targets match your filters.</p>
           <p className="mt-1 text-xs text-[#8E94A4]">Try clearing your search or switching category/status filters.</p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+        <div className="grid grid-cols-1 gap-2.5 sm:gap-3 md:grid-cols-2 2xl:grid-cols-3">
           {filtered.map((item) => {
             const { cap, status, matchedKernel, bountyCents } = item;
             const dom = QUANTUM_MASTERY_DOMAIN_MAP[cap.domainId];
             return (
               <article
                 key={cap.id}
-                className={`group flex flex-col justify-between rounded-2xl p-3.5 ${
+                className={`group flex flex-col justify-between rounded-xl border p-3 sm:p-3.5 transition-colors ${
                   status === 'solved'
-                    ? 'kot-glass-card kot-glass-card--solved'
+                    ? 'border-emerald-400/25 bg-[#14181E] hover:border-emerald-400/40'
                     : status === 'active_bounty'
-                    ? 'kot-glass-card kot-glass-card--active'
-                    : 'kot-glass-card'
+                      ? 'border-white/[0.12] bg-[#161923] hover:border-[#ff4d00]/45'
+                      : 'border-white/[0.08] bg-[#14161D] hover:border-white/[0.16] hover:bg-[#171A23]'
                 }`}
               >
                 <div>
                   {/* Clean unboxed top metadata row */}
                   <div className="flex items-center justify-between gap-2 font-mono text-[10.5px] tabular-nums">
                     <span className="truncate text-[#8E94A4]">
-                      <span className="text-[#ff6e30]">#{String(cap.number).padStart(2, '0')}</span>
+                      <span className="text-[#C8CDD8]">#{String(cap.number).padStart(2, '0')}</span>
                       <span aria-hidden="true"> · </span>
                       <span>{dom.shortLabel}</span>
                       <span aria-hidden="true"> · </span>
@@ -562,14 +572,14 @@ export const Mastery100KernelsGrid: React.FC<Mastery100KernelsGridProps> = ({
                       </span>
                     ) : (
                       <span className="inline-flex shrink-0 items-center gap-1 font-sans text-[11px] text-[#8E94A4]">
-                        <Target className="h-3 w-3 text-[#ff6e30]/75" />
-                        Needs solution
+                        <Target className="h-3 w-3 text-[#7E8494]" />
+                        Open target
                       </span>
                     )}
                   </div>
 
                   {/* Title + 2-line concise description */}
-                  <h3 className="mt-1.5 font-display text-[14px] font-semibold leading-snug text-white group-hover:text-[#ffe2d4]">
+                  <h3 className="mt-1.5 font-display text-[13.5px] sm:text-[14px] font-semibold leading-snug text-white">
                     {cap.title}
                   </h3>
                   <p className="mt-1 line-clamp-2 text-[11.5px] leading-relaxed text-[#9499A8]">
@@ -577,19 +587,19 @@ export const Mastery100KernelsGrid: React.FC<Mastery100KernelsGridProps> = ({
                   </p>
 
                   {/* Clean unboxed technical parameters */}
-                  <div className="mt-2 truncate font-mono text-[10.5px] tabular-nums text-[#7E8494]">
+                  <div className="mt-1.5 sm:mt-2 truncate font-mono text-[10.5px] tabular-nums text-[#7E8494]">
                     {cap.algorithm} · {cap.hardwareLabel} · ε≤{cap.epsQ15} · Δ≤{cap.maxDeltaQ15}
                   </div>
                 </div>
 
                 {/* Action Strip */}
-                <div className="mt-3 flex flex-wrap items-center justify-between gap-1.5 border-t border-white/[0.07] pt-2.5">
+                <div className="mt-2.5 sm:mt-3 flex flex-wrap items-center justify-between gap-1.5 border-t border-white/[0.07] pt-2.5">
                   <div className="flex flex-wrap items-center gap-1.5">
                     {status === 'solved' && matchedKernel ? (
                       <button
                         type="button"
                         onClick={() => onPickKernel(matchedKernel.id)}
-                        className="inline-flex h-7 items-center gap-1 rounded-lg border border-emerald-400/35 bg-emerald-500/12 px-2.5 text-[11px] font-medium text-emerald-300 transition-colors hover:bg-emerald-500/20 hover:text-white"
+                        className="inline-flex h-8 sm:h-7 items-center gap-1 rounded-md border border-emerald-400/30 bg-emerald-500/10 px-2.5 text-[11px] font-medium text-emerald-300 transition-colors hover:bg-emerald-500/20 hover:text-white"
                       >
                         <CheckCircle2 className="h-3 w-3" />
                         View Proof
@@ -599,15 +609,15 @@ export const Mastery100KernelsGrid: React.FC<Mastery100KernelsGridProps> = ({
                         <button
                           type="button"
                           onClick={() => onHuntKernel(matchedKernel)}
-                          className="kot-orange-btn inline-flex h-7 items-center gap-1 rounded-lg px-2.5 text-[11px] font-medium"
+                          className="inline-flex h-8 sm:h-7 items-center gap-1 rounded-md border border-[#ff4d00]/45 bg-[#1F232E] px-2.5 text-[11px] font-medium text-white transition-colors hover:bg-[#ff4d00]"
                         >
-                          <Crosshair className="h-3 w-3" />
+                          <Crosshair className="h-3 w-3 text-[#ff6e30]" />
                           Hunt Bounty
                         </button>
                         <button
                           type="button"
                           onClick={() => onPickKernel(matchedKernel.id)}
-                          className="inline-flex h-7 items-center rounded-lg border border-white/[0.1] bg-white/[0.03] px-2 text-[11px] text-[#C8CDD8] hover:border-[#ff4d00]/50 hover:text-white"
+                          className="inline-flex h-8 sm:h-7 items-center rounded-md border border-white/[0.09] bg-[#0D0F14] px-2 text-[11px] text-[#C8CDD8] hover:border-white/25 hover:text-white"
                         >
                           Details
                         </button>
@@ -616,9 +626,9 @@ export const Mastery100KernelsGrid: React.FC<Mastery100KernelsGridProps> = ({
                       <button
                         type="button"
                         onClick={() => onOfferBounty(buildDraftFor(cap))}
-                        className="kot-orange-btn inline-flex h-7 items-center gap-1 rounded-lg px-2.5 text-[11px] font-medium"
+                        className="inline-flex h-8 sm:h-7 items-center gap-1 rounded-md border border-white/[0.1] bg-[#1F232E] px-2.5 text-[11px] font-medium text-white transition-colors hover:border-[#ff4d00]/60"
                       >
-                        <Plus className="h-3 w-3" />
+                        <Plus className="h-3 w-3 text-[#ff6e30]" />
                         Offer Bounty
                       </button>
                     )}
@@ -627,10 +637,10 @@ export const Mastery100KernelsGrid: React.FC<Mastery100KernelsGridProps> = ({
                       <button
                         type="button"
                         onClick={() => onLaunchCapability(cap, 'solver')}
-                        className="inline-flex h-7 items-center gap-1 rounded-lg border border-white/[0.1] bg-white/[0.03] px-2 text-[11px] font-medium text-[#D6DAE6] transition-colors hover:border-[#ff4d00]/55 hover:text-white"
+                        className="inline-flex h-8 sm:h-7 items-center gap-1 rounded-md border border-white/[0.09] bg-[#0D0F14] px-2 text-[11px] font-medium text-[#D6DAE6] transition-colors hover:border-white/25 hover:text-white"
                         title="Auto-configure 4D Mesh & load OpenQASM 3.0 into Quantum Solver"
                       >
-                        <Cpu className="h-3 w-3 text-[#ff6e30]" />
+                        <Cpu className="h-3 w-3 text-[#8E94A4]" />
                         Solve
                       </button>
                     )}
@@ -639,7 +649,7 @@ export const Mastery100KernelsGrid: React.FC<Mastery100KernelsGridProps> = ({
                   <button
                     type="button"
                     onClick={() => setInspectCap(item)}
-                    className="font-mono text-[10.5px] text-[#8E94A4] transition-colors hover:text-[#ff6e30]"
+                    className="min-h-[32px] px-1 font-mono text-[10.5px] text-[#8E94A4] transition-colors hover:text-white"
                   >
                     QASM &amp; Spec →
                   </button>
@@ -650,20 +660,19 @@ export const Mastery100KernelsGrid: React.FC<Mastery100KernelsGridProps> = ({
         </div>
       )}
 
-      {/* Glassmorphic Capability Technical & OpenQASM 3.0 Inspector Modal */}
+      {/* Capability Technical & OpenQASM 3.0 Inspector Modal */}
       {inspectCap && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-md"
+          className="wb-lightbox-backdrop fixed inset-0 z-[75] flex items-end justify-center p-0 sm:items-center sm:p-4"
           role="dialog"
           aria-modal="true"
           aria-labelledby="mastery-inspect-title"
           onClick={() => setInspectCap(null)}
         >
           <div
-            className="kot-hero-glass max-h-[88vh] w-full max-w-2xl overflow-y-auto rounded-2xl p-5"
+            className="wb-lightbox-surface max-h-[90dvh] w-full max-w-2xl overflow-y-auto rounded-t-3xl sm:rounded-2xl border-t sm:border p-4 sm:p-5 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="kot-orange-beam" />
             <div className="relative flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <div className="font-mono text-[11px] text-[#ff6e30]">

@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { after, describe, test } from 'node:test';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { clampQ15 } from '../engine/q15.ts';
-import { buildWindowInput, gateResidual3, ZEPTO_WINDOW, type ZeptoTransition } from '../engine/zeptoWire.ts';
+import { clampQ15 } from '../src/engine/q15.ts';
+import { buildWindowInput, gateResidual3, ZEPTO_WINDOW, type ZeptoTransition } from '../src/engine/zeptoWire.ts';
 import { createZeptoProver, ZeptoBusyError } from './zeptoProver.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');

@@ -281,6 +281,7 @@ interface LeanCompileRepairApiResponse {
 export async function runAutomatedCircuitLeanVerification(
   input: CircuitLeanVerificationInput,
   signal?: AbortSignal,
+  headers: Record<string, string> = { 'Content-Type': 'application/json' },
 ): Promise<CircuitLeanProofReport> {
   const spec = buildCircuitLeanVerificationSpec(input);
   const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
@@ -291,7 +292,7 @@ export async function runAutomatedCircuitLeanVerification(
   try {
     const res = await fetch('/api/research/lean-compile-repair', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       signal,
       body: JSON.stringify({
         theoremName: spec.theoremName,
@@ -303,7 +304,10 @@ export async function runAutomatedCircuitLeanVerification(
     });
     if (!res.ok) {
       const errBody = (await res.json().catch(() => ({}))) as { error?: string };
-      apiError = errBody.error ?? `Verifier HTTP ${res.status}`;
+      apiError =
+        res.status === 401 || res.status === 403
+          ? 'Sign in with a verified email to run the Lean check'
+          : errBody.error ?? `Verifier HTTP ${res.status}`;
     } else {
       apiRes = (await res.json()) as LeanCompileRepairApiResponse;
     }
@@ -325,19 +329,19 @@ export async function runAutomatedCircuitLeanVerification(
   const kernelPassed = Boolean(apiRes?.verified && apiRes.axiomTier === 'tier1');
   const kernelTest: CircuitLeanTestCase = {
     id: 'lean4_kernel_compile',
-    name: 'Lean 4 Theorem & Non-Vacuity Witness',
+    name: 'Theorem and non-vacuity witness',
     category: 'kernel',
     theoremSymbol: apiRes?.theoremName ?? spec.theoremName,
     passed: kernelPassed,
     observed: apiRes
       ? kernelPassed
-        ? `${apiRes.compilerMode === 'lean4_kernel' ? 'lake kernel' : 'Pure AST'} · ${apiRes.axioms.join(', ')}`
+        ? `${apiRes.compilerMode === 'lean4_kernel' ? 'Lean kernel' : 'AST-checked'} · ${apiRes.axioms.join(', ')}`
         : apiRes.diagnostics[0] ?? 'Proof check failed'
       : apiError ?? 'Verifier unreachable',
     bound: 'Tier-1 axioms · 0 sorryAx',
     detail: apiRes
       ? `SHA ${apiRes.statementSha256.slice(0, 12)} · ${elapsedMs} ms · ${apiRes.repairIterations} repair passes`
-      : 'Ensure Express dev server is running `/api/research/lean-compile-repair`',
+      : 'The check runs on the server at /api/research/lean-compile-repair',
   };
 
   const tests = [...spec.localTests, kernelTest];

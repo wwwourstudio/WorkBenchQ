@@ -1,6 +1,6 @@
 import crypto from 'crypto';
 import express from 'express';
-import { PAYG_TOKEN_PACKS, TIER_DEFINITIONS } from '../config/tiers.ts';
+import { PAYG_TOKEN_PACKS, TIER_DEFINITIONS } from '../src/config/tiers.ts';
 import {
   QPU_API_PAYOUT_PCT,
   QPU_SYSTEM_BY_ID,
@@ -8,16 +8,16 @@ import {
   computeCustomBundlePricing,
   computeRevenueSplitForSystems,
   solveJepaProblemToMesh,
-} from '../engine/qpuCatalogAndPricing.ts';
-import { runQuantumCircuitSolver } from '../engine/quantumSolver.ts';
+} from '../src/engine/qpuCatalogAndPricing.ts';
+import { runQuantumCircuitSolver } from '../src/engine/quantumSolver.ts';
 import type {
   JepaRefinementMode,
   ModalityKind,
   QpuProviderId,
   SubscriptionTier,
   TokenPurchaseSettlementReceipt,
-} from '../types/workbench.ts';
-import { getFirebaseUser, requireFirebaseUser } from './firebaseAuth.ts';
+} from '../src/types/workbench.ts';
+import { authenticateRequest, getFirebaseUser, isVerifiedAccount, requireFirebaseUser } from './firebaseAuth.ts';
 import {
   createServerEntitlements,
   EntitlementConflictError,
@@ -583,6 +583,15 @@ export function createQpuRouter(
     const allowlistedSubmit = providerCfg.submitUrl;
 
     if (effectiveToken && allowlistedSubmit) {
+      // Live dispatch spends the operator's paid provider credentials: only verified,
+      // signed-in users may trigger it. Anonymous callers still get the calibrated dry run.
+      const caller = await authenticateRequest(req);
+      if (!caller || !isVerifiedAccount(caller)) {
+        res.status(401).json({
+          error: 'Sign in with a verified account to dispatch jobs to live QPU hardware.',
+        });
+        return;
+      }
       try {
         const authHeader =
           providerCfg.authScheme === 'bearer'

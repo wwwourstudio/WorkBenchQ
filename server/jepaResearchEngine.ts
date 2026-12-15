@@ -11,13 +11,13 @@ import {
   compileOpenQasmToLlvmIr,
   DEFAULT_QIR_NOISE_MITIGATION,
   DEFAULT_QIR_PASS_PIPELINE,
-} from '../engine/qirCompiler.ts';
-import { runQuantumCircuitSolver } from '../engine/quantumSolver.ts';
+} from '../src/engine/qirCompiler.ts';
+import { runQuantumCircuitSolver } from '../src/engine/quantumSolver.ts';
 import {
   QUANTUM_MASTERY_DOMAIN_MAP,
   buildCapabilityQasm,
   matchQuantumMasteryCapabilities,
-} from '../engine/quantumMasteryCatalog.ts';
+} from '../src/engine/quantumMasteryCatalog.ts';
 
 export interface JepaResearchCitation {
   title: string;

@@ -21,7 +21,7 @@ export function buildRustWorkspaceBundle(
 name = "workbench-qpu"
 version = "0.6.0"
 edition = "2021"
-description = "WorkBenchQ 500x Free-Will Surprisal Compactor, Zero-Copy SIMD128 & WebGPU Kernel Runtime"
+description = "WorkBenchQ Free-Will Surprisal Compactor, Zero-Copy SIMD128 & WebGPU Kernel Runtime"
 
 [lib]
 name = "workbench_qpu"
@@ -37,7 +37,7 @@ codegen-units = 1
 panic = "abort"
 `;
 
-  const libRs = `//! WorkBenchQ 500x Free-Will Surprisal Compactor + Zero-Copy wasm32 +simd128 Core
+  const libRs = `//! WorkBenchQ Free-Will Surprisal Compactor + Zero-Copy wasm32 +simd128 Core
 //! Live Envelope Hash: ${envelope.envelopeHash}
 #![cfg_attr(all(not(test), target_arch = "wasm32"), no_std)]
 
