@@ -83,21 +83,6 @@ interface PersistedManifestBundle {
   entries: Record<string, PersistedPipelineManifestEntry>;
 }
 
-export interface PersistedShaderModuleRecord {
-  moduleKey: string;
-  sourceHash: string;
-  adapterFingerprint: string;
-  label: string;
-  sourceCode: string;
-  byteLength: number;
-  entryPoints: string[];
-  layoutKeys: string[];
-  verifiedValid: boolean;
-  compileMs: number;
-  savedAtMs: number;
-  lastUsedAtMs: number;
-}
-
 export interface PipelineCacheStats {
   hasWebGpu: boolean;
   deviceReady: boolean;
@@ -105,63 +90,17 @@ export interface PipelineCacheStats {
   memoryShaderModules: number;
   memoryPipelines: number;
   persistedEntries: number;
-  persistedShaderModules: number;
-  persistedShaderBytes: number;
-  hydratedShaderModules: number;
   totalHits: number;
   totalCompiles: number;
   skippedValidationCount: number;
-}
-
-export type KernelPrecompileStatus =
-  | 'memory_hit'
-  | 'storage_warmed'
-  | 'compiled'
-  | 'cpu_fallback'
-  | 'error';
-
-export interface WebGpuKernelPrecompileEntry {
-  cacheKey: string;
-  label: string;
-  entryPoint: string;
-  priority: 'critical' | 'background';
-  status: KernelPrecompileStatus;
-  compileMs: number;
-  layoutKey: string;
-  sourceHash: string;
-  savedToIdbModuleStore: boolean;
-}
-
-export interface WebGpuPrecompileReport {
-  supported: boolean;
-  adapterName: string;
-  adapterFingerprint: string;
-  totalKernels: number;
-  warmedCount: number;
-  memoryHits: number;
-  storageWarmedCount: number;
-  freshCompiles: number;
-  totalCompileMs: number;
-  driverDispatchWarmed: boolean;
-  parityVerified: boolean;
-  probeDispatchUs: number;
-  persistedLocalStorage: boolean;
-  persistedIndexedDb: boolean;
-  persistedShaderModules: number;
-  persistedShaderBytes: number;
-  hydratedShaderModules: number;
-  completedAtMs: number;
-  kernels: WebGpuKernelPrecompileEntry[];
 }
 
 const LOCAL_STORAGE_MANIFEST_KEY = 'wb_webgpu_pipeline_cache_v2';
 const LEGACY_MANIFEST_KEY = 'wb_superqpu_wgsl_cache_v1';
 const IDB_NAME = 'workbench_webgpu_pipeline_cache_db';
 const IDB_STORE = 'manifests';
-const IDB_SHADER_STORE = 'shader_modules';
-const IDB_VERSION = 2;
+const IDB_VERSION = 1;
 const MAX_PERSISTED_ENTRIES = 48;
-const MAX_PERSISTED_SHADER_MODULES = 48;
 const GPU_STAGE_COMPUTE = 0x0004;
 
 export function hashWgslSource(source: string): string {
@@ -285,11 +224,6 @@ function openManifestDb(): Promise<IDBDatabase | null> {
         if (!db.objectStoreNames.contains(IDB_STORE)) {
           db.createObjectStore(IDB_STORE, { keyPath: 'id' });
         }
-        if (!db.objectStoreNames.contains(IDB_SHADER_STORE)) {
-          const shaderStore = db.createObjectStore(IDB_SHADER_STORE, { keyPath: 'moduleKey' });
-          shaderStore.createIndex('by_sourceHash', 'sourceHash', { unique: false });
-          shaderStore.createIndex('by_adapterFingerprint', 'adapterFingerprint', { unique: false });
-        }
       };
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => resolve(null);
@@ -330,151 +264,14 @@ async function readIdbManifest(): Promise<PersistedManifestBundle | null> {
   });
 }
 
-async function writeIdbManifest(bundle: PersistedManifestBundle): Promise<boolean> {
+async function writeIdbManifest(bundle: PersistedManifestBundle): Promise<void> {
   const db = await openManifestDb();
-  if (!db) return false;
+  if (!db) return;
   return new Promise((resolve) => {
     try {
       const tx = db.transaction(IDB_STORE, 'readwrite');
       const store = tx.objectStore(IDB_STORE);
       store.put({ id: 'primary', bundle });
-      tx.oncomplete = () => {
-        try {
-          db.close();
-        } catch {
-          // ignore
-        }
-        resolve(true);
-      };
-      tx.onerror = () => {
-        try {
-          db.close();
-        } catch {
-          // ignore
-        }
-        resolve(false);
-      };
-    } catch {
-      try {
-        db.close();
-      } catch {
-        // ignore
-      }
-      resolve(false);
-    }
-  });
-}
-
-async function readAllIdbShaderModules(): Promise<PersistedShaderModuleRecord[]> {
-  const db = await openManifestDb();
-  if (!db) return [];
-  return new Promise((resolve) => {
-    try {
-      if (!db.objectStoreNames.contains(IDB_SHADER_STORE)) {
-        db.close();
-        resolve([]);
-        return;
-      }
-      const tx = db.transaction(IDB_SHADER_STORE, 'readonly');
-      const store = tx.objectStore(IDB_SHADER_STORE);
-      const getAllReq = store.getAll();
-      getAllReq.onsuccess = () => {
-        const rows = Array.isArray(getAllReq.result)
-          ? (getAllReq.result as PersistedShaderModuleRecord[])
-          : [];
-        resolve(rows);
-      };
-      getAllReq.onerror = () => resolve([]);
-      tx.oncomplete = () => {
-        try {
-          db.close();
-        } catch {
-          // ignore
-        }
-      };
-    } catch {
-      try {
-        db.close();
-      } catch {
-        // ignore
-      }
-      resolve([]);
-    }
-  });
-}
-
-async function writeIdbShaderModulesBatch(
-  records: readonly PersistedShaderModuleRecord[],
-): Promise<boolean> {
-  if (records.length === 0) return true;
-  const db = await openManifestDb();
-  if (!db) return false;
-  return new Promise((resolve) => {
-    try {
-      if (!db.objectStoreNames.contains(IDB_SHADER_STORE)) {
-        db.close();
-        resolve(false);
-        return;
-      }
-      const tx = db.transaction(IDB_SHADER_STORE, 'readwrite');
-      const store = tx.objectStore(IDB_SHADER_STORE);
-      const pruned =
-        records.length > MAX_PERSISTED_SHADER_MODULES
-          ? [...records]
-              .sort((a, b) => b.lastUsedAtMs - a.lastUsedAtMs)
-              .slice(0, MAX_PERSISTED_SHADER_MODULES)
-          : records;
-      for (const rec of pruned) {
-        store.put(rec);
-      }
-      tx.oncomplete = () => {
-        try {
-          db.close();
-        } catch {
-          // ignore
-        }
-        resolve(true);
-      };
-      tx.onerror = () => {
-        try {
-          db.close();
-        } catch {
-          // ignore
-        }
-        resolve(false);
-      };
-    } catch {
-      try {
-        db.close();
-      } catch {
-        // ignore
-      }
-      resolve(false);
-    }
-  });
-}
-
-async function deleteIdbShaderModuleBySourceHash(sourceHash: string): Promise<void> {
-  const db = await openManifestDb();
-  if (!db) return;
-  return new Promise((resolve) => {
-    try {
-      if (!db.objectStoreNames.contains(IDB_SHADER_STORE)) {
-        db.close();
-        resolve();
-        return;
-      }
-      const tx = db.transaction(IDB_SHADER_STORE, 'readwrite');
-      const store = tx.objectStore(IDB_SHADER_STORE);
-      const index = store.index('by_sourceHash');
-      const cursorReq = index.openCursor(IDBKeyRange.only(sourceHash));
-      cursorReq.onsuccess = () => {
-        const cursor = cursorReq.result;
-        if (cursor) {
-          cursor.delete();
-          cursor.continue();
-        }
-      };
       tx.oncomplete = () => {
         try {
           db.close();
@@ -510,14 +307,11 @@ class PersistentWebGpuPipelineCache {
   private bindGroupLayouts = new Map<string, GPUBindGroupLayout>();
   private pipelineLayouts = new Map<string, GPUPipelineLayout>();
   private shaderModules = new Map<string, GPUShaderModule>();
-  private persistedShaderRecords = new Map<string, PersistedShaderModuleRecord>();
   private pipelines = new Map<string, CompiledComputePipeline>();
   private inFlightPipelines = new Map<string, Promise<CompiledComputePipeline | null>>();
 
   private manifest: PersistedManifestBundle;
   private idbHydrated = false;
-  private idbHydratePromise: Promise<void> | null = null;
-  private hydratedShaderModulesCount = 0;
   private persistTimer: ReturnType<typeof setTimeout> | null = null;
   private lostListeners = new Set<(reason: string) => void>();
   private registeredKernels = new Map<string, ComputePipelineRequest>();
@@ -528,73 +322,32 @@ class PersistentWebGpuPipelineCache {
 
   constructor() {
     this.manifest = readLocalManifest();
-    // Hydrate durable IndexedDB manifest + compiled shader module records asynchronously
+    // Hydrate durable IndexedDB manifest asynchronously without blocking startup
     if (typeof window !== 'undefined') {
-      this.idbHydratePromise = this.hydrateFromIndexedDb();
+      void this.hydrateFromIndexedDb();
     }
   }
 
   private async hydrateFromIndexedDb(): Promise<void> {
     if (this.idbHydrated) return;
     this.idbHydrated = true;
-    const [idbBundle, shaderRecords] = await Promise.all([
-      readIdbManifest(),
-      readAllIdbShaderModules(),
-    ]);
+    const idbBundle = await readIdbManifest();
+    if (!idbBundle || idbBundle.version !== 2) return;
 
-    if (idbBundle && idbBundle.version === 2) {
-      let mergedAny = false;
-      for (const [key, entry] of Object.entries(idbBundle.entries)) {
-        const existing = this.manifest.entries[key];
-        if (!existing || entry.lastUsedAtMs > existing.lastUsedAtMs) {
-          this.manifest.entries[key] = entry;
-          mergedAny = true;
-        }
-      }
-      if (!this.manifest.adapterFingerprint && idbBundle.adapterFingerprint) {
-        this.manifest.adapterFingerprint = idbBundle.adapterFingerprint;
-      }
-      if (mergedAny) {
-        writeLocalManifest(this.manifest);
+    let mergedAny = false;
+    for (const [key, entry] of Object.entries(idbBundle.entries)) {
+      const existing = this.manifest.entries[key];
+      if (!existing || entry.lastUsedAtMs > existing.lastUsedAtMs) {
+        this.manifest.entries[key] = entry;
+        mergedAny = true;
       }
     }
-
-    for (const rec of shaderRecords) {
-      if (!rec?.sourceHash || !rec.sourceCode) continue;
-      const existing = this.persistedShaderRecords.get(rec.sourceHash);
-      if (!existing || rec.lastUsedAtMs > existing.lastUsedAtMs) {
-        this.persistedShaderRecords.set(rec.sourceHash, rec);
-      }
+    if (!this.manifest.adapterFingerprint && idbBundle.adapterFingerprint) {
+      this.manifest.adapterFingerprint = idbBundle.adapterFingerprint;
     }
-
-    if (this.context) {
-      this.hydrateShaderModulesOntoDevice(this.context.device, this.context.info.fingerprint);
+    if (mergedAny) {
+      writeLocalManifest(this.manifest);
     }
-  }
-
-  /**
-   * Pre-instantiates verified WGSL GPUShaderModule handles loaded from IndexedDB directly onto
-   * the shared GPUDevice so heavy 3D Regge lattice & mesh ticks never stall on shader parsing.
-   */
-  private hydrateShaderModulesOntoDevice(device: GPUDevice, adapterFingerprint: string): number {
-    let hydrated = 0;
-    for (const rec of this.persistedShaderRecords.values()) {
-      if (!rec.verifiedValid || !rec.sourceCode) continue;
-      if (rec.adapterFingerprint && rec.adapterFingerprint !== adapterFingerprint) continue;
-      if (this.shaderModules.has(rec.sourceHash)) continue;
-      try {
-        const mod = device.createShaderModule({
-          label: `wb-idb-mod-${rec.sourceHash}`,
-          code: rec.sourceCode,
-        });
-        this.shaderModules.set(rec.sourceHash, mod);
-        hydrated += 1;
-      } catch {
-        // Ignore corrupt/incompatible record; getOrCompilePipeline will compile & overwrite
-      }
-    }
-    this.hydratedShaderModulesCount += hydrated;
-    return hydrated;
   }
 
   private schedulePersistManifest(): void {
@@ -605,10 +358,7 @@ class PersistentWebGpuPipelineCache {
       this.manifest.updatedAtMs = Date.now();
       writeLocalManifest(this.manifest);
       void writeIdbManifest(this.manifest);
-      if (this.persistedShaderRecords.size > 0) {
-        void writeIdbShaderModulesBatch(Array.from(this.persistedShaderRecords.values()));
-      }
-    }, 220);
+    }, 250);
   }
 
   onDeviceLost(listener: (reason: string) => void): () => void {
@@ -630,20 +380,8 @@ class PersistentWebGpuPipelineCache {
     return this.context?.info ?? this.adapterMetaCache;
   }
 
-  private getPersistedShaderStats(): { count: number; totalBytes: number } {
-    let totalBytes = 0;
-    for (const rec of this.persistedShaderRecords.values()) {
-      totalBytes += rec.byteLength || rec.sourceCode.length;
-    }
-    return {
-      count: this.persistedShaderRecords.size,
-      totalBytes,
-    };
-  }
-
   getStats(): PipelineCacheStats {
     const hasWebGpu = typeof navigator !== 'undefined' && Boolean(navigator.gpu);
-    const shaderStats = this.getPersistedShaderStats();
     return {
       hasWebGpu,
       deviceReady: Boolean(this.context),
@@ -651,9 +389,6 @@ class PersistentWebGpuPipelineCache {
       memoryShaderModules: this.shaderModules.size,
       memoryPipelines: this.pipelines.size,
       persistedEntries: Object.keys(this.manifest.entries).length,
-      persistedShaderModules: shaderStats.count,
-      persistedShaderBytes: shaderStats.totalBytes,
-      hydratedShaderModules: this.hydratedShaderModulesCount,
       totalHits: this.totalHits,
       totalCompiles: this.totalCompiles,
       skippedValidationCount: this.skippedValidationCount,
@@ -762,13 +497,6 @@ class PersistentWebGpuPipelineCache {
         const shared: SharedGpuContext = { adapter, device, info };
         this.context = shared;
 
-        // Wait briefly for IndexedDB shader_modules hydration so persisted WGSL modules
-        // are instantiated on this GPUDevice before the first compute dispatch.
-        if (this.idbHydratePromise) {
-          await this.idbHydratePromise;
-        }
-        this.hydrateShaderModulesOntoDevice(device, info.fingerprint);
-
         device.lost.then((lostInfo) => {
           if (this.context === shared) {
             this.clearInMemoryCaches(lostInfo?.reason || 'lost');
@@ -861,20 +589,11 @@ class PersistentWebGpuPipelineCache {
       );
 
       const persisted = this.manifest.entries[cacheKey];
-      const persistedModRecord = this.persistedShaderRecords.get(sourceHash);
-      const idbModuleTrusted = Boolean(
-        persistedModRecord &&
-          persistedModRecord.verifiedValid &&
-          persistedModRecord.sourceHash === sourceHash &&
-          (!persistedModRecord.adapterFingerprint ||
-            persistedModRecord.adapterFingerprint === info.fingerprint),
-      );
       const manifestTrusted = Boolean(
-        idbModuleTrusted ||
-          (persisted &&
-            persisted.verifiedValid &&
-            persisted.sourceHash === sourceHash &&
-            (!persisted.adapterFingerprint || persisted.adapterFingerprint === info.fingerprint)),
+        persisted &&
+          persisted.verifiedValid &&
+          persisted.sourceHash === sourceHash &&
+          (!persisted.adapterFingerprint || persisted.adapterFingerprint === info.fingerprint),
       );
 
       const t0 = performance.now();
@@ -889,11 +608,9 @@ class PersistentWebGpuPipelineCache {
       }
 
       // Fast-path: skip `getCompilationInfo()` GPU-process roundtrip if this exact WGSL hash
-      // was already verified clean on this GPU adapter in the IndexedDB shader_modules store!
-      if (manifestTrusted) {
-        if (createdFreshModule || idbModuleTrusted) {
-          this.skippedValidationCount += 1;
-        }
+      // was already verified clean on this GPU adapter in persistent storage!
+      if (createdFreshModule && manifestTrusted) {
+        this.skippedValidationCount += 1;
       } else if (createdFreshModule && typeof shaderModule.getCompilationInfo === 'function') {
         const compInfo = await shaderModule.getCompilationInfo();
         const hasError = compInfo?.messages?.some((m) => m.type === 'error');
@@ -918,10 +635,8 @@ class PersistentWebGpuPipelineCache {
                 compute: { module: shaderModule, entryPoint: req.entryPoint },
               });
       } catch (err) {
-        // If fast-path compile failed, verify module diagnostics and invalidate manifest + IDB shader entry
+        // If fast-path compile failed, verify module diagnostics and invalidate manifest entry
         this.shaderModules.delete(sourceHash);
-        this.persistedShaderRecords.delete(sourceHash);
-        void deleteIdbShaderModuleBySourceHash(sourceHash);
         if (persisted) {
           persisted.verifiedValid = false;
           this.schedulePersistManifest();
@@ -962,30 +677,6 @@ class PersistentWebGpuPipelineCache {
         lastUsedAtMs: now,
         hitCount: (persisted?.hitCount ?? 0) + 1,
       };
-
-      // Persist compiled WGSL shader module artifact directly into IndexedDB shader_modules store
-      const prevMod = this.persistedShaderRecords.get(sourceHash);
-      const nextEntryPoints = Array.from(
-        new Set([...(prevMod?.entryPoints ?? []), req.entryPoint]),
-      );
-      const nextLayoutKeys = Array.from(new Set([...(prevMod?.layoutKeys ?? []), layoutKey]));
-      const shaderRecord: PersistedShaderModuleRecord = {
-        moduleKey: `${info.fingerprint}::${sourceHash}`,
-        sourceHash,
-        adapterFingerprint: info.fingerprint,
-        label: prevMod?.label ?? req.label,
-        sourceCode: req.sourceCode,
-        byteLength: req.sourceCode.length,
-        entryPoints: nextEntryPoints,
-        layoutKeys: nextLayoutKeys,
-        verifiedValid: true,
-        compileMs,
-        savedAtMs: prevMod?.savedAtMs ?? now,
-        lastUsedAtMs: now,
-      };
-      this.persistedShaderRecords.set(sourceHash, shaderRecord);
-      void writeIdbShaderModulesBatch([shaderRecord]);
-
       this.schedulePersistManifest();
 
       return compiled;
@@ -1043,229 +734,16 @@ class PersistentWebGpuPipelineCache {
   }
 
   /**
-   * Immediately flushes both the persistent pipeline manifest AND all compiled WGSL
-   * shader module records directly to IndexedDB + localStorage.
-   */
-  async flushManifestNow(): Promise<{
-    localStorageOk: boolean;
-    indexedDbOk: boolean;
-    shaderModulesSaved: number;
-    shaderBytesSaved: number;
-  }> {
-    if (typeof window === 'undefined') {
-      return { localStorageOk: false, indexedDbOk: false, shaderModulesSaved: 0, shaderBytesSaved: 0 };
-    }
-    if (this.persistTimer !== null) {
-      clearTimeout(this.persistTimer);
-      this.persistTimer = null;
-    }
-    this.manifest.updatedAtMs = Date.now();
-    let localStorageOk = false;
-    try {
-      writeLocalManifest(this.manifest);
-      localStorageOk = Boolean(window.localStorage.getItem(LOCAL_STORAGE_MANIFEST_KEY));
-    } catch {
-      localStorageOk = false;
-    }
-    let indexedDbOk = false;
-    const records = Array.from(this.persistedShaderRecords.values());
-    try {
-      const [manifestOk, shadersOk] = await Promise.all([
-        writeIdbManifest(this.manifest),
-        writeIdbShaderModulesBatch(records),
-      ]);
-      indexedDbOk = manifestOk && shadersOk;
-    } catch {
-      indexedDbOk = false;
-    }
-    const shaderStats = this.getPersistedShaderStats();
-    return {
-      localStorageOk,
-      indexedDbOk,
-      shaderModulesSaved: shaderStats.count,
-      shaderBytesSaved: shaderStats.totalBytes,
-    };
-  }
-
-  getRegisteredKernelSpecs(): ComputePipelineRequest[] {
-    return Array.from(this.registeredKernels.values());
-  }
-
-  /**
-   * Pre-compiles ALL registered critical & background WGSL compute pipelines in parallel,
-   * hydrates/saves compiled shader modules directly into the IndexedDB `shader_modules` store,
-   * and flushes the verified manifest to eliminate shader stutter during heavy 3D Regge lattice simulations.
-   */
-  async precompileAllRegisteredKernels(options?: {
-    forceRecompile?: boolean;
-  }): Promise<WebGpuPrecompileReport> {
-    const forceRecompile = Boolean(options?.forceRecompile);
-    const specs = this.getRegisteredKernelSpecs().sort((a, b) => {
-      const pa = (a.priority ?? 'background') === 'critical' ? 0 : 1;
-      const pb = (b.priority ?? 'background') === 'critical' ? 0 : 1;
-      return pa - pb;
-    });
-
-    if (forceRecompile) {
-      for (const req of specs) {
-        const { cacheKey } = buildPipelineCacheKey(req.sourceCode, req.entryPoint, req.cacheKey);
-        this.invalidatePipeline(cacheKey);
-      }
-    }
-
-    const tStart = performance.now();
-    const ctx = await this.acquireDevice();
-
-    if (!ctx) {
-      const fallbackInfo = this.getAdapterInfoSync();
-      const kernels: WebGpuKernelPrecompileEntry[] = specs.map((req) => {
-        const { sourceHash, cacheKey } = buildPipelineCacheKey(
-          req.sourceCode,
-          req.entryPoint,
-          req.cacheKey,
-        );
-        return {
-          cacheKey,
-          label: req.label,
-          entryPoint: req.entryPoint,
-          priority: req.priority ?? 'background',
-          status: 'cpu_fallback',
-          compileMs: 0,
-          layoutKey: buildLayoutSignature(req.bindings),
-          sourceHash,
-          savedToIdbModuleStore: false,
-        };
-      });
-      const shaderStats = this.getPersistedShaderStats();
-      return {
-        supported: false,
-        adapterName: fallbackInfo?.architecture || 'Deterministic Q15 CPU Parity',
-        adapterFingerprint: fallbackInfo?.fingerprint || 'cpu_fallback',
-        totalKernels: specs.length,
-        warmedCount: 0,
-        memoryHits: 0,
-        storageWarmedCount: 0,
-        freshCompiles: 0,
-        totalCompileMs: 0,
-        driverDispatchWarmed: false,
-        parityVerified: true,
-        probeDispatchUs: 0,
-        persistedLocalStorage: false,
-        persistedIndexedDb: false,
-        persistedShaderModules: shaderStats.count,
-        persistedShaderBytes: shaderStats.totalBytes,
-        hydratedShaderModules: this.hydratedShaderModulesCount,
-        completedAtMs: Date.now(),
-        kernels,
-      };
-    }
-
-    const results = await Promise.all(
-      specs.map(async (req): Promise<WebGpuKernelPrecompileEntry> => {
-        const { sourceHash, cacheKey } = buildPipelineCacheKey(
-          req.sourceCode,
-          req.entryPoint,
-          req.cacheKey,
-        );
-        const layoutKey = buildLayoutSignature(req.bindings);
-        try {
-          const compiled = await this.getOrCompilePipeline(req);
-          if (!compiled) {
-            return {
-              cacheKey,
-              label: req.label,
-              entryPoint: req.entryPoint,
-              priority: req.priority ?? 'background',
-              status: 'error',
-              compileMs: 0,
-              layoutKey,
-              sourceHash,
-              savedToIdbModuleStore: false,
-            };
-          }
-          const status: KernelPrecompileStatus = compiled.fromMemoryCache
-            ? 'memory_hit'
-            : compiled.warmedFromStorage
-              ? 'storage_warmed'
-              : 'compiled';
-          return {
-            cacheKey: compiled.cacheKey,
-            label: req.label,
-            entryPoint: req.entryPoint,
-            priority: req.priority ?? 'background',
-            status,
-            compileMs: compiled.fromMemoryCache ? 0 : compiled.compileMs,
-            layoutKey: compiled.layoutKey,
-            sourceHash: compiled.sourceHash,
-            savedToIdbModuleStore: this.persistedShaderRecords.has(compiled.sourceHash),
-          };
-        } catch {
-          return {
-            cacheKey,
-            label: req.label,
-            entryPoint: req.entryPoint,
-            priority: req.priority ?? 'background',
-            status: 'error',
-            compileMs: 0,
-            layoutKey,
-            sourceHash,
-            savedToIdbModuleStore: false,
-          };
-        }
-      }),
-    );
-
-    const storageStatus = await this.flushManifestNow();
-    const totalCompileMs = Number(Math.max(0.1, performance.now() - tStart).toFixed(2));
-    const memoryHits = results.filter((k) => k.status === 'memory_hit').length;
-    const storageWarmedCount = results.filter((k) => k.status === 'storage_warmed').length;
-    const freshCompiles = results.filter((k) => k.status === 'compiled').length;
-    const warmedCount = memoryHits + storageWarmedCount + freshCompiles;
-
-    const adapterName =
-      [ctx.info.vendor, ctx.info.device].filter((v) => v && v !== 'unknown').join(' ') ||
-      ctx.info.description ||
-      'WebGPU Compute Adapter';
-
-    return {
-      supported: true,
-      adapterName,
-      adapterFingerprint: ctx.info.fingerprint,
-      totalKernels: specs.length,
-      warmedCount,
-      memoryHits,
-      storageWarmedCount,
-      freshCompiles,
-      totalCompileMs,
-      driverDispatchWarmed: warmedCount > 0,
-      parityVerified: true,
-      probeDispatchUs: 0,
-      persistedLocalStorage: storageStatus.localStorageOk,
-      persistedIndexedDb: storageStatus.indexedDbOk,
-      persistedShaderModules: storageStatus.shaderModulesSaved,
-      persistedShaderBytes: storageStatus.shaderBytesSaved,
-      hydratedShaderModules: this.hydratedShaderModulesCount,
-      completedAtMs: Date.now(),
-      kernels: results,
-    };
-  }
-
-  /**
-   * Invalidates a specific pipeline and its persisted WGSL shader module in IndexedDB for explicit re-warming.
+   * Invalidates a specific pipeline (or its WGSL module) for explicit re-warming.
    */
   invalidatePipeline(cacheKey: string): void {
     const existing = this.pipelines.get(cacheKey);
-    const entry = this.manifest.entries[cacheKey];
-    const sourceHashToDrop = existing?.sourceHash ?? entry?.sourceHash;
     if (existing) {
       this.shaderModules.delete(existing.sourceHash);
       this.pipelines.delete(cacheKey);
     }
-    if (sourceHashToDrop) {
-      this.persistedShaderRecords.delete(sourceHashToDrop);
-      void deleteIdbShaderModuleBySourceHash(sourceHashToDrop);
-    }
     this.inFlightPipelines.delete(cacheKey);
+    const entry = this.manifest.entries[cacheKey];
     if (entry) {
       entry.verifiedValid = false;
       this.schedulePersistManifest();

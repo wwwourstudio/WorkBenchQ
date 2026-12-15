@@ -1,4 +1,3 @@
-import { createSecureId } from '../lib/cryptoRandom';
 import {
   GateEnvelope,
   StepBatchReport,
@@ -943,7 +942,7 @@ export async function draftVerifyAndTeachPaper(params: {
     compileResult.repairedLeanSource,
   );
   const now = Date.now();
-  const paperId = createSecureId('wiki');
+  const paperId = `wiki_${now.toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
 
   const paper: WikiPaperDoc = {
     id: paperId,
@@ -1246,7 +1245,7 @@ export function generateArticleQaEntry(paper: WikiPaperDoc, rawQuestion: string)
   }
 
   return {
-    id: createSecureId('qa_user'),
+    id: `qa_user_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
     question,
     answer,
     citedTheorem: paper.theoremName,

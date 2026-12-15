@@ -289,7 +289,7 @@ export async function runAutomatedCircuitLeanVerification(
   let apiError: string | null = null;
 
   try {
-    const res = await fetch('/api/lean-compile-repair', {
+    const res = await fetch('/api/research/lean-compile-repair', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       signal,
@@ -337,7 +337,7 @@ export async function runAutomatedCircuitLeanVerification(
     bound: 'Tier-1 axioms · 0 sorryAx',
     detail: apiRes
       ? `SHA ${apiRes.statementSha256.slice(0, 12)} · ${elapsedMs} ms · ${apiRes.repairIterations} repair passes`
-      : 'Ensure Express dev server is running `/api/lean-compile-repair`',
+      : 'Ensure Express dev server is running `/api/research/lean-compile-repair`',
   };
 
   const tests = [...spec.localTests, kernelTest];
