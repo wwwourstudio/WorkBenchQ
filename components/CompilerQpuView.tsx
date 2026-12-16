@@ -99,7 +99,10 @@ import { verificationLabel } from '../lib/verificationLabel';
 
 import { OpenQasmExportModal } from './OpenQasmExportModal';
 import { CircuitStepDebugger } from './CircuitStepDebugger';
+import { CompilerBatchQueuePanel } from './CompilerBatchQueuePanel';
 import { MobileAccordion, MobileVisualizerFrame } from './mobile/MobilePrimitives';
+import { jepaFunctionBus } from '../engine/jepaFunctionBus';
+import { useModulePolicy } from './JepaModuleShell';
 
 import { lazyWithReload } from '../lib/chunkReload.ts';
 const BlochSphereModal = lazyWithReload(() =>
@@ -109,7 +112,7 @@ const BlochSphereModal = lazyWithReload(() =>
 const DEFAULT_Q15_WEIGHTS = [320, -140, 210, 95];
 const GUIDE_DISMISSED_KEY = 'wb_compiler_guide_dismissed_v1';
 
-type CompilerWorkspace = 'circuit' | 'hardware' | 'qec';
+type CompilerWorkspace = 'circuit' | 'batch' | 'hardware' | 'qec';
 type ComposerTool = 'place' | 'erase';
 type ReadoutTab = 'shots' | 'qubits' | 'density' | 'pulse';
 
@@ -286,7 +289,22 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
   onNavigateTab,
   onDiscussInChat,
 }) => {
-  const [workspace, setWorkspace] = useState<CompilerWorkspace>('circuit');
+  const compilerPolicy = useModulePolicy('compiler');
+  const [workspace, setWorkspace] = useState<CompilerWorkspace>(() =>
+    jepaFunctionBus.getSnapshot().pendingBatchImports.length > 0 ? 'batch' : 'circuit',
+  );
+  const [pendingBatchCount, setPendingBatchCount] = useState<number>(
+    () => jepaFunctionBus.getSnapshot().pendingBatchImports.length,
+  );
+  useEffect(() => {
+    return jepaFunctionBus.subscribe(() => {
+      const count = jepaFunctionBus.getSnapshot().pendingBatchImports.length;
+      setPendingBatchCount(count);
+      if (count > 0) {
+        setWorkspace('batch');
+      }
+    });
+  }, []);
   const [guideOpen, setGuideOpen] = useState<boolean>(() => {
     try {
       return window.localStorage.getItem(GUIDE_DISMISSED_KEY) === 'open';
@@ -483,8 +501,14 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
   );
 
   const displayBitstrings = useMemo(
-    () => mitigateBitstringDistribution(solverResult.topBitstrings, shots, qirArtifact.mitigation),
-    [solverResult.topBitstrings, shots, qirArtifact.mitigation],
+    () =>
+      mitigateBitstringDistribution(
+        solverResult.topBitstrings,
+        shots,
+        qirArtifact.mitigation,
+        qasmSource,
+      ),
+    [solverResult.topBitstrings, shots, qirArtifact.mitigation, qasmSource],
   );
   const densitySummary = useMemo(() => computeTwoQubitDensitySummary(qasmSource), [qasmSource]);
   const pulseSamples = useMemo(
@@ -1059,8 +1083,16 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
               {(
                 [
                   { id: 'circuit', step: '01', label: 'Design & Compile' },
-                  { id: 'hardware', step: '02', label: 'Target & Queue' },
-                  { id: 'qec', step: '03', label: 'Error & Benchmarks' },
+                  {
+                    id: 'batch',
+                    step: '02',
+                    label:
+                      pendingBatchCount > 0
+                        ? `Batch QIR + Quil (${pendingBatchCount})`
+                        : 'Batch QIR + Quil',
+                  },
+                  { id: 'hardware', step: '03', label: 'Target & Queue' },
+                  { id: 'qec', step: '04', label: 'Error & Benchmarks' },
                 ] as const
               ).map((tab) => (
                 <button
@@ -1088,7 +1120,7 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
             <span className="hidden font-mono text-xs tabular-nums text-[#8E95A6] sm:inline">
               {syncedNodes.length > 0
                 ? `${syncedNodes.length} QPUs · ${pooledQubits}Q synced`
-                : `Mesh ${tileCount}T · ${regime}`}
+                : `Mesh ${tileCount}T · ${regime} · JEPA ${compilerPolicy.motionMode}`}
             </span>
           </>
         }
@@ -2122,12 +2154,13 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
                               {qirArtifact.mitigation.ddPulsesInserted} DD
                             </span>
                           </div>
-                          <div className="grid grid-cols-3 gap-0.5 rounded-lg bg-white/[0.04] p-0.5">
+                          <div className="grid grid-cols-2 gap-0.5 rounded-lg bg-white/[0.04] p-0.5 sm:grid-cols-4">
                             {(
                               [
-                                { id: 'dd_zne', label: 'DD + ZNE' },
+                                { id: 'dd_zne', label: 'DD + ZNE (λ=1,3,5)' },
                                 { id: 'dd_only', label: 'DD XY4' },
-                                { id: 'zne_only', label: 'ZNE' },
+                                { id: 'zne_only', label: 'ZNE Fold' },
+                                { id: 'display_sharpening', label: 'Display Only' },
                               ] as const
                             ).map((m) => (
                               <button
@@ -2144,6 +2177,11 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
                               </button>
                             ))}
                           </div>
+                          {qirMitigationMode === 'display_sharpening' && (
+                            <p className="mt-1 text-[10.5px] text-amber-300/90">
+                              Display sharpening is visual chart contrast only and is excluded from all fidelity metrics.
+                            </p>
+                          )}
                         </div>
                       </div>
                     )}
@@ -3284,6 +3322,32 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
             </div>
           </div>
         </div>
+      )}
+
+      {workspace === 'batch' && (
+        <CompilerBatchQueuePanel
+          activeQasmSource={qasmSource}
+          activeCircuitName={activePresetName}
+          modality={modality}
+          mitigationConfig={{
+            enabled: qirNoiseGateEnabled,
+            jitterThresholdRad: qirJitterThresholdRad,
+            driftIntensity,
+            crosstalkActive,
+            mitigationMode: qirMitigationMode,
+          }}
+          passConfig={{
+            loopUnrollMode: qirLoopUnrollMode,
+            inlineMode: qirInlineMode,
+            maxUnrollFactor: qirLoopUnrollMode === 'full' ? 16 : 8,
+            inlineGateThreshold: qirInlineMode === 'aggressive' ? 8 : 4,
+          }}
+          onLoadQasmToDesigner={(nextQasm) => {
+            commitQasmChange(nextQasm);
+            setWorkspace('circuit');
+          }}
+          onRecordJournalEvent={onRecordJournalEvent}
+        />
       )}
 
       {blochModalOpen && (

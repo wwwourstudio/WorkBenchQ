@@ -1109,7 +1109,7 @@
   animation: wb-pop-in 360ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 
-/* Chat: compact suggestion cards with hover right-to-left 1-line excerpt marquee. */
+/* Chat: clean glassmorphic suggestion cards with crisp fixed-length ellipsis truncation (no hover marquee). */
 @keyframes wb-rise-in {
   0% { opacity: 0; transform: translateY(8px); }
   100% { opacity: 1; transform: none; }
@@ -1121,18 +1121,54 @@
 .wb-idea-card {
   position: relative;
   isolation: isolate;
+  overflow: hidden;
+  background: linear-gradient(155deg, rgba(22, 25, 34, 0.8) 0%, rgba(15, 17, 24, 0.9) 100%);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
   transition:
     transform 180ms cubic-bezier(0.16, 1, 0.3, 1),
     border-color 180ms ease,
     background-color 180ms ease,
     box-shadow 180ms ease;
 }
+.wb-idea-card::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  padding: 1.25px;
+  border-radius: inherit;
+  background: linear-gradient(
+    120deg,
+    rgba(255, 77, 0, 0.88),
+    rgba(255, 156, 110, 0.42),
+    rgba(200, 210, 228, 0.2),
+    rgba(255, 110, 48, 0.85),
+    rgba(255, 77, 0, 0.88)
+  );
+  background-size: 240% 240%;
+  animation: wb-guide-border-flow 4.8s ease infinite;
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  opacity: 0;
+  pointer-events: none;
+  z-index: 2;
+  transition: opacity 180ms ease;
+}
 .wb-idea-card:hover:not(:disabled),
 .wb-idea-card:focus-visible:not(:disabled) {
   transform: translateY(-1px);
+  border-color: rgba(255, 110, 48, 0.26);
   box-shadow:
     inset 0 1px 0 rgba(255, 168, 122, 0.14),
     0 12px 26px -16px rgba(255, 77, 0, 0.42);
+}
+.wb-idea-card:hover:not(:disabled)::before,
+.wb-idea-card:focus-visible:not(:disabled)::before {
+  opacity: 0.9;
 }
 .wb-idea-card .wb-idea-arrow {
   transition:
@@ -1146,59 +1182,12 @@
   opacity: 1;
 }
 
-@keyframes wb-marquee-rtl {
-  0%,
-  14% {
-    transform: translate3d(0, 0, 0);
-  }
-  84%,
-  100% {
-    transform: translate3d(var(--wb-marquee-dist, 0px), 0, 0);
-  }
-}
-
-.wb-marquee-viewport {
-  position: relative;
-  display: block;
-  width: 100%;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-}
-
-/* Soft right-edge fade only at rest when overflowing — keeps leading characters 100% crisp */
-.wb-marquee-viewport--overflow {
-  -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 calc(100% - 22px), transparent 100%);
-  mask-image: linear-gradient(90deg, #000 0%, #000 calc(100% - 22px), transparent 100%);
-}
-
-/* Gentle bilateral fade only while actively gliding on hover/focus */
-.wb-idea-card:hover .wb-marquee-viewport--overflow,
-.wb-idea-card:focus-visible .wb-marquee-viewport--overflow {
-  -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 12px, #000 calc(100% - 14px), transparent 100%);
-  mask-image: linear-gradient(90deg, transparent 0%, #000 12px, #000 calc(100% - 14px), transparent 100%);
-}
-
-.wb-marquee-track {
-  display: inline-block;
-  vertical-align: top;
-  white-space: nowrap;
-  transform: translate3d(0, 0, 0);
-  will-change: transform;
-  transition: transform 240ms cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-.wb-idea-card:hover .wb-marquee-track--overflow,
-.wb-idea-card:focus-visible .wb-marquee-track--overflow {
-  animation: wb-marquee-rtl var(--wb-marquee-dur, 6.5s) ease-in-out infinite alternate;
-}
-
 @media (prefers-reduced-motion: reduce) {
   .wb-phase-sweep,
   .wb-text-shimmer,
   .wb-pop-in,
   .wb-rise-in,
-  .wb-marquee-track--overflow {
+  .wb-idea-card::before {
     animation: none !important;
   }
   .wb-text-shimmer {
@@ -1579,33 +1568,142 @@
     0 8px 20px -10px rgba(255, 77, 0, 0.6);
 }
 
-/* Lightbox & Modal Backdrops: dark sidebar slate-navy glass with architectural grid */
+/* Unified Lightbox & Modal System: grid-free smoked glassmorphism, drifting gradient blurs & animated borders */
+@keyframes wb-lightbox-pop-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
 .wb-lightbox-backdrop {
-  background-color: rgba(11, 13, 18, 0.84);
-  background-image:
-    radial-gradient(ellipse 75% 55% at 50% 14%, rgba(30, 34, 46, 0.34), transparent 72%),
-    radial-gradient(circle at 86% 88%, rgba(255, 77, 0, 0.07), transparent 54%),
-    linear-gradient(to right, rgba(212, 218, 232, 0.052) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(212, 218, 232, 0.052) 1px, transparent 1px),
-    linear-gradient(to right, rgba(212, 218, 232, 0.022) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(212, 218, 232, 0.022) 1px, transparent 1px);
-  background-size:
-    100% 100%,
-    100% 100%,
-    100px 100px,
-    100px 100px,
-    20px 20px,
-    20px 20px;
-  backdrop-filter: blur(12px) saturate(125%);
-  -webkit-backdrop-filter: blur(12px) saturate(125%);
+  background: radial-gradient(
+    ellipse 85% 65% at 50% 12%,
+    rgba(255, 77, 0, 0.085) 0%,
+    rgba(10, 12, 18, 0.78) 50%,
+    rgba(6, 8, 13, 0.88) 100%
+  );
+  backdrop-filter: blur(14px) saturate(140%);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+  animation: wb-jepa-backdrop-in 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .wb-lightbox-surface {
-  background: linear-gradient(165deg, rgba(22, 24, 32, 0.97) 0%, rgba(16, 18, 24, 0.99) 100%);
-  border-color: rgba(255, 255, 255, 0.1);
+  position: relative;
+  isolation: isolate;
+  background: linear-gradient(
+    160deg,
+    rgba(22, 25, 35, 0.86) 0%,
+    rgba(14, 16, 23, 0.93) 54%,
+    rgba(18, 15, 20, 0.95) 100%
+  );
+  backdrop-filter: blur(30px) saturate(160%);
+  -webkit-backdrop-filter: blur(30px) saturate(160%);
+  border-color: rgba(255, 255, 255, 0.11);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.07),
-    0 28px 72px -18px rgba(6, 7, 11, 0.92);
+    inset 0 1px 0 rgba(255, 255, 255, 0.09),
+    0 28px 76px -18px rgba(4, 6, 11, 0.94),
+    0 0 42px -24px rgba(255, 77, 0, 0.32);
+  animation: wb-lightbox-pop-in 210ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.wb-lightbox-surface::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  padding: 1.25px;
+  border-radius: inherit;
+  background: linear-gradient(
+    125deg,
+    rgba(255, 77, 0, 0.72),
+    rgba(255, 160, 112, 0.3),
+    rgba(180, 192, 214, 0.2),
+    rgba(255, 108, 48, 0.74),
+    rgba(255, 77, 0, 0.72)
+  );
+  background-size: 260% 260%;
+  animation: wb-guide-border-flow 6.5s ease infinite;
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  opacity: 0.48;
+  pointer-events: none;
+  z-index: 30;
+  transition: opacity 220ms ease;
+}
+
+.wb-lightbox-surface:hover::before,
+.wb-lightbox-surface:focus-within::before {
+  opacity: 0.85;
+}
+
+.wb-modal-blur-a {
+  position: absolute;
+  top: -90px;
+  right: -50px;
+  width: 280px;
+  height: 210px;
+  border-radius: 9999px;
+  background: radial-gradient(
+    circle,
+    rgba(255, 77, 0, 0.24) 0%,
+    rgba(255, 110, 48, 0.09) 46%,
+    transparent 74%
+  );
+  filter: blur(40px);
+  pointer-events: none;
+  z-index: 0;
+  animation: wb-guide-blur-drift 11.5s ease-in-out infinite;
+}
+
+.wb-modal-blur-b {
+  position: absolute;
+  bottom: -100px;
+  left: -60px;
+  width: 290px;
+  height: 210px;
+  border-radius: 9999px;
+  background: radial-gradient(
+    circle,
+    rgba(148, 163, 184, 0.14) 0%,
+    rgba(255, 110, 48, 0.08) 48%,
+    transparent 74%
+  );
+  filter: blur(44px);
+  pointer-events: none;
+  z-index: 0;
+  animation: wb-guide-blur-drift 14.5s ease-in-out infinite reverse;
+}
+
+/* Compact Frosted Glass Kill-Switch / JEPA Control Strip */
+.wb-killswitch-bar {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(
+    90deg,
+    rgba(16, 19, 27, 0.82) 0%,
+    rgba(14, 16, 23, 0.88) 55%,
+    rgba(22, 17, 20, 0.84) 100%
+  );
+  backdrop-filter: blur(18px) saturate(145%);
+  -webkit-backdrop-filter: blur(18px) saturate(145%);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.075);
+}
+
+.wb-killswitch-bar--halted {
+  background: linear-gradient(
+    90deg,
+    rgba(36, 15, 21, 0.9) 0%,
+    rgba(24, 13, 18, 0.92) 60%,
+    rgba(32, 14, 19, 0.9) 100%
+  );
+  border-bottom-color: rgba(244, 63, 94, 0.34);
 }
 
 /* Cost & Fidelity Frontier: dark sidebar slate-navy glassmorphism, ambient blurs & animated gradient border */
@@ -2394,7 +2492,12 @@
   .wb-jepa-blur-a,
   .wb-jepa-blur-b,
   .wb-jepa-card::before,
-  .wb-jepa-tab-enter {
+  .wb-jepa-tab-enter,
+  .wb-lightbox-backdrop,
+  .wb-lightbox-surface,
+  .wb-lightbox-surface::before,
+  .wb-modal-blur-a,
+  .wb-modal-blur-b {
     animation: none !important;
   }
   .wb-studio-card:hover:not(:disabled),

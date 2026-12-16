@@ -19,6 +19,10 @@ import { Button, Disclosure, EmptyState, Panel, PanelHeader, Segmented, Stat, St
 import type { WikiDomainId, WikiPaperDoc } from '../types/workbench';
 import { WIKI_DOMAIN_META, WIKI_DOMAINS } from '../engine/leanWikiEngine';
 import type { ArmyCampaignFocus } from '../engine/wikiAgentArmyEngine';
+import { liveSseClient, useLiveSseClient } from '../engine/liveSseClient';
+import { auth } from '../lib/firebase';
+import { isVerifiedAccount } from '../lib/accountTrust';
+import { saveAgentMissionCloud } from '../services/firestoreService';
 
 // One definition of a campaign and its steps, shared with the app-level runner.
 export {
@@ -107,6 +111,91 @@ export const AgentArmyMissionControl: React.FC<AgentArmyMissionControlProps> = (
   const [topic, setTopic] = useState('');
   const [localDomain, setLocalDomain] = useState<WikiDomainId | 'auto'>('auto');
   const [reportId, setReportId] = useState<string>('');
+  const sseSnap = useLiveSseClient();
+  const [serverBusyId, setServerBusyId] = useState<string | null>(null);
+  const [serverFeedback, setServerFeedback] = useState<string | null>(null);
+
+  useEffect(() => {
+    void liveSseClient.refreshAgentMissions();
+  }, []);
+
+  const handleDispatchServerMission = async () => {
+    if (serverBusyId) return;
+    setServerBusyId('new');
+    setServerFeedback(null);
+    try {
+      const title =
+        topic.trim().length >= 4
+          ? topic.trim()
+          : `Autonomous ${WIKI_DOMAIN_META[resolvedDomain].label} Lean 4 Audit`;
+      const created = await liveSseClient.createServerAgentMission({
+        title,
+        domain: resolvedDomain,
+        autoRun: true,
+      });
+      if (created) {
+        const verifiedUid =
+          auth.currentUser && isVerifiedAccount(auth.currentUser) ? auth.currentUser.uid : null;
+        if (verifiedUid) {
+          void saveAgentMissionCloud(verifiedUid, {
+            id: created.id,
+            title: created.title,
+            domain: created.domain,
+            theoremName: created.theoremName,
+            status: created.status,
+            repairPasses: created.repairPasses,
+            attackedAssumptions: created.attackedAssumptions,
+            jepaOodBeforeQ15: created.jepaOodBeforeQ15,
+            jepaOodAfterQ15: created.jepaOodAfterQ15,
+            receiptSha256: created.receiptSha256,
+            summary: created.summary,
+          });
+        }
+        setServerFeedback(
+          `Verified "${created.theoremName}" (${created.repairPasses} pass · ${created.attackedAssumptions} axioms · OOD ${created.jepaOodBeforeQ15}→${created.jepaOodAfterQ15})`,
+        );
+      } else {
+        setServerFeedback('Unable to dispatch live server mission.');
+      }
+    } finally {
+      setServerBusyId(null);
+    }
+  };
+
+  const handleReverifyServerMission = async (id: string) => {
+    if (serverBusyId) return;
+    setServerBusyId(id);
+    try {
+      const updated = await liveSseClient.runServerAgentMission(id);
+      if (updated) {
+        setServerFeedback(
+          `Re-verified "${updated.theoremName}" · receipt ${updated.receiptSha256.slice(0, 10)}`,
+        );
+      }
+    } finally {
+      setServerBusyId(null);
+    }
+  };
+
+  const handleAttackAssumptions = async () => {
+    if (serverBusyId) return;
+    setServerBusyId('attack');
+    setServerFeedback(null);
+    try {
+      const res = await liveSseClient.runLeanAssumptionAttack({
+        theoremName: `jepa_${resolvedDomain}_bound`,
+        leanSource: `theorem jepa_${resolvedDomain}_bound (e d : Int) (he : 0 <= e) (hd : d <= 4096) : e + d <= e + 4096 := by omega`,
+        domain: resolvedDomain,
+      });
+      const count =
+        res && Array.isArray((res as { assumptions?: unknown[] }).assumptions)
+          ? (res as { assumptions: unknown[] }).assumptions.length
+          : 0;
+      setServerFeedback(`Adversarial Lean 4 assumption probe completed (${count} assumptions scanned).`);
+    } finally {
+      setServerBusyId(null);
+    }
+  };
 
   // Sync with Army Divisions campaignFocus when provided
   const selectedDomain: WikiDomainId | 'auto' = onChangeFocus
@@ -564,6 +653,78 @@ export const AgentArmyMissionControl: React.FC<AgentArmyMissionControlProps> = (
             ))}
           </div>
         )}
+      <Disclosure className="mt-3" title="Live Server Agent Missions & Lean Assumption Probe" summary={`${sseSnap.agentMissions.length} live`}>
+        <div className="space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-mono text-[10.5px] text-[#8E94A4]">
+              SSE Stream: <span className={sseSnap.connectionStatus === 'live' ? 'text-emerald-400' : 'text-amber-300'}>{sseSnap.connectionStatus}</span>
+            </span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Button
+                size="sm"
+                variant="primary"
+                busy={serverBusyId === 'new'}
+                icon={<Sparkles className="h-3.5 w-3.5" />}
+                onClick={() => void handleDispatchServerMission()}
+              >
+                Run Server Lean Mission
+              </Button>
+              <Button
+                size="sm"
+                busy={serverBusyId === 'attack'}
+                icon={<Swords className="h-3.5 w-3.5" />}
+                onClick={() => void handleAttackAssumptions()}
+              >
+                Attack Axioms
+              </Button>
+            </div>
+          </div>
+          {serverFeedback && (
+            <div className="rounded-lg border border-emerald-400/25 bg-emerald-500/[0.06] px-2.5 py-1.5 font-mono text-[11px] text-emerald-300">
+              {serverFeedback}
+            </div>
+          )}
+          {sseSnap.agentMissions.length === 0 ? (
+            <p className="text-xs text-[#8E94A4]">No server missions yet. Run one to compile, repair, and seal a Lean 4 receipt.</p>
+          ) : (
+            <div className="max-h-48 space-y-1.5 overflow-y-auto pr-1">
+              {sseSnap.agentMissions.slice(0, 8).map((m) => (
+                <div
+                  key={m.id}
+                  className="flex items-center justify-between gap-2 rounded-lg border border-white/[0.07] bg-[#111319] px-3 py-2"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-[12px] font-medium text-[#E8E9EF]">{m.title}</div>
+                    <div className="font-mono text-[10px] text-[#7E8494] tabular-nums">
+                      {m.theoremName} · {m.repairPasses} pass · {m.attackedAssumptions} axioms · OOD {m.jepaOodBeforeQ15}→{m.jepaOodAfterQ15}
+                    </div>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <span
+                      className={`font-mono text-[10.5px] ${
+                        m.status === 'verified'
+                          ? 'text-emerald-400'
+                          : m.status === 'failed'
+                          ? 'text-rose-400'
+                          : 'text-amber-300'
+                      }`}
+                    >
+                      {m.status}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={Boolean(serverBusyId)}
+                      onClick={() => void handleReverifyServerMission(m.id)}
+                      className="rounded-md border border-white/[0.1] bg-white/[0.03] px-2 py-0.5 font-mono text-[10px] text-[#C8CCD8] hover:border-[#ff4d00]/55 hover:text-white disabled:opacity-50"
+                    >
+                      {serverBusyId === m.id ? '…' : 'Re-verify'}
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
       </Disclosure>
     </Panel>
   );

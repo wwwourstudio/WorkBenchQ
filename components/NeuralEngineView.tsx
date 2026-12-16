@@ -30,12 +30,12 @@ import {
   WgpuAdapterDiagnostics,
 } from '../types/workbench';
 import {
+  GatingCommitmentVerificationResult,
   OpenFermionMoleculeId,
   OpenFermionTransformId,
   SimMethodId,
-  ZkVerificationResult,
   runFullNeuroQuantumAnalysis,
-  verifyZkGatingReceipt,
+  verifyGatingCommitmentReceipt,
 } from '../engine/neuralQuantumEngine';
 import {
   DawnCapabilityReport,
@@ -230,9 +230,9 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
   const [tensorContractBusy, setTensorContractBusy] = useState(false);
   const [copiedWgsl, setCopiedWgsl] = useState(false);
   const [loadedMoleculeTag, setLoadedMoleculeTag] = useState<string | null>(null);
-  const [zkVerification, setZkVerification] = useState<{
+  const [commitmentVerification, setCommitmentVerification] = useState<{
     receiptId: string;
-    result: ZkVerificationResult;
+    result: GatingCommitmentVerificationResult;
   } | null>(null);
 
   const kernelLabRef = useRef<HTMLElement | null>(null);
@@ -372,14 +372,14 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
     });
   }, [envelope, tiles, weightsQ15, sealedWindows, solverResult.depth, solverResult.gateCount, driftIntensity, epsilonRadius]);
 
-  const activeZkCheck =
-    zkVerification && zkVerification.receiptId === analysis.zkReceipt.receiptId
-      ? zkVerification.result
+  const activeCommitmentCheck =
+    commitmentVerification && commitmentVerification.receiptId === analysis.gatingReceipt.receiptId
+      ? commitmentVerification.result
       : null;
 
-  const handleVerifyZk = () => {
-    const result = verifyZkGatingReceipt(analysis.zkReceipt, envelope, weightsQ15);
-    setZkVerification({ receiptId: analysis.zkReceipt.receiptId, result });
+  const handleVerifyCommitment = () => {
+    const result = verifyGatingCommitmentReceipt(analysis.gatingReceipt, envelope, weightsQ15);
+    setCommitmentVerification({ receiptId: analysis.gatingReceipt.receiptId, result });
   };
 
   const handleLoadOpenFermion = () => {
@@ -945,23 +945,23 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
               <Panel>
                 <PanelHeader
                   icon={<Lock className="h-4 w-4" />}
-                  title="SHA-256 gating attestation"
-                  description="A deterministic SHA-256 commitment over the live Q15 weights and safety envelope proving skipped QPU calls stayed inside bounds."
+                  title="SHA-256 gating commitment"
+                  description="A deterministic SHA-256 digest over the live Q15 weights and safety envelope confirming skipped QPU calls stayed inside bounds."
                   actions={
-                    <Button size="sm" variant="primary" onClick={handleVerifyZk}>
-                      {activeZkCheck ? (activeZkCheck.valid ? 'Re-verify SHA-256' : 'Retry verification') : 'Verify digest'}
+                    <Button size="sm" variant="primary" onClick={handleVerifyCommitment}>
+                      {activeCommitmentCheck ? (activeCommitmentCheck.valid ? 'Re-verify SHA-256' : 'Retry verification') : 'Verify digest'}
                     </Button>
                   }
                 />
 
-                {activeZkCheck && (
+                {activeCommitmentCheck && (
                   <div className="mt-3">
                     <InlineNotice
-                      tone={activeZkCheck.valid ? 'positive' : 'danger'}
-                      icon={activeZkCheck.valid ? <CheckCircle2 className="h-3.5 w-3.5" /> : <ShieldAlert className="h-3.5 w-3.5" />}
+                      tone={activeCommitmentCheck.valid ? 'positive' : 'danger'}
+                      icon={activeCommitmentCheck.valid ? <CheckCircle2 className="h-3.5 w-3.5" /> : <ShieldAlert className="h-3.5 w-3.5" />}
                     >
-                      <span className="font-semibold">{activeZkCheck.valid ? 'Verified. ' : 'Rejected. '}</span>
-                      {activeZkCheck.reason}
+                      <span className="font-semibold">{activeCommitmentCheck.valid ? 'Verified. ' : 'Rejected. '}</span>
+                      {activeCommitmentCheck.reason}
                     </InlineNotice>
                   </div>
                 )}
@@ -971,9 +971,9 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
                     <Stat
                       label="Digest"
                       value="SHA-256"
-                      hint={activeZkCheck ? `${activeZkCheck.verifyMs} ms live` : `${analysis.zkReceipt.verifyMs} ms est.`}
+                      hint={activeCommitmentCheck ? `${activeCommitmentCheck.verifyMs} ms live` : `${analysis.gatingReceipt.verifyMs} ms est.`}
                     />
-                    <Stat label="QPU calls skipped" value={analysis.zkReceipt.skippedCalls} hint="attested" tone="positive" />
+                    <Stat label="QPU calls skipped" value={analysis.gatingReceipt.skippedCalls} hint="committed" tone="positive" />
                     <Stat
                       label={`Twin · ${analysis.quantumTwin.backendId}`}
                       value={`${analysis.quantumTwin.syncHealthPct}%`}
@@ -987,8 +987,8 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
                     />
                   </StatRow>
                 </div>
-                <div className="mt-3 truncate font-mono text-[10.5px] text-[#6E7382]" title={`0x${analysis.zkReceipt.commitmentHex}`}>
-                  commitment 0x{analysis.zkReceipt.commitmentHex}
+                <div className="mt-3 truncate font-mono text-[10.5px] text-[#6E7382]" title={`0x${analysis.gatingReceipt.commitmentHex}`}>
+                  commitment 0x{analysis.gatingReceipt.commitmentHex}
                 </div>
 
                 <div className="mt-4">

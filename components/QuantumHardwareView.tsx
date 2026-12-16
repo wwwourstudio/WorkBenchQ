@@ -12,8 +12,10 @@ import {
   Cpu,
   Layers,
   Lock,
+  Mail,
   Network,
   Play,
+  Plus,
   Receipt,
   RotateCcw,
   Search,
@@ -53,6 +55,7 @@ import { QpuCardMarketTelemetry } from './QpuCardMarketTelemetry';
 import { QuantumHeroHeader } from './QuantumHeroHeader';
 import { getVendorBrandMeta, QpuVendorLogo } from './QpuVendorBrand';
 import { WorkloadMatchmakerDrawer } from './WorkloadMatchmakerDrawer';
+import { ListYourQpuModal } from './ListYourQpuModal';
 import { MobileBottomSheet } from './mobile/MobilePrimitives';
 import type {
   ChatKnowledgeAttachment,
@@ -152,6 +155,10 @@ interface QuantumHardwareViewProps {
   /** Current Compiler composer circuit, used to score every QPU on the frontier & catalog. */
   composerQasm?: string;
   composerShots?: number;
+  /** External JEPA command-bus control hooks */
+  requestedVendorFilter?: { vendor: string; seq: number } | null;
+  openListQpuSeq?: number;
+  onPreviewCustomSystemInMesh?: (previewSystem: QpuCatalogSystem) => void;
 }
 
 type AvailabilityFilter = 'all' | QpuHardwareAvailability;
@@ -208,6 +215,9 @@ export const QuantumHardwareView: React.FC<QuantumHardwareViewProps> = ({
   onShowToast,
   composerQasm,
   composerShots,
+  requestedVendorFilter,
+  openListQpuSeq,
+  onPreviewCustomSystemInMesh,
 }) => {
   const allowance = useMemo(
     () => getTierMeshAllowance(userProfile, isSignedIn),
@@ -217,9 +227,26 @@ export const QuantumHardwareView: React.FC<QuantumHardwareViewProps> = ({
 
   const [availabilityFilter, setAvailabilityFilter] = useState<AvailabilityFilter>('all');
   const [modalityFilter, setModalityFilter] = useState<ModalityFilter>('all');
+  const [vendorFilter, setVendorFilter] = useState<string>('all');
   const [errorBandFilter, setErrorBandFilter] = useState<ErrorBandFilter>('all');
   const [sortMode, setSortMode] = useState<SortMode>('fidelity');
   const [catalogSearch, setCatalogSearch] = useState('');
+  const [listQpuModalOpen, setListQpuModalOpen] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (requestedVendorFilter && requestedVendorFilter.seq > 0) {
+      setVendorFilter(requestedVendorFilter.vendor);
+      setAvailabilityFilter('all');
+      setModalityFilter('all');
+      setErrorBandFilter('all');
+    }
+  }, [requestedVendorFilter]);
+
+  useEffect(() => {
+    if (openListQpuSeq && openListQpuSeq > 0) {
+      setListQpuModalOpen(true);
+    }
+  }, [openListQpuSeq]);
 
   const [jepaLoading, setJepaLoading] = useState<boolean>(false);
   const [matchmakerOpen, setMatchmakerOpen] = useState<boolean>(false);
@@ -496,9 +523,25 @@ export const QuantumHardwareView: React.FC<QuantumHardwareViewProps> = ({
     ],
   );
 
+  const vendorFacets = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const sys of QPU_CATALOG_SYSTEMS) {
+      counts.set(sys.vendorName, (counts.get(sys.vendorName) ?? 0) + 1);
+    }
+    const entries = Array.from(counts.entries()).sort((a, b) => {
+      // Pin Google Quantum AI first so Willow & Sycamore fleet is one click away
+      if (a[0] === 'Google Quantum AI') return -1;
+      if (b[0] === 'Google Quantum AI') return 1;
+      if (b[1] !== a[1]) return b[1] - a[1];
+      return a[0].localeCompare(b[0]);
+    });
+    return entries.map(([vendorName, count]) => ({ vendorName, count }));
+  }, []);
+
   const filteredSystems = useMemo(() => {
     const q = catalogSearch.trim().toLowerCase();
     const list = QPU_CATALOG_SYSTEMS.filter((sys) => {
+      if (vendorFilter !== 'all' && sys.vendorName !== vendorFilter) return false;
       if (availabilityFilter !== 'all' && sys.availability !== availabilityFilter) return false;
       if (modalityFilter !== 'all' && sys.hardwareModality !== modalityFilter) return false;
       if (errorBandFilter === 'ultra_low' && sys.twoQubitErrorPct > 0.2) return false;
@@ -542,6 +585,7 @@ export const QuantumHardwareView: React.FC<QuantumHardwareViewProps> = ({
     errorBandFilter,
     modalityFilter,
     sortMode,
+    vendorFilter,
   ]);
 
   const availableNowCount = useMemo(
@@ -555,6 +599,7 @@ export const QuantumHardwareView: React.FC<QuantumHardwareViewProps> = ({
   const modalityBaseCounts = useMemo(() => {
     const q = catalogSearch.trim().toLowerCase();
     const base = QPU_CATALOG_SYSTEMS.filter((sys) => {
+      if (vendorFilter !== 'all' && sys.vendorName !== vendorFilter) return false;
       if (availabilityFilter !== 'all' && sys.availability !== availabilityFilter) return false;
       if (errorBandFilter === 'ultra_low' && sys.twoQubitErrorPct > 0.2) return false;
       if (errorBandFilter === 'sub_half' && sys.twoQubitErrorPct > 0.5) return false;
@@ -581,9 +626,10 @@ export const QuantumHardwareView: React.FC<QuantumHardwareViewProps> = ({
       photonic: base.filter((s) => s.hardwareModality === 'photonic').length,
       annealing: base.filter((s) => s.hardwareModality === 'annealing').length,
     };
-  }, [availabilityFilter, catalogSearch, errorBandFilter]);
+  }, [availabilityFilter, catalogSearch, errorBandFilter, vendorFilter]);
 
   const hasActiveFilters =
+    vendorFilter !== 'all' ||
     availabilityFilter !== 'all' ||
     modalityFilter !== 'all' ||
     errorBandFilter !== 'all' ||
@@ -591,6 +637,7 @@ export const QuantumHardwareView: React.FC<QuantumHardwareViewProps> = ({
     catalogSearch.trim().length > 0;
 
   const resetCatalogFilters = useCallback(() => {
+    setVendorFilter('all');
     setAvailabilityFilter('all');
     setModalityFilter('all');
     setErrorBandFilter('all');
@@ -1380,6 +1427,15 @@ export const QuantumHardwareView: React.FC<QuantumHardwareViewProps> = ({
           <>
             <button
               type="button"
+              onClick={() => setListQpuModalOpen(true)}
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-white/[0.12] bg-white/[0.04] px-3 text-xs font-medium text-[#E4E6EC] whitespace-nowrap transition-colors hover:border-[#FF4D00]/45 hover:bg-white/[0.08] hover:text-white"
+            >
+              <Plus className="h-3.5 w-3.5 text-[#FF7A3D]" />
+              <span>List Your QPU</span>
+            </button>
+
+            <button
+              type="button"
               disabled={probingMesh}
               onClick={() => void handleProbeSelectedMesh()}
               className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-white/[0.12] bg-white/[0.04] px-3.5 text-xs font-medium text-[#E4E6EC] whitespace-nowrap transition-colors hover:border-white/25 hover:bg-white/[0.08] hover:text-white disabled:opacity-60"
@@ -1626,6 +1682,41 @@ export const QuantumHardwareView: React.FC<QuantumHardwareViewProps> = ({
                     </button>
                   )}
                 </div>
+              </div>
+
+              {/* Single-line Vendor Quick Filter strip (pins Google Quantum AI Willow/Sycamore fleet first) */}
+              <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto border-t border-white/[0.06] pt-2.5">
+                <span className="shrink-0 font-mono text-[10px] uppercase tracking-wider text-[#787F92]">
+                  Vendor
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setVendorFilter('all')}
+                  className={`h-7 shrink-0 rounded-md border px-2.5 text-[11px] font-medium whitespace-nowrap tabular-nums transition-colors ${
+                    vendorFilter === 'all'
+                      ? 'border-[#ff4d00]/55 bg-[#ff4d00]/14 text-white'
+                      : 'border-white/[0.08] bg-[#090B11] text-[#8E95A6] hover:border-white/20 hover:text-white'
+                  }`}
+                >
+                  All ({QPU_CATALOG_SYSTEMS.length})
+                </button>
+                {vendorFacets.map((facet) => {
+                  const active = vendorFilter === facet.vendorName;
+                  return (
+                    <button
+                      key={facet.vendorName}
+                      type="button"
+                      onClick={() => setVendorFilter(active ? 'all' : facet.vendorName)}
+                      className={`h-7 shrink-0 rounded-md border px-2.5 text-[11px] font-medium whitespace-nowrap tabular-nums transition-colors ${
+                        active
+                          ? 'border-[#ff4d00]/60 bg-[#ff4d00]/16 text-white'
+                          : 'border-white/[0.08] bg-[#090B11] text-[#8E95A6] hover:border-white/25 hover:text-white'
+                      }`}
+                    >
+                      {facet.vendorName} ({facet.count})
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
@@ -1995,6 +2086,26 @@ export const QuantumHardwareView: React.FC<QuantumHardwareViewProps> = ({
               })}
             </div>
           )}
+
+          {/* Subtle Hardware Provider Onboarding Callout */}
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/[0.08] bg-[#13151A] px-4 py-3">
+            <div className="min-w-0">
+              <div className="text-xs font-semibold text-white">
+                Build quantum hardware? List your processor on WorkBenchQ
+              </div>
+              <p className="mt-0.5 text-[11px] text-[#8B91A2]">
+                Benchmark live against the Pareto frontier and email our hardware team directly (75% provider settlement).
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setListQpuModalOpen(true)}
+              className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-[#FF4D00]/45 bg-[#FF4D00]/12 px-3 text-xs font-semibold text-[#FF9B6B] whitespace-nowrap transition-colors hover:bg-[#FF4D00]/22 hover:text-white"
+            >
+              <Mail className="h-3.5 w-3.5 shrink-0" />
+              <span>List Your QPU</span>
+            </button>
+          </div>
         </div>
 
         {/* RIGHT 4 COLS: ULTRA-COMPACT, ZERO-OVERFLOW CHECKOUT SIDEBAR (Desktop) */}
@@ -2014,6 +2125,17 @@ export const QuantumHardwareView: React.FC<QuantumHardwareViewProps> = ({
       >
         {renderCheckoutBody(true)}
       </MobileBottomSheet>
+
+      {/* Partner Hardware Onboarding & Live JEPA Benchmark Modal */}
+      <ListYourQpuModal
+        open={listQpuModalOpen}
+        onClose={() => setListQpuModalOpen(false)}
+        activeCircuitProfile={activeCircuitProfile}
+        activeCircuitLabel={activeCircuitSource?.label ?? matchedPreset.name}
+        shots={frontierShots}
+        onPreviewInMesh={onPreviewCustomSystemInMesh}
+        onShowToast={onShowToast}
+      />
     </div>
   );
 };

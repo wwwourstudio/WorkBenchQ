@@ -5,6 +5,7 @@ import {
   Camera,
   CheckCircle2,
   ChevronDown,
+  Clock,
   Cpu,
   Crosshair,
   Flame,
@@ -20,15 +21,30 @@ import {
   Radio,
   RefreshCw,
   RotateCcw,
+  Scissors,
   Search,
+  ShieldCheck,
   SkipForward,
   SlidersHorizontal,
+  Sparkles,
   Zap,
 } from 'lucide-react';
 import {
   computeReggeCurvature,
   verifyErEprMeshIntegrity,
 } from '../engine/formalMath';
+import {
+  computeStitchedHilbertPlan,
+  DEFAULT_STITCHED_HILBERT_CONFIG,
+  type HilbertBondDimension,
+  type HilbertCutAxis,
+  type HilbertPartitionCount,
+  type StitchedHilbertConfig,
+  type StitchedHilbertPlan,
+} from '../engine/stitchedHilbertEngine';
+import { jepaFunctionBus } from '../engine/jepaFunctionBus';
+import { useModulePolicy } from './JepaModuleShell';
+import { buildApiHeaders } from '../lib/authHeaders';
 import type { WebGpuPrecompileReport } from '../engine/webgpuPipelineCache';
 import {
   type ChatKnowledgeAttachment,
@@ -126,9 +142,10 @@ interface ViewportViewProps {
   onNavigateTab?: (tab: NavTab) => void;
   onDiscussInChat?: (attachment: ChatKnowledgeAttachment, prefillPrompt?: string) => void;
   onShowToast?: (msg: string) => void;
+  onSyncStitchedToMesh?: (plan: StitchedHilbertPlan) => void;
 }
 
-type DockTab = 'envelope' | 'inspector' | 'physics' | 'gym';
+type DockTab = 'envelope' | 'inspector' | 'hilbert' | 'physics' | 'gym';
 type TelemetryMode = 'savings' | 'latency' | 'bandwidth';
 
 const GUIDE_DISMISSED_KEY = 'wb_viewport_guide_dismissed_v1';
@@ -153,7 +170,7 @@ const REGIME_OPTIONS: Array<{ id: CouplingRegime; label: string }> = [
   { id: 'chaotic', label: 'Chaotic' },
 ];
 
-const TILE_COUNT_OPTIONS = [64, 128, 256, 512];
+const TILE_COUNT_OPTIONS = [64, 128, 256, 512, 1024, 2048];
 
 function formatTileStatusLabel(status: TileStatus): string {
   if (status === 'divergent') return 'Divergent';
@@ -218,7 +235,9 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
   onNavigateTab,
   onDiscussInChat,
   onShowToast,
+  onSyncStitchedToMesh,
 }) => {
+  const viewportPolicy = useModulePolicy('viewport');
   const [statusFilter, setStatusFilter] = useState<'all' | TileStatus>('all');
   const [slabSliceT, setSlabSliceT] = useState<number | null>(null);
   const [slabExplode, setSlabExplode] = useState<number>(0);
@@ -229,6 +248,16 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
   const [activeCameraPreset, setActiveCameraPreset] = useState<CameraPreset | null>('perspective');
   const [cameraCmd, setCameraCmd] = useState<{ preset: CameraPreset; seq: number } | null>(null);
   const [ricciOverlay, setRicciOverlay] = useState<boolean>(false);
+  const [showSchmidtSeams, setShowSchmidtSeams] = useState<boolean>(true);
+  const [hilbertConfig, setHilbertConfig] = useState<StitchedHilbertConfig>(DEFAULT_STITCHED_HILBERT_CONFIG);
+  const [stitchCertResult, setStitchCertResult] = useState<{
+    sha256: string;
+    jepaGen: string | null;
+    verifiedAtMs: number;
+  } | null>(null);
+  const [stitchCertLoading, setStitchCertLoading] = useState<boolean>(false);
+  const [frameHistory, setFrameHistory] = useState<Array<{ tick: number; tiles: TileFrame4D[] }>>([]);
+  const [scrubIndex, setScrubIndex] = useState<number | null>(null);
   const [snapshotSeq, setSnapshotSeq] = useState<number>(0);
   const [snapshotFeedback, setSnapshotFeedback] = useState<string | null>(null);
   const [tileSearchInput, setTileSearchInput] = useState<string>('');
@@ -243,6 +272,26 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
     }
   });
 
+  // 24-tick 4D Causal Time-Scrub ring buffer
+  useEffect(() => {
+    if (tiles.length === 0) return;
+    setFrameHistory((prev) => {
+      if (prev.length > 0 && prev[prev.length - 1].tick === tick) return prev;
+      const next = [...prev, { tick, tiles: tiles.slice() }];
+      return next.length > 24 ? next.slice(next.length - 24) : next;
+    });
+  }, [tick, tiles]);
+
+  const activeFrame =
+    scrubIndex !== null && frameHistory[scrubIndex] ? frameHistory[scrubIndex] : null;
+  const activeTiles = activeFrame ? activeFrame.tiles : tiles;
+  const activeTick = activeFrame ? activeFrame.tick : tick;
+
+  const stitchedPlan = useMemo(
+    () => computeStitchedHilbertPlan(activeTiles, envelope, modality, hilbertConfig),
+    [activeTiles, envelope, modality, hilbertConfig],
+  );
+
   const toggleGuide = useCallback((next?: boolean) => {
     setShowGuide((prev) => {
       const target = typeof next === 'boolean' ? next : !prev;
@@ -256,8 +305,8 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
   }, []);
 
   const selectedTile = useMemo(
-    () => tiles.find((t) => t.tileId === selectedTileId) ?? tiles[0] ?? null,
-    [tiles, selectedTileId],
+    () => activeTiles.find((t) => t.tileId === selectedTileId) ?? activeTiles[0] ?? null,
+    [activeTiles, selectedTileId],
   );
 
   const issueCameraCommand = useCallback((preset: CameraPreset) => {
@@ -525,6 +574,81 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
       `Diagnose Tile #${selectedTile.tileId} at (${selectedTile.coord.join(', ')}): status=${formatTileStatusLabel(selectedTile.status)}, |residual|=${residual} Q15 (${pct}% of eps_q15=${envelope.epsQ15}), ${selectedTile.anchorSourceQubit !== null ? `anchored to QPU qubit #${selectedTile.anchorSourceQubit}` : 'JEPA projected'}. Should I tighten eps_q15, lower max_resync_ticks, or trigger resync?`,
     );
   }, [envelope.epsQ15, envelope.maxResyncTicks, onDiscussInChat, selectedTile, tick]);
+
+  const handleSendStitchedToCompiler = useCallback(() => {
+    const items = stitchedPlan.partitions.map((part) => {
+      const adjSeam = stitchedPlan.seams.find(
+        (s) => s.fromPartition === part.partitionId || s.toPartition === part.partitionId,
+      );
+      return {
+        id: `hilbert_${stitchedPlan.config.axis}_p${part.partitionId}_t${activeTick}`,
+        label: `${part.label} · χ=${stitchedPlan.config.bondChi}`,
+        source: 'stitched_hilbert' as const,
+        qasmSource: part.qasmSubcircuit,
+        modality,
+        partitionIndex: part.partitionId,
+        bondChi: stitchedPlan.config.bondChi,
+        seamFidelityPct: adjSeam?.seamFidelityPct ?? stitchedPlan.globalFidelityPct,
+        createdAtMs: Date.now(),
+      };
+    });
+    jepaFunctionBus.enqueueBatchSubcircuits(items);
+    onShowToast?.(
+      `Cut ${items.length} Stitched Hilbert sub-circuits and queued them for parallel QIR + Quil compilation.`,
+    );
+    onNavigateTab?.('compiler');
+  }, [activeTick, modality, onNavigateTab, onShowToast, stitchedPlan]);
+
+  const handleSyncStitchedToMesh = useCallback(() => {
+    onSyncStitchedToMesh?.(stitchedPlan);
+    onShowToast?.(
+      `Synced ${stitchedPlan.partitions.length} Hilbert subspaces (${stitchedPlan.globalFidelityPct}% fidelity) to Multi-QPU Mesh.`,
+    );
+    onNavigateTab?.('mesh');
+  }, [onNavigateTab, onShowToast, onSyncStitchedToMesh, stitchedPlan]);
+
+  const handleCertifyStitchOnServer = useCallback(async () => {
+    setStitchCertLoading(true);
+    try {
+      const headers = await buildApiHeaders();
+      const resp = await fetch('/api/lattice/stitch', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          axis: stitchedPlan.config.axis,
+          partitionCount: stitchedPlan.config.partitionCount,
+          bondChi: stitchedPlan.config.bondChi,
+          tileCount: activeTiles.length,
+          globalFidelityPct: stitchedPlan.globalFidelityPct,
+          meanEntropyBits: stitchedPlan.meanEntropyBits,
+          maxTruncationError: stitchedPlan.maxTruncationError,
+          seams: stitchedPlan.seams.map((s) => ({
+            seamId: s.seamId,
+            entropyBits: s.entropyBits,
+            truncationError: s.truncationError,
+            seamFidelityPct: s.seamFidelityPct,
+          })),
+        }),
+      });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const data = (await resp.json()) as { certificateSha256?: string };
+      setStitchCertResult({
+        sha256: data.certificateSha256 ?? stitchedPlan.certificateSha256,
+        jepaGen: resp.headers.get('X-JEPA-Gen'),
+        verifiedAtMs: Date.now(),
+      });
+      onShowToast?.('Stitched Hilbert MPS certificate verified on backend.');
+    } catch {
+      setStitchCertResult({
+        sha256: stitchedPlan.certificateSha256,
+        jepaGen: 'local',
+        verifiedAtMs: Date.now(),
+      });
+      onShowToast?.('Certified Stitched Hilbert MPS hash locally.');
+    } finally {
+      setStitchCertLoading(false);
+    }
+  }, [activeTiles.length, onShowToast, stitchedPlan]);
 
   const handleShareExperimentToChat = useCallback(
     (res: LatticeExperimentResult, verdictSummary: string) => {
@@ -1315,7 +1439,7 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
             }
           >
             <ConstellationCanvas
-              tiles={tiles}
+              tiles={activeTiles}
               selectedTileId={selectedTile?.tileId ?? null}
               onSelectTile={(id) => handleSelectAndFocus(id, false)}
               statusFilter={statusFilter}
@@ -1324,13 +1448,15 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
               maxResyncTicks={envelope.maxResyncTicks}
               slabSliceT={effectiveSlabT}
               slabExplode={effectiveSlabT === null ? slabExplode : 0}
-              autoOrbit={autoOrbit}
+              autoOrbit={autoOrbit && viewportPolicy.motionMode !== 'reduced'}
               snapshotSeq={snapshotSeq}
               onSnapshotReady={handleSnapshotReady}
               onUserInteract={() => setActiveCameraPreset(null)}
               hideInternalHud
               externalCameraCommand={cameraCmd}
               externalRicciOverlay={ricciOverlay}
+              stitchedPlan={stitchedPlan}
+              showSchmidtSeams={showSchmidtSeams}
               heightClass={
                 theaterMode
                   ? 'h-full md:h-[64vh] md:min-h-[440px]'
@@ -1338,6 +1464,42 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
               }
             />
           </MobileVisualizerFrame>
+
+          {/* 4D Causal Time-Scrub Strip (24-tick rolling replay buffer) */}
+          {frameHistory.length > 1 && (
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.06] bg-[#0F1219]/95 px-3 py-1.5 font-mono text-[10.5px] text-[#9AA4BA] sm:px-4">
+              <div className="flex items-center gap-2">
+                <Clock className="h-3 w-3 text-[#ff6e30]" />
+                <span className="text-white/90">4D Causal Scrub</span>
+                <span className={scrubIndex === null ? 'text-emerald-400' : 'text-amber-300'}>
+                  {scrubIndex === null ? `LIVE · t${activeTick}` : `REPLAY · t${activeTick}`}
+                </span>
+              </div>
+              <div className="flex flex-1 items-center gap-2 max-w-xs sm:max-w-sm">
+                <input
+                  type="range"
+                  min={0}
+                  max={frameHistory.length - 1}
+                  value={scrubIndex === null ? frameHistory.length - 1 : scrubIndex}
+                  onChange={(e) => {
+                    const idx = Number(e.target.value);
+                    setScrubIndex(idx >= frameHistory.length - 1 ? null : idx);
+                  }}
+                  aria-label="4D causal time scrub"
+                  className="h-1 flex-1 cursor-pointer accent-[#ff4d00]"
+                />
+                {scrubIndex !== null && (
+                  <button
+                    type="button"
+                    onClick={() => setScrubIndex(null)}
+                    className="rounded border border-emerald-400/40 bg-emerald-500/15 px-1.5 py-0.5 text-[10px] text-emerald-300 hover:bg-emerald-500/25"
+                  >
+                    Live
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
 
           {/* Stage Footer: Unified Legend + Camera Controls + Ricci + PNG */}
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.08] bg-[#12141B]/90 px-3 py-2.5 sm:px-4">
@@ -1437,6 +1599,19 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
 
               <button
                 type="button"
+                onClick={() => setShowSchmidtSeams((v) => !v)}
+                title="Toggle 3D Stitched Hilbert Schmidt seam membranes"
+                className={`min-h-[28px] rounded border px-2 py-1 transition-colors whitespace-nowrap shrink-0 ${
+                  showSchmidtSeams
+                    ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-300'
+                    : 'border-white/[0.08] bg-transparent text-[#9AA4BA] hover:border-white/20 hover:text-white'
+                }`}
+              >
+                Seams {showSchmidtSeams ? 'ON' : 'OFF'}
+              </button>
+
+              <button
+                type="button"
                 onClick={() => setRicciOverlay((v) => !v)}
                 title="Toggle Ricci curvature heatmap (G)"
                 className={`min-h-[28px] rounded border px-2 py-1 transition-colors whitespace-nowrap shrink-0 ${
@@ -1465,56 +1640,70 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
         <aside
           aria-label="Viewport precision inspector and envelope controls"
           className={`wb-lattice-glass flex flex-col overflow-hidden ${
-            theaterMode ? 'lg:col-span-1 lg:max-h-[540px]' : 'lg:col-span-4 lg:h-[648px]'
+            theaterMode ? 'lg:col-span-1 lg:max-h-[540px]' : 'lg:col-span-4 lg:h-[678px]'
           }`}
         >
           {/* Tab Switcher */}
           <div
             role="tablist"
             aria-label="Inspector tabs"
-            className={`grid ${universeModel ? 'grid-cols-4' : 'grid-cols-3'} border-b border-white/[0.08] bg-[#12141B]/90`}
+            className="no-scrollbar flex items-center overflow-x-auto border-b border-white/[0.08] bg-[#12141B]/90"
           >
             <button
               type="button"
               role="tab"
               aria-selected={dockTab === 'inspector'}
               onClick={() => setDockTab('inspector')}
-              className={`inline-flex min-h-[42px] items-center justify-center gap-1.5 border-b-2 px-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+              className={`inline-flex min-h-[42px] flex-1 items-center justify-center gap-1 border-b-2 px-2 text-[11.5px] font-medium transition-colors whitespace-nowrap ${
                 dockTab === 'inspector'
                   ? 'border-[#ff4d00] bg-white/[0.04] text-white'
                   : 'border-transparent text-[#8E98B0] hover:text-white'
               }`}
             >
               <Crosshair className="h-3.5 w-3.5 shrink-0" />
-              <span>Inspector</span>
+              <span>Tile</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={dockTab === 'hilbert'}
+              onClick={() => setDockTab('hilbert')}
+              className={`inline-flex min-h-[42px] flex-1 items-center justify-center gap-1 border-b-2 px-2 text-[11.5px] font-medium transition-colors whitespace-nowrap ${
+                dockTab === 'hilbert'
+                  ? 'border-[#ff4d00] bg-white/[0.04] text-white'
+                  : 'border-transparent text-[#8E98B0] hover:text-white'
+              }`}
+            >
+              <Scissors className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+              <span>Hilbert</span>
             </button>
             <button
               type="button"
               role="tab"
               aria-selected={dockTab === 'envelope'}
               onClick={() => setDockTab('envelope')}
-              className={`inline-flex min-h-[42px] items-center justify-center gap-1.5 border-b-2 px-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+              className={`inline-flex min-h-[42px] flex-1 items-center justify-center gap-1 border-b-2 px-2 text-[11.5px] font-medium transition-colors whitespace-nowrap ${
                 dockTab === 'envelope'
                   ? 'border-[#ff4d00] bg-white/[0.04] text-white'
                   : 'border-transparent text-[#8E98B0] hover:text-white'
               }`}
             >
               <SlidersHorizontal className="h-3.5 w-3.5 shrink-0" />
-              <span>Envelope</span>
+              <span>Bounds</span>
             </button>
             <button
               type="button"
               role="tab"
               aria-selected={dockTab === 'physics'}
               onClick={() => setDockTab('physics')}
-              className={`inline-flex min-h-[42px] items-center justify-center gap-1.5 border-b-2 px-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+              className={`inline-flex min-h-[42px] flex-1 items-center justify-center gap-1 border-b-2 px-2 text-[11.5px] font-medium transition-colors whitespace-nowrap ${
                 dockTab === 'physics'
                   ? 'border-[#ff4d00] bg-white/[0.04] text-white'
                   : 'border-transparent text-[#8E98B0] hover:text-white'
               }`}
             >
               <Activity className="h-3.5 w-3.5 shrink-0" />
-              <span>Spacetime</span>
+              <span>Ricci</span>
             </button>
             {universeModel && (
               <button
@@ -1522,7 +1711,7 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
                 role="tab"
                 aria-selected={dockTab === 'gym'}
                 onClick={() => setDockTab('gym')}
-                className={`inline-flex min-h-[42px] items-center justify-center gap-1.5 border-b-2 px-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                className={`inline-flex min-h-[42px] flex-1 items-center justify-center gap-1 border-b-2 px-2 text-[11.5px] font-medium transition-colors whitespace-nowrap ${
                   dockTab === 'gym'
                     ? 'border-[#ff4d00] bg-white/[0.04] text-white'
                     : 'border-transparent text-[#8E98B0] hover:text-white'
@@ -1536,6 +1725,228 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
 
           {/* Tab Panel Content */}
           <div className="flex-1 overflow-y-auto p-3.5 sm:p-4">
+            {dockTab === 'hilbert' && (
+              <div className="space-y-3.5">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <div className="flex items-center gap-1.5 text-xs font-semibold text-white">
+                      <Scissors className="h-3.5 w-3.5 text-emerald-400" />
+                      <span>Stitched Hilbert Space</span>
+                    </div>
+                    <p className="mt-0.5 text-[11px] text-[#8E98B0]">
+                      MPS Schmidt seams · {stitchedPlan.memoryReductionFactorLabel} state compression
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowSchmidtSeams((v) => !v)}
+                    className={`rounded-md border px-2 py-1 font-mono text-[10.5px] transition-colors ${
+                      showSchmidtSeams
+                        ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-300'
+                        : 'border-white/[0.1] bg-[#111319] text-[#9AA4BA]'
+                    }`}
+                  >
+                    3D Seams {showSchmidtSeams ? 'ON' : 'OFF'}
+                  </button>
+                </div>
+
+                {/* Live Fidelity / Entropy / Overhead Summary */}
+                <div className="grid grid-cols-3 gap-1.5 font-mono tabular-nums">
+                  <div className="wb-lattice-subcard px-2.5 py-2">
+                    <div className="text-[10px] text-[#7E89A1]">Fidelity</div>
+                    <div className="mt-0.5 text-sm font-semibold text-emerald-400">
+                      {stitchedPlan.globalFidelityPct.toFixed(1)}%
+                    </div>
+                  </div>
+                  <div className="wb-lattice-subcard px-2.5 py-2">
+                    <div className="text-[10px] text-[#7E89A1]">Mean S_vN</div>
+                    <div className="mt-0.5 text-sm font-semibold text-white">
+                      {stitchedPlan.meanEntropyBits.toFixed(2)} b
+                    </div>
+                  </div>
+                  <div className="wb-lattice-subcard px-2.5 py-2">
+                    <div className="text-[10px] text-[#7E89A1]">Overhead γ²</div>
+                    <div className="mt-0.5 text-sm font-semibold text-[#ff7a3d]">
+                      {stitchedPlan.totalSamplingOverhead.toFixed(2)}×
+                    </div>
+                  </div>
+                </div>
+
+                {/* Partition Controls: K, Bond χ, Cut Axis */}
+                <div className="space-y-2.5 border-y border-white/[0.07] py-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-medium text-[#9BA4BA]">Subspaces (K)</span>
+                    <div className="grid grid-cols-3 gap-1">
+                      {([2, 4, 8] as HilbertPartitionCount[]).map((k) => (
+                        <button
+                          key={k}
+                          type="button"
+                          onClick={() => setHilbertConfig((c) => ({ ...c, partitionCount: k }))}
+                          className={`rounded border px-2.5 py-1 font-mono text-[11px] transition-colors ${
+                            hilbertConfig.partitionCount === k
+                              ? 'border-[#ff4d00]/65 bg-[#ff4d00]/20 font-semibold text-white'
+                              : 'border-white/[0.08] bg-[#111319] text-[#9AA4BA] hover:text-white'
+                          }`}
+                        >
+                          K={k}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-medium text-[#9BA4BA]">Bond dim (χ)</span>
+                    <div className="grid grid-cols-5 gap-1">
+                      {([2, 4, 8, 16, 32] as HilbertBondDimension[]).map((chi) => (
+                        <button
+                          key={chi}
+                          type="button"
+                          onClick={() => setHilbertConfig((c) => ({ ...c, bondChi: chi }))}
+                          className={`rounded border px-1.5 py-1 font-mono text-[10.5px] transition-colors ${
+                            hilbertConfig.bondChi === chi
+                              ? 'border-emerald-400/60 bg-emerald-500/18 font-semibold text-emerald-200'
+                              : 'border-white/[0.08] bg-[#111319] text-[#9AA4BA] hover:text-white'
+                          }`}
+                        >
+                          {chi}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="space-y-1">
+                    <span className="text-[11px] font-medium text-[#9BA4BA]">Cut axis</span>
+                    <div className="grid grid-cols-5 gap-1">
+                      {(['x', 'y', 'z', 't', 'spectral'] as HilbertCutAxis[]).map((ax) => (
+                        <button
+                          key={ax}
+                          type="button"
+                          onClick={() => setHilbertConfig((c) => ({ ...c, axis: ax }))}
+                          className={`rounded border px-1.5 py-1 font-mono text-[10.5px] uppercase transition-colors ${
+                            hilbertConfig.axis === ax
+                              ? 'border-[#ff4d00]/65 bg-[#ff4d00]/20 font-semibold text-white'
+                              : 'border-white/[0.08] bg-[#111319] text-[#9AA4BA] hover:text-white'
+                          }`}
+                        >
+                          {ax === 'spectral' ? 'Spec' : ax}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Counterfactual Cut Simulator */}
+                <div className="rounded-lg border border-white/[0.09] bg-[#11141D] p-2.5 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-white">
+                      <Sparkles className="h-3.5 w-3.5 text-[#ff6e30]" />
+                      JEPA Counterfactual Cut
+                    </span>
+                    <span className="font-mono text-[10.5px] text-emerald-400">
+                      {stitchedPlan.counterfactual.recommendedAxis.toUpperCase()}-axis
+                    </span>
+                  </div>
+                  <p className="text-[11px] leading-relaxed text-[#9AA4BA]">
+                    {stitchedPlan.counterfactual.rationale}
+                  </p>
+                  {stitchedPlan.counterfactual.recommendedAxis !== hilbertConfig.axis && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setHilbertConfig((c) => ({
+                          ...c,
+                          axis: stitchedPlan.counterfactual.recommendedAxis,
+                        }))
+                      }
+                      className="w-full rounded-md border border-[#ff4d00]/50 bg-[#ff4d00]/16 px-2.5 py-1.5 text-[11px] font-semibold text-white transition-colors hover:bg-[#ff4d00]/28"
+                    >
+                      Apply {stitchedPlan.counterfactual.recommendedAxis.toUpperCase()}-Cut (+
+                      {stitchedPlan.counterfactual.fidelityGainPct}% fidelity)
+                    </button>
+                  )}
+                </div>
+
+                {/* Schmidt Singular-Value Spectra per Seam */}
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between font-mono text-[10.5px] text-[#8E98B0]">
+                    <span>Schmidt Seams ({stitchedPlan.seams.length})</span>
+                    <span>max ε_cut {stitchedPlan.maxTruncationError.toExponential(1)}</span>
+                  </div>
+                  <div className="space-y-1.5">
+                    {stitchedPlan.seams.slice(0, 4).map((seam) => {
+                      const tone =
+                        seam.recommendedAction === 'stable'
+                          ? 'text-emerald-400'
+                          : seam.recommendedAction === 'increase_chi'
+                            ? 'text-amber-300'
+                            : 'text-[#ff6e30]';
+                      return (
+                        <div key={seam.seamId} className="wb-lattice-subcard px-2.5 py-2 space-y-1.5">
+                          <div className="flex items-center justify-between font-mono text-[10.5px] tabular-nums">
+                            <span className="text-white">
+                              H_{seam.fromPartition} ↔ H_{seam.toPartition}
+                            </span>
+                            <span className={tone}>
+                              {seam.seamFidelityPct.toFixed(1)}% · S={seam.entropyBits.toFixed(2)}b
+                            </span>
+                          </div>
+                          <div className="flex h-6 items-end gap-1">
+                            {seam.schmidtValues.map((lam, idx) => (
+                              <div
+                                key={idx}
+                                title={`λ_${idx + 1} = ${lam}`}
+                                className="flex-1 rounded-t bg-gradient-to-t from-emerald-500/40 to-[#ff6e30]/85"
+                                style={{ height: `${Math.max(10, Math.round(lam * 100))}%` }}
+                              />
+                            ))}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Cross-Studio Synergy Dispatch Actions */}
+                <div className="space-y-1.5 border-t border-white/[0.07] pt-3">
+                  <button
+                    type="button"
+                    onClick={handleSendStitchedToCompiler}
+                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#ff4d00] px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#ff621f]"
+                  >
+                    <Scissors className="h-3.5 w-3.5" />
+                    <span>Cut &amp; Send {stitchedPlan.partitions.length} Sub-Circuits to Batch Compiler</span>
+                  </button>
+
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={handleSyncStitchedToMesh}
+                      className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-white/[0.12] bg-[#12151E] px-2.5 py-2 text-[11px] font-medium text-[#DCE2EE] transition-colors hover:border-emerald-400/50 hover:text-white"
+                    >
+                      <Network className="h-3.5 w-3.5 text-emerald-400" />
+                      <span>Sync to Mesh</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={stitchCertLoading}
+                      onClick={() => void handleCertifyStitchOnServer()}
+                      className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-white/[0.12] bg-[#12151E] px-2.5 py-2 text-[11px] font-medium text-[#DCE2EE] transition-colors hover:border-[#ff4d00]/50 hover:text-white disabled:opacity-60"
+                    >
+                      <ShieldCheck className="h-3.5 w-3.5 text-[#ff6e30]" />
+                      <span>{stitchCertLoading ? 'Certifying…' : 'Certify API'}</span>
+                    </button>
+                  </div>
+
+                  {stitchCertResult && (
+                    <div className="rounded-md border border-emerald-400/25 bg-emerald-500/[0.08] px-2.5 py-1.5 font-mono text-[10px] text-emerald-200">
+                      SHA-256 {stitchCertResult.sha256.slice(0, 20)}…
+                      {stitchCertResult.jepaGen ? ` · JEPA Gen ${stitchCertResult.jepaGen}` : ''}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
             {dockTab === 'inspector' && (
               <div className="space-y-3.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">

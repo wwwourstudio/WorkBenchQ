@@ -15,7 +15,9 @@ import crypto from 'crypto';
 import express from 'express';
 import fs from 'fs';
 import path from 'path';
-import { ZEPTO_WINDOW, receiptField, type ZeptoEnvelope } from '../engine/zeptoWire.ts';
+import { ZEPTO_WINDOW, receiptField, type ZeptoEnvelope   /** Called on every kernel mutation so the live SSE bus pushes updates across all sessions. */
+  onBroadcast?: (evt: { kind: 'created' | 'hunted' | 'solved' | 'credit' | 'bounty'; kernel: PublicKernel }) => void;
+} from '../engine/zeptoWire.ts';
 import { NO_PAYMENT } from '../engine/paymentsCore.ts';
 import {
   checkKernelProposal,
@@ -66,6 +68,8 @@ export interface KernelsRouterOptions {
   now?: () => number;
   /** Called after a verified solve is stored (payments releases paid bounties here). */
   onSolved?: (k: StoredKernel) => Promise<void>;
+  /** Called on live kernel mutations so the SSE stream broadcasts immediately. */
+  onBroadcast?: (evt: { kind: 'created' | 'hunted' | 'solved' | 'credit' | 'bounty'; kernel: PublicKernel }) => void;
 }
 
 /** A hunter counts toward "in progress" for this long after they start. */
@@ -306,7 +310,9 @@ export function createKernelsRouter(opts: KernelsRouterOptions): express.Router 
       });
     }
     await store.put(k);
-    res.status(201).json({ kernel: toPublicKernel(k, now()) });
+    const pub = toPublicKernel(k, now());
+    opts.onBroadcast?.({ kind: 'created', kernel: pub });
+    res.status(201).json({ kernel: pub });
   });
 
   /** Mark yourself as hunting an open kernel; it shows "In progress" while anyone is. */
@@ -330,7 +336,9 @@ export function createKernelsRouter(opts: KernelsRouterOptions): express.Router 
     for (const [h, seen] of Object.entries(k.hunterSeen)) if (t - seen >= HUNT_TTL_MS) delete k.hunterSeen[h];
     k.hunterSeen[hunter] = t;
     await store.put(k);
-    res.json({ kernel: toPublicKernel(k, t) });
+    const pub = toPublicKernel(k, t);
+    opts.onBroadcast?.({ kind: 'hunted', kernel: pub });
+    res.json({ kernel: pub });
   });
 
   /**
@@ -442,7 +450,9 @@ export function createKernelsRouter(opts: KernelsRouterOptions): express.Router 
     });
     await store.put(k);
     if (opts.onSolved) await opts.onSolved(k).catch((e) => console.warn('Bounty release failed (the sweep retries):', e instanceof Error ? e.message : e));
-    res.status(201).json({ outcome, kernel: toPublicKernel(k, t), claimSecret: secret, canUseUsername: true });
+    const pub = toPublicKernel(k, t);
+    opts.onBroadcast?.({ kind: 'solved', kernel: pub });
+    res.status(201).json({ outcome, kernel: pub, claimSecret: secret, canUseUsername: true });
   });
 
   /** The solver picks how they are credited. Username needs the same signed-in user. */
@@ -474,7 +484,9 @@ export function createKernelsRouter(opts: KernelsRouterOptions): express.Router 
       k.solvedBy = name;
     }
     await store.put(k);
-    res.json({ kernel: toPublicKernel(k, now()) });
+    const pub = toPublicKernel(k, now());
+    opts.onBroadcast?.({ kind: 'credit', kernel: pub });
+    res.json({ kernel: pub });
   });
 
   /** Pledge a bounty on an open kernel. Stub: nothing is charged. */
@@ -526,7 +538,9 @@ export function createKernelsRouter(opts: KernelsRouterOptions): express.Router 
     };
     k.bounties.push(bounty);
     await store.put(k);
-    res.status(201).json({ kernel: toPublicKernel(k, now()), bounty });
+    const pub = toPublicKernel(k, now());
+    opts.onBroadcast?.({ kind: 'bounty', kernel: pub });
+    res.status(201).json({ kernel: pub, bounty });
   });
 
   return router;
