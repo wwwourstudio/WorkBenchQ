@@ -963,7 +963,7 @@ export default {};
 
   if (isProduction && !hasConfiguredSigningSecret()) {
     console.warn(
-      'WORKBENCH_SIGNING_SECRET is not set (32+ chars). Sandbox billing signing is disabled.',
+      'WORKBENCH_SIGNING_SECRET is not set (32+ chars): sandbox billing signing is off, and passkey challenges and GitHub sign-in only work on the instance that started them and are lost on restart.',
     );
   }
 

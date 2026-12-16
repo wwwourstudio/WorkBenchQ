@@ -9,6 +9,8 @@ import {
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signInWithPopup,
+  signInWithRedirect,
+  getRedirectResult,
   signOut,
   updateProfile,
   User,
@@ -195,6 +197,11 @@ const JepaInspectorDrawer = lazyWithReload(() =>
 const JepaCommandConsoleModal = lazyWithReload(() =>
   import('./components/JepaCommandConsoleModal').then((m) => ({ default: m.JepaCommandConsoleModal })),
 );
+
+/** Verification links bring the user back to this app instead of a bare Firebase page. */
+function verificationActionSettings(): { url: string } | undefined {
+  return typeof window === 'undefined' ? undefined : { url: window.location.origin + '/' };
+}
 
 /** True once `open` has been true: lets a lazy panel load on first open and keep its state after. */
 function useOpenedOnce(open: boolean): boolean {
@@ -814,7 +821,18 @@ export default function App() {
   }, [showToast]);
 
   const handleGoogleAuth = useCallback(async () => {
-    const cred = await signInWithPopup(auth, googleProvider);
+    let cred;
+    try {
+      cred = await signInWithPopup(auth, googleProvider);
+    } catch (error) {
+      const code = (error as { code?: string } | null)?.code ?? '';
+      // Embedded or locked-down browsers can't open the Google window: sign in by redirect instead.
+      if (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment') {
+        await signInWithRedirect(auth, googleProvider);
+        return;
+      }
+      throw error;
+    }
     const profile = isVerifiedAccount(cred.user)
       ? await ensureUserProfile(cred.user).catch(() => makeFallbackProfile(cred.user))
       : makeFallbackProfile(cred.user);
@@ -838,7 +856,7 @@ export default function App() {
     async (name: string, email: string, password: string) => {
       const cred = await createUserWithEmailAndPassword(auth, email, password);
       await updateProfile(cred.user, { displayName: name.slice(0, 120) });
-      void sendEmailVerification(cred.user).catch(() => {});
+      void sendEmailVerification(cred.user, verificationActionSettings()).catch(() => {});
       const profile: UserProfileDoc = {
         ...makeFallbackProfile(cred.user),
         displayName: name.slice(0, 120),
@@ -884,7 +902,7 @@ export default function App() {
   const handleSendVerification = useCallback(async () => {
     if (!firebaseUser) return;
     try {
-      await sendEmailVerification(firebaseUser);
+      await sendEmailVerification(firebaseUser, verificationActionSettings());
       showToast(`Verification email sent to ${firebaseUser.email}`);
     } catch {
       showToast('Unable to send verification email right now.');
@@ -897,6 +915,11 @@ export default function App() {
       await firebaseUser.reload();
       const refreshed = auth.currentUser;
       if (refreshed && isVerifiedAccount(refreshed)) {
+        // reload() updates the user object but not the ID token: until the token is refreshed,
+        // the server and Firestore rules still see email_verified=false and reject the account.
+        await refreshed.getIdToken(true);
+        void jepaModuleEvolution.attachVerifiedUser(refreshed.uid);
+        void jepaFunctionBus.hydrateFromCloudMemory(refreshed.uid);
         const profile = await ensureUserProfile(refreshed);
         setFirebaseUser(refreshed);
         setUserProfile(profile);
@@ -910,7 +933,43 @@ export default function App() {
     }
   }, [firebaseUser, showToast]);
 
+  // Finish a Google sign-in that fell back to a redirect, and report its error if it failed.
+  useEffect(() => {
+    getRedirectResult(auth).catch((error: unknown) => {
+      const code = (error as { code?: string } | null)?.code ?? '';
+      if (code && code !== 'auth/no-auth-event') showToast('Google sign-in did not finish. Try again.');
+    });
+  }, [showToast]);
+
+  // Notice a verified email without a manual refresh: check when the user comes back to this tab
+  // (they usually click the link in their mail app or another tab).
+  useEffect(() => {
+    if (!firebaseUser || accountVerified || !firebaseUser.email) return;
+    let checking = false;
+    const check = async () => {
+      if (checking || document.visibilityState !== 'visible') return;
+      checking = true;
+      try {
+        await firebaseUser.reload();
+        if (auth.currentUser?.emailVerified) await handleReloadAuthUser();
+      } catch {
+        // offline or token error: try again on the next focus
+      } finally {
+        checking = false;
+      }
+    };
+    window.addEventListener('focus', check);
+    document.addEventListener('visibilitychange', check);
+    return () => {
+      window.removeEventListener('focus', check);
+      document.removeEventListener('visibilitychange', check);
+    };
+  }, [firebaseUser, accountVerified, handleReloadAuthUser]);
+
   const handleSignOut = useCallback(async () => {
+    // GitHub is linked per browser, not per account: drop it so the next person to sign in here
+    // doesn't see this account's repositories.
+    void fetch('/api/github/disconnect', { method: 'POST', credentials: 'include' }).catch(() => {});
     await signOut(auth);
     setUserProfile(null);
     setSandboxBillingMode(false);

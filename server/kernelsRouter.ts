@@ -48,7 +48,8 @@ export interface StoredKernel extends PublicKernel {
 }
 
 export interface KernelStore {
-  list(): Promise<StoredKernel[]>;
+  /** `fresh` skips any read cache (use it before a state change that depends on the list). */
+  list(options?: { fresh?: boolean }): Promise<StoredKernel[]>;
   get(id: string): Promise<StoredKernel | null>;
   put(k: StoredKernel): Promise<void>;
 }
@@ -373,7 +374,7 @@ export function createKernelsRouter(opts: KernelsRouterOptions): express.Router 
       return;
     }
     const digest = sha256(JSON.stringify(publicSignals));
-    const all = await store.list();
+    const all = await store.list({ fresh: true });
     if (all.some((k) => k.receiptDigest === digest)) {
       res.status(409).json({ error: 'This receipt already solved a kernel.' });
       return;

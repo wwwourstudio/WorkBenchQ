@@ -171,6 +171,11 @@ export function createRateLimiter(maxRequests: number, windowMs: number): expres
   };
 }
 
+/** A 32-byte key for one purpose, derived from the server signing key (stable across instances when WORKBENCH_SIGNING_SECRET is set). */
+export function deriveSubkey(label: string): Buffer {
+  return crypto.createHmac('sha256', getSigningKey()).update(`wb-subkey:${label}`, 'utf8').digest();
+}
+
 /** HMAC-SHA256 (base64url) of an arbitrary string under the server signing key. */
 export function hmacSign(data: string): string {
   return crypto.createHmac('sha256', getSigningKey()).update(data, 'utf8').digest('base64url');
