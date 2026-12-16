@@ -8,31 +8,31 @@ import {
   evaluateQ15Committee,
   provedMaxResyncTicks,
   selectCommitteeActiveSamples,
-} from '../engine/q15.ts';
+} from '../src/engine/q15.ts';
 import {
   getPublishedWindowSigner,
   signSealedWindow,
   verifySealedWindowSignature,
 } from './ed25519Chain.ts';
-import { computeSealedWindowHash } from '../engine/formalMath.ts';
+import { computeSealedWindowHash } from '../src/engine/formalMath.ts';
 import {
   verifySealedReceiptChainEd25519,
   type SealedShardReceipt,
-} from '../engine/agentJepaFabric.ts';
+} from '../src/engine/agentJepaFabric.ts';
 import {
   compileOpenQasmToQirArtifacts,
   mitigateBitstringDistribution,
-} from '../engine/qirCompiler.ts';
+} from '../src/engine/qirCompiler.ts';
 import {
   compileOpenFermionHamiltonian,
   computeGatingCommitmentHex,
   computeGatingWeightsDigest,
   verifyGatingCommitmentReceipt,
-} from '../engine/neuralQuantumEngine.ts';
+} from '../src/engine/neuralQuantumEngine.ts';
 import {
   QUANTUM_MASTERY_CAPABILITIES,
   RESEARCH_LONG_HORIZON_TARGETS,
-} from '../engine/quantumMasteryCatalog.ts';
+} from '../src/engine/quantumMasteryCatalog.ts';
 
 test('provedMaxResyncTicks certifies convergence from worst-case [-32768, 32767] gap to <= epsQ15', () => {
   for (const [eps, gain] of [

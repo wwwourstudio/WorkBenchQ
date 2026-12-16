@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import type { AddressInfo } from 'node:net';
 import { after, before, describe, test } from 'node:test';
 import express from 'express';
+import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT, type CryptoKey } from 'jose';
+import firebaseConfig from '../firebase-applet-config.json' with { type: 'json' };
+import { setFirebaseKeyResolverForTesting } from './firebaseAuth.ts';
 import {
   applyZeptoSaveFrameToVector,
   computeHilbertOverlapFidelityPct,
@@ -11,9 +14,9 @@ import {
   parseNaturalCommandChain,
   unpackZepto3BitCodes,
   type HilbertChannelInput,
-} from '../engine/hilbertJepaController.ts';
-import { QPU_CATALOG_SYSTEMS, QPU_SYSTEM_BY_ID } from '../engine/qpuCatalogAndPricing.ts';
-import { scoreCatalogForCircuit } from '../engine/quantumComputeInsights.ts';
+} from '../src/engine/hilbertJepaController.ts';
+import { QPU_CATALOG_SYSTEMS, QPU_SYSTEM_BY_ID } from '../src/engine/qpuCatalogAndPricing.ts';
+import { scoreCatalogForCircuit } from '../src/engine/quantumComputeInsights.ts';
 import { createJepaEvolutionSubsystem } from './jepaEvolutionRouter.ts';
 import { createQpuRouter } from './qpuProxy.ts';
 
@@ -195,8 +198,28 @@ describe('Google Quantum AI Willow / Sycamore / Bristlecone / Roadmap catalog', 
 describe('Server routes: /api/qpu/provider-inquiry & /api/evolution/freewill', () => {
   let baseUrl = '';
   let server: ReturnType<express.Express['listen']>;
+  let authToken = '';
+  let privateKey: CryptoKey;
 
   before(async () => {
+    const pair = await generateKeyPair('RS256');
+    privateKey = pair.privateKey;
+    const jwk = { ...(await exportJWK(pair.publicKey)), kid: 'hilbert-test-key', alg: 'RS256' };
+    setFirebaseKeyResolverForTesting(createLocalJWKSet({ keys: [jwk] }));
+    const nowSec = Math.floor(Date.now() / 1000);
+    authToken = await new SignJWT({
+      email: 'hilbert-test@example.com',
+      email_verified: true,
+      auth_time: nowSec - 10,
+    })
+      .setProtectedHeader({ alg: 'RS256', kid: 'hilbert-test-key' })
+      .setIssuer(`https://securetoken.google.com/${firebaseConfig.projectId}`)
+      .setAudience(firebaseConfig.projectId)
+      .setSubject('hilbert-test-uid')
+      .setIssuedAt(nowSec - 10)
+      .setExpirationTime(nowSec + 3600)
+      .sign(privateKey);
+
     const app = express();
     app.use(express.json());
     app.use('/api/qpu', createQpuRouter(3000, passThroughLimiter));
@@ -279,10 +302,22 @@ describe('Server routes: /api/qpu/provider-inquiry & /api/evolution/freewill', (
     assert.ok(data.briefText.includes('Helios-128 Superconducting'));
   });
 
-  test('POST /api/evolution/freewill enforces strict Free-Will-Only Gate (rejects silent/code-0, accepts codes 1..7)', async () => {
-    const silentRes = await fetch(`${baseUrl}/api/evolution/freewill`, {
+  test('POST /api/evolution/freewill requires sign-in and enforces strict Free-Will-Only Gate (rejects silent/code-0, accepts codes 1..7)', async () => {
+    const unauthRes = await fetch(`${baseUrl}/api/evolution/freewill`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ seq: 0, emittedCount: 0, sparseIdx: [], packedCodesB64: '' }),
+    });
+    assert.equal(unauthRes.status, 401);
+
+    const authHeaders = {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${authToken}`,
+    };
+
+    const silentRes = await fetch(`${baseUrl}/api/evolution/freewill`, {
+      method: 'POST',
+      headers: authHeaders,
       body: JSON.stringify({
         seq: 1,
         emittedCount: 0,
@@ -297,7 +332,7 @@ describe('Server routes: /api/qpu/provider-inquiry & /api/evolution/freewill', (
     const badCodeBytes = packZepto3BitCodes([3, 0, 5]);
     const zeroCodeRes = await fetch(`${baseUrl}/api/evolution/freewill`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: authHeaders,
       body: JSON.stringify({
         seq: 2,
         emittedCount: 3,
@@ -312,7 +347,7 @@ describe('Server routes: /api/qpu/provider-inquiry & /api/evolution/freewill', (
     const goodBytes = packZepto3BitCodes([2, 6, 4]);
     const okRes = await fetch(`${baseUrl}/api/evolution/freewill`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: authHeaders,
       body: JSON.stringify({
         seq: 3,
         epsQ15: 220,

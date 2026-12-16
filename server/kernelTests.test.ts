@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { modelSilentPct, runKernelTests, testableKernels } from '../engine/kernelTests.ts';
-import type { PublicKernel } from '../engine/kernelsOfTruth.ts';
-import { hubTotals } from '../services/useKernelHub.ts';
+import { modelSilentPct, runKernelTests, testableKernels } from '../src/engine/kernelTests.ts';
+import type { PublicKernel } from '../src/engine/kernelsOfTruth.ts';
+import { hubTotals } from '../src/services/useKernelHub.ts';
 
 function kernel(over: Partial<PublicKernel> & { eps: number; pct: number }): PublicKernel {
   return {

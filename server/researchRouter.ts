@@ -9,7 +9,10 @@ import {
 import { compileAndAutoRepairLean, detectLakeBinary } from './leanCompilerRepair.ts';
 import { searchLocalKnowledgeBm25 } from './localKnowledgeIndex.ts';
 import { searchOpenSources, type OpenSourceHit } from './webSources.ts';
-import { getFirebaseUser, optionalFirebaseUser, requireFirebaseUser } from './firebaseAuth.ts';
+import {
+  getFirebaseUser,
+  requireFirebaseUser,
+} from './firebaseAuth.ts';
 import { hasConfiguredSigningSecret, signSandboxPayload } from './security.ts';
 import {
   createServerEntitlements,
@@ -36,18 +39,6 @@ const PAYG_PACK_TOKENS: Record<string, number> = {
 };
 
 const verifiedAuth = requireFirebaseUser({ requireVerifiedEmail: true });
-const optionalVerifiedAuth = optionalFirebaseUser({ requireVerifiedEmail: true });
-
-function resolveResearchOwnerKey(req: express.Request, res: express.Response): string | null {
-  const user = getFirebaseUser(res);
-  if (user) return user.uid;
-  const sessionId = req.header('x-wb-session-id')?.trim() ?? '';
-  if (/^[a-zA-Z0-9_-]{8,64}$/.test(sessionId)) {
-    return `guest:${sessionId}`;
-  }
-  res.status(401).json({ error: 'Sign in or provide a valid session header.' });
-  return null;
-}
 
 export function createResearchRouter(
   rootDir: string,
@@ -57,9 +48,8 @@ export function createResearchRouter(
 ): express.Router {
   const router = express.Router();
 
-  router.post('/research', researchRateLimiter, optionalVerifiedAuth, async (req, res) => {
-    const ownerKey = resolveResearchOwnerKey(req, res);
-    if (!ownerKey) return;
+  router.post('/research', researchRateLimiter, verifiedAuth, async (req, res) => {
+    const ownerKey = getFirebaseUser(res)!.uid;
 
     const body = req.body as {
       prompt?: unknown;
@@ -134,9 +124,8 @@ export function createResearchRouter(
     });
   });
 
-  router.get('/research/:id', researchRateLimiter, optionalVerifiedAuth, (req, res) => {
-    const ownerKey = resolveResearchOwnerKey(req, res);
-    if (!ownerKey) return;
+  router.get('/research/:id', researchRateLimiter, verifiedAuth, (req, res) => {
+    const ownerKey = getFirebaseUser(res)!.uid;
 
     const interactionId = typeof req.params.id === 'string' ? req.params.id.trim() : '';
     if (!/^[a-zA-Z0-9_.\-]{4,200}$/.test(interactionId)) {
@@ -166,9 +155,8 @@ export function createResearchRouter(
     });
   });
 
-  router.post('/research/followup', researchRateLimiter, optionalVerifiedAuth, (req, res) => {
-    const ownerKey = resolveResearchOwnerKey(req, res);
-    if (!ownerKey) return;
+  router.post('/research/followup', researchRateLimiter, verifiedAuth, (req, res) => {
+    const ownerKey = getFirebaseUser(res)!.uid;
 
     const body = req.body as {
       question?: unknown;

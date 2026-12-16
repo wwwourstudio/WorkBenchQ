@@ -35,7 +35,7 @@ export default defineConfig(() => {
       },
     },
     optimizeDeps: {
-      entries: ['index.html', 'App.tsx', 'components/**/*.{ts,tsx}', 'engine/**/*.{ts,tsx}', 'store/**/*.{ts,tsx}'],
+      entries: ['index.html', 'src/**/*.{ts,tsx}'],
       holdUntilCrawlEnd: true,
       include: [
         'react',

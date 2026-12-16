@@ -1,6 +1,6 @@
 import crypto from 'crypto';
 import express from 'express';
-import { PAYG_TOKEN_PACKS, TIER_DEFINITIONS } from '../config/tiers.ts';
+import { PAYG_TOKEN_PACKS, TIER_DEFINITIONS } from '../src/config/tiers.ts';
 import {
   QPU_API_PAYOUT_PCT,
   QPU_SYSTEM_BY_ID,
@@ -8,16 +8,21 @@ import {
   computeCustomBundlePricing,
   computeRevenueSplitForSystems,
   solveJepaProblemToMesh,
-} from '../engine/qpuCatalogAndPricing.ts';
-import { runQuantumCircuitSolver } from '../engine/quantumSolver.ts';
+} from '../src/engine/qpuCatalogAndPricing.ts';
+import { runQuantumCircuitSolver } from '../src/engine/quantumSolver.ts';
 import type {
   JepaRefinementMode,
   ModalityKind,
   QpuProviderId,
   SubscriptionTier,
   TokenPurchaseSettlementReceipt,
-} from '../types/workbench.ts';
-import { getFirebaseUser, requireFirebaseUser } from './firebaseAuth.ts';
+} from '../src/types/workbench.ts';
+import {
+  authenticateRequest,
+  getFirebaseUser,
+  isVerifiedAccount,
+  requireFirebaseUser,
+} from './firebaseAuth.ts';
 import {
   createServerEntitlements,
   EntitlementConflictError,
@@ -330,7 +335,7 @@ export function createQpuRouter(
     });
   });
 
-  router.use(requireFirebaseUser({ requireVerifiedEmail: true }));
+  const verifiedAuth = requireFirebaseUser({ requireVerifiedEmail: true });
   const allowlist = buildQpuProviderAllowlist(port);
   let qpuJobQueue: ServerQpuJob[] = [];
   let settlementLedger: Array<{
@@ -429,9 +434,11 @@ export function createQpuRouter(
       return;
     }
 
-    const uid = getFirebaseUser(res)!.uid;
-    const ent = await entitlements.getEntitlement(uid);
-    const tierDef = TIER_DEFINITIONS[ent.tier];
+    const authUser = await authenticateRequest(req).catch(() => null);
+    const tierDef = isVerifiedAccount(authUser)
+      ? TIER_DEFINITIONS[(await entitlements.getEntitlement(authUser!.uid)).tier]
+      : TIER_DEFINITIONS.free;
+
     const allowUpcoming = tierDef.allowRoadmapQpus && Boolean(body?.includeUpcoming);
     const requestedNodes = Number(body?.maxNodes);
     const maxNodes = Number.isFinite(requestedNodes)
@@ -468,7 +475,7 @@ export function createQpuRouter(
     });
   });
 
-  router.post('/purchase-tokens', qpuRateLimiter, async (req, res) => {
+  router.post('/purchase-tokens', qpuRateLimiter, verifiedAuth, async (req, res) => {
     const body = req.body as {
       packId?: unknown;
       selectedSystemIds?: unknown;
@@ -562,7 +569,7 @@ export function createQpuRouter(
     }
   });
 
-  router.post('/sell-tokens', qpuRateLimiter, async (req, res) => {
+  router.post('/sell-tokens', qpuRateLimiter, verifiedAuth, async (req, res) => {
     const body = req.body as {
       systemId?: unknown;
       shotThousands?: unknown;
@@ -618,7 +625,7 @@ export function createQpuRouter(
     });
   });
 
-  router.get('/ledger', qpuRateLimiter, (_req, res) => {
+  router.get('/ledger', qpuRateLimiter, verifiedAuth, (req, res) => {
     const uid = getFirebaseUser(res)!.uid;
     const receipts = settlementLedger
       .filter((entry) => entry.ownerUid === uid)
@@ -642,7 +649,7 @@ export function createQpuRouter(
     });
   });
 
-  router.get('/providers', qpuRateLimiter, (_req, res) => {
+  router.get('/providers', qpuRateLimiter, verifiedAuth, (_req, res) => {
     const providers = (Object.keys(allowlist) as QpuProviderId[]).map((providerId) => {
       const cfg = allowlist[providerId];
       return {
@@ -702,7 +709,7 @@ export function createQpuRouter(
     }
   });
 
-  router.post('/submit', qpuRateLimiter, async (req, res) => {
+  router.post('/submit', qpuRateLimiter, verifiedAuth, async (req, res) => {
     const body = req.body as {
       providerId?: unknown;
       backendId?: unknown;
@@ -877,7 +884,7 @@ export function createQpuRouter(
     });
   });
 
-  router.get('/jobs', qpuRateLimiter, (_req, res) => {
+  router.get('/jobs', qpuRateLimiter, verifiedAuth, (_req, res) => {
     const uid = getFirebaseUser(res)!.uid;
     const now = Date.now();
     const jobs = qpuJobQueue
