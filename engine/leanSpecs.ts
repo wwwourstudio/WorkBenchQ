@@ -1,9 +1,10 @@
 import { GateEnvelope, LeanTheoremSpec, VerifiedRewriteTemplate } from '../types/workbench';
+import { provedMaxResyncTicks } from './q15';
 
 export const LEAN_VERIFIED_DEFAULTS = {
   EPS_Q15: 128,
   MAX_DELTA_Q15: 4096,
-  MAX_RESYNC_TICKS: 32,
+  MAX_RESYNC_TICKS: provedMaxResyncTicks(128, 16384),
   MAX_ACTIVE_EXACT_SLOTS: 50,
   MIN_BATCH_WINDOW: 64,
   MAX_BATCH_WINDOW: 1024,
@@ -16,24 +17,24 @@ export const ENVELOPE_PRESETS: Record<
 > = {
   tight: {
     label: 'Tight Low-Drift',
-    summary: 'Conservative eps=64, tighter step clamp=2048, rapid resync=16',
+    summary: `Conservative eps=64, step clamp=2048, proved resync=${provedMaxResyncTicks(64, 16384)}`,
     epsQ15: 64,
     maxDeltaQ15: 2048,
-    maxResyncTicks: 16,
+    maxResyncTicks: provedMaxResyncTicks(64, 16384),
   },
   balanced: {
     label: 'Balanced Certified',
-    summary: 'Lean-verified default eps=128, clamp=4096, horizon=32',
+    summary: `Lean-verified default eps=128, clamp=4096, proved horizon=${provedMaxResyncTicks(128, 16384)}`,
     epsQ15: 128,
     maxDeltaQ15: 4096,
-    maxResyncTicks: 32,
+    maxResyncTicks: provedMaxResyncTicks(128, 16384),
   },
   throughput: {
     label: 'High-Throughput',
-    summary: 'Wide eps=320, large clamp=6144, long horizon=64',
+    summary: `Wide eps=320, large clamp=6144, proved horizon=${provedMaxResyncTicks(320, 16384)}`,
     epsQ15: 320,
     maxDeltaQ15: 6144,
-    maxResyncTicks: 64,
+    maxResyncTicks: provedMaxResyncTicks(320, 16384),
   },
 };
 
@@ -294,15 +295,17 @@ export function computeEnvelopeHash(env: Omit<GateEnvelope, 'envelopeHash'>): st
 }
 
 export function createDefaultEnvelope(): GateEnvelope {
+  const clampAlphaQ15 = 16384;
+  const epsQ15 = LEAN_VERIFIED_DEFAULTS.EPS_Q15;
   const base = {
-    epsQ15: LEAN_VERIFIED_DEFAULTS.EPS_Q15,
+    epsQ15,
     maxDeltaQ15: LEAN_VERIFIED_DEFAULTS.MAX_DELTA_Q15,
-    maxResyncTicks: LEAN_VERIFIED_DEFAULTS.MAX_RESYNC_TICKS,
+    maxResyncTicks: provedMaxResyncTicks(epsQ15, clampAlphaQ15),
     maxActiveExactSlots: LEAN_VERIFIED_DEFAULTS.MAX_ACTIVE_EXACT_SLOTS,
     batchWindowTicks: LEAN_VERIFIED_DEFAULTS.MIN_BATCH_WINDOW,
     maxSqErrQ15: 2048,
     minMarginQ15: 512,
-    clampAlphaQ15: 16384,
+    clampAlphaQ15,
     subEpsDriftCapQ15: 512,
     seedId: 20260401,
     windowNonce: 0,

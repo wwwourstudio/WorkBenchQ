@@ -12,14 +12,12 @@ import {
   Copy,
   Cpu,
   Flame,
-  HelpCircle,
   Layers,
   MessageSquare,
   Network,
   Plus,
   RefreshCw,
   ShieldCheck,
-  X,
   Zap,
 } from 'lucide-react';
 import {
@@ -167,6 +165,7 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
   const [showWgsl, setShowWgsl] = useState(false);
   const [chainOverlay, setChainOverlay] = useState<'both' | 'mwpm' | 'jepa'>('both');
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>('lattice');
+  const [resilienceTab, setResilienceTab] = useState<'stress' | 'chaos'>('stress');
   const [stressDistance, setStressDistance] = useState<3 | 5>(5);
   const [stressBitFlipPct, setStressBitFlipPct] = useState(8);
   const [stressYCrosstalkPct, setStressYCrosstalkPct] = useState(35);
@@ -363,7 +362,7 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
                 <span className="h-1.5 w-1.5 rounded-full bg-[#ff4d00]" aria-hidden="true" />
                 <span>{activeMesh.name}</span>
                 <span aria-hidden="true" className="text-white/25">·</span>
-                <span className="text-cyan-300">{activeMesh.joinCode}</span>
+                <span className="text-[#ff7a3d]">{activeMesh.joinCode}</span>
                 {copiedCode ? (
                   <Check className="h-3 w-3 text-emerald-400" />
                 ) : (
@@ -379,7 +378,7 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
             <span aria-hidden="true" className="text-white/20">·</span>
             <span className="font-mono text-[#D6DAE6]">d={superState.compositeDistance}</span>
             <span aria-hidden="true" className="text-white/20">·</span>
-            <span className="font-mono text-cyan-300">
+            <span className="font-mono text-[#DCE2EE]">
               {superState.totalPhysicalQubits} phys → {superState.logicalRegister.length} Q_L
             </span>
           </>
@@ -388,20 +387,6 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
         subtitle="Bridge physical QPUs into a surface-code lattice and project fault-tolerant scale."
         actions={
           <>
-            <button
-              type="button"
-              onClick={() => handleToggleGuide(!guideOpen)}
-              aria-expanded={guideOpen}
-              className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border px-3 text-xs font-medium whitespace-nowrap transition-colors ${
-                guideOpen
-                  ? 'border-[#ff4d00]/50 bg-[#ff4d00]/12 text-white'
-                  : 'border-white/[0.12] bg-white/[0.04] text-[#D6DAE6] hover:border-white/25 hover:bg-white/[0.08] hover:text-white'
-              }`}
-            >
-              <HelpCircle className="h-3.5 w-3.5 text-[#ff6e30]" />
-              <span>Guide</span>
-            </button>
-
             {hasAnyFaults && (
               <button
                 type="button"
@@ -418,7 +403,7 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
               onClick={onOpenQpuWizard}
               className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-white/[0.12] bg-white/[0.04] px-3 text-xs font-medium text-[#D6DAE6] whitespace-nowrap transition-colors hover:border-white/25 hover:bg-white/[0.08] hover:text-white"
             >
-              <Plus className="h-3.5 w-3.5 text-cyan-300" />
+              <Plus className="h-3.5 w-3.5 text-[#ff6e30]" />
               <span>Link QPU</span>
             </button>
 
@@ -437,7 +422,7 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
           <>
             <nav
               aria-label="Mesh workspace mode"
-              className="inline-flex max-w-full items-center gap-1 overflow-x-auto rounded-lg border border-white/[0.08] bg-[#0A0C12]/80 p-1"
+              className="inline-flex max-w-full items-center gap-1 overflow-x-auto rounded-lg border border-white/[0.08] bg-[#0D0F14]/90 p-1"
             >
               <button
                 type="button"
@@ -471,33 +456,24 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
               </button>
             </nav>
 
-            <div className="flex flex-wrap items-center gap-2.5 text-xs text-[#9BA1B0]">
-              <button
-                type="button"
-                onClick={onOpenMeshSync}
-                className="inline-flex items-center gap-1.5 whitespace-nowrap transition-colors hover:text-white"
-              >
-                <Network className="h-3.5 w-3.5 text-emphasis" />
-                <span>{activeMesh ? 'Mesh Room' : 'Shared Mesh'}</span>
-              </button>
-              {meshMode === 'cluster' && onConnectWebGpuNode && (
-                <>
-                  <span aria-hidden="true" className="text-white/20">·</span>
+            {meshMode === 'cluster' && (onConnectWebGpuNode || onVerifyTelemetrySync) && (
+              <div className="flex flex-wrap items-center gap-2.5 text-xs text-[#9BA1B0]">
+                {onConnectWebGpuNode && (
                   <button
                     type="button"
                     disabled={connectingWebGpuNode}
                     onClick={() => void onConnectWebGpuNode()}
                     title="Pre-compile WebGPU shaders, attach a local GPU QPU node, and verify telemetry sync"
-                    className="inline-flex items-center gap-1.5 text-cyan-200 whitespace-nowrap transition-colors hover:text-white disabled:opacity-60"
+                    className="inline-flex items-center gap-1.5 text-[#D8DCE8] whitespace-nowrap transition-colors hover:text-white disabled:opacity-60"
                   >
-                    <Cpu className="h-3.5 w-3.5 text-cyan-300" />
+                    <Cpu className="h-3.5 w-3.5 text-[#ff6e30]" />
                     <span>{connectingWebGpuNode ? 'Adding…' : 'Add WebGPU'}</span>
                   </button>
-                </>
-              )}
-              {meshMode === 'cluster' && onVerifyTelemetrySync && (
-                <>
+                )}
+                {onConnectWebGpuNode && onVerifyTelemetrySync && (
                   <span aria-hidden="true" className="text-white/20">·</span>
+                )}
+                {onVerifyTelemetrySync && (
                   <button
                     type="button"
                     disabled={verifyingTelemetrySync}
@@ -512,21 +488,9 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
                     />
                     <span>{verifyingTelemetrySync ? 'Verifying…' : 'Verify Sync'}</span>
                   </button>
-                </>
-              )}
-              {onNavigateTab && (
-                <>
-                  <span aria-hidden="true" className="text-white/20">·</span>
-                  <button
-                    type="button"
-                    onClick={() => onNavigateTab('viewport')}
-                    className="whitespace-nowrap transition-colors hover:text-white"
-                  >
-                    4D Lattice →
-                  </button>
-                </>
-              )}
-            </div>
+                )}
+              </div>
+            )}
           </>
         }
       />
@@ -579,7 +543,7 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
                     setMeshMode('cluster');
                     void handleSyncAll();
                   }}
-                  className="group flex items-start gap-2.5 rounded-lg border border-white/[0.07] bg-[#0B0D13]/75 px-3 py-2 text-left transition-colors hover:border-[#ff4d00]/40 hover:bg-[#131620]"
+                  className="group flex items-start gap-2.5 rounded-lg border border-white/[0.07] bg-[#0B0D13]/75 px-3 py-2 text-left transition-colors hover:border-[#ff4d00]/40 hover:bg-[#191C24]"
                 >
                   <span className="font-mono text-[11px] font-semibold text-[#ff6e30] tabular-nums">01</span>
                   <div className="min-w-0">
@@ -594,9 +558,9 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
                     setMeshMode('cluster');
                     setInspectorTab('lattice');
                   }}
-                  className="group flex items-start gap-2.5 rounded-lg border border-white/[0.07] bg-[#0B0D13]/75 px-3 py-2 text-left transition-colors hover:border-cyan-400/40 hover:bg-[#131620]"
+                  className="group flex items-start gap-2.5 rounded-lg border border-white/[0.07] bg-[#0B0D13]/75 px-3 py-2 text-left transition-colors hover:border-[#ff4d00]/40 hover:bg-[#191C24]"
                 >
-                  <span className="font-mono text-[11px] font-semibold text-cyan-300 tabular-nums">02</span>
+                  <span className="font-mono text-[11px] font-semibold text-[#DCE2EE] tabular-nums">02</span>
                   <div className="min-w-0">
                     <div className="text-xs font-semibold text-white">Probe Stabilizers</div>
                     <div className="truncate text-[11px] text-[#8E95A6]">Inject X/Z/Y faults on [[d²,1,d]] patches.</div>
@@ -609,7 +573,7 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
                     setMeshMode('cluster');
                     setInspectorTab('decoder');
                   }}
-                  className="group flex items-start gap-2.5 rounded-lg border border-white/[0.07] bg-[#0B0D13]/75 px-3 py-2 text-left transition-colors hover:border-emerald-400/40 hover:bg-[#131620]"
+                  className="group flex items-start gap-2.5 rounded-lg border border-white/[0.07] bg-[#0B0D13]/75 px-3 py-2 text-left transition-colors hover:border-emerald-400/40 hover:bg-[#191C24]"
                 >
                   <span className="font-mono text-[11px] font-semibold text-emerald-400 tabular-nums">03</span>
                   <div className="min-w-0">
@@ -621,7 +585,7 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
                 <button
                   type="button"
                   onClick={() => handleEnterFtqcMode()}
-                  className="group flex items-start gap-2.5 rounded-lg border border-white/[0.07] bg-[#0B0D13]/75 px-3 py-2 text-left transition-colors hover:border-white/25 hover:bg-[#131620]"
+                  className="group flex items-start gap-2.5 rounded-lg border border-white/[0.07] bg-[#0B0D13]/75 px-3 py-2 text-left transition-colors hover:border-white/25 hover:bg-[#191C24]"
                 >
                   <span className="font-mono text-[11px] font-semibold text-[#D4D4DC] tabular-nums">04</span>
                   <div className="min-w-0">
@@ -648,22 +612,11 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
                     setMeshMode('cluster');
                     void onFlipAllLogicalX();
                   }}
-                  className="inline-flex items-center gap-1.5 rounded-md border border-white/[0.1] bg-[#0B0D13]/85 px-2.5 py-1 text-[11.5px] font-medium text-[#E4E4EA] whitespace-nowrap transition-colors hover:border-cyan-400/50 hover:text-white"
+                  className="inline-flex items-center gap-1.5 rounded-md border border-white/[0.1] bg-[#0B0D13]/85 px-2.5 py-1 text-[11.5px] font-medium text-[#E4E4EA] whitespace-nowrap transition-colors hover:border-[#ff4d00]/50 hover:text-white"
                 >
-                  <Flame className="h-3 w-3 text-cyan-300" />
+                  <Flame className="h-3 w-3 text-[#ff6e30]" />
                   <span>Flip All X_L</span>
                 </button>
-
-                {onNavigateTab && (
-                  <button
-                    type="button"
-                    onClick={() => onNavigateTab('qpus')}
-                    className="inline-flex items-center gap-1.5 rounded-md border border-white/[0.1] bg-[#0B0D13]/85 px-2.5 py-1 text-[11.5px] font-medium text-[#E4E4EA] whitespace-nowrap transition-colors hover:border-emerald-400/50 hover:text-white"
-                  >
-                    <Network className="h-3 w-3 text-emerald-400" />
-                    <span>Open Matchmaker</span>
-                  </button>
-                )}
 
                 <button
                   type="button"
@@ -684,7 +637,7 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
         <section aria-label="Cluster telemetry" className="space-y-3">
           <div className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-white/[0.08] bg-white/[0.08] sm:grid-cols-3 lg:grid-cols-5">
             <div
-              className={`wb-telemetry-card wb-telemetry-flash-card bg-[#13161E] px-3.5 py-3 ${
+              className={`wb-telemetry-card wb-telemetry-flash-card bg-[#13151A] px-3.5 py-3 ${
                 syncBusy
                   ? 'wb-telemetry-card--pinging'
                   : syncSettled
@@ -736,18 +689,18 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
             </div>
 
             <div
-              className={`wb-telemetry-card bg-[#13161E] px-3.5 py-3 ${
+              className={`wb-telemetry-card bg-[#13151A] px-3.5 py-3 ${
                 syncBusy ? 'wb-telemetry-card--pinging' : ''
               }`}
             >
               <div className="text-[11px] text-[#8C919F]">Mapped register</div>
-              <div className="mt-1 font-mono tabular-nums text-base font-semibold text-cyan-300">
+              <div className="mt-1 font-mono tabular-nums text-base font-semibold text-[#DCE2EE]">
                 {superState.totalPhysicalQubits} → {superState.logicalRegister.length}Q_L
               </div>
             </div>
 
             <div
-              className={`wb-telemetry-card wb-telemetry-flash-card bg-[#13161E] px-3.5 py-3 ${
+              className={`wb-telemetry-card wb-telemetry-flash-card bg-[#13151A] px-3.5 py-3 ${
                 syncBusy ? 'wb-telemetry-card--pinging' : ''
               }`}
             >
@@ -794,7 +747,7 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
             </div>
 
             <div
-              className={`wb-telemetry-card bg-[#13161E] px-3.5 py-3 ${
+              className={`wb-telemetry-card bg-[#13151A] px-3.5 py-3 ${
                 syncBusy
                   ? 'wb-telemetry-card--pinging'
                   : syncSettled
@@ -837,7 +790,7 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
 
               return (
                 <div
-                  className={`wb-telemetry-card col-span-2 bg-[#13161E] px-3.5 py-3 sm:col-span-1 ${cardAnimClass}`}
+                  className={`wb-telemetry-card col-span-2 bg-[#13151A] px-3.5 py-3 sm:col-span-1 ${cardAnimClass}`}
                 >
                   <div className="flex items-center justify-between gap-1.5 text-[11px] text-[#8C919F]">
                     <span>
@@ -852,7 +805,7 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
                           : isWarming
                             ? 'text-amber-300'
                             : gpu.shaderWarmedFromStorage && gpu.shaderCacheStatus !== 'cpu_fallback'
-                              ? 'text-cyan-300'
+                              ? 'text-[#DCE2EE]'
                               : 'text-[#8C919F]'
                       }`}
                     >
@@ -889,7 +842,7 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
           </div>
 
           {meshTelemetryVerification && (
-            <div className="rounded-xl border border-white/[0.08] bg-[#13161E] p-3.5 space-y-2.5">
+            <div className="rounded-xl border border-white/[0.08] bg-[#13151A] p-3.5 space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 font-mono text-[11px] tabular-nums">
                   <span
@@ -909,7 +862,7 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
                     {meshTelemetryVerification.totalNodes} synced)
                   </span>
                   <span aria-hidden="true" className="text-white/20">·</span>
-                  <span className="text-cyan-300">{meshTelemetryVerification.adapterName}</span>
+                  <span className="text-[#DCE2EE]">{meshTelemetryVerification.adapterName}</span>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -918,7 +871,7 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
                       type="button"
                       disabled={webgpuPrecompileStatus === 'compiling'}
                       onClick={() => void onPrecompileWebGpu(true)}
-                      className="inline-flex h-7 items-center gap-1 rounded-md border border-white/[0.1] bg-[#0F1117] px-2.5 font-mono text-[10.5px] text-[#D6DAE6] whitespace-nowrap transition-colors hover:border-white/25 hover:text-white disabled:opacity-60"
+                      className="inline-flex h-7 items-center gap-1 rounded-md border border-white/[0.1] bg-[#0D0F14] px-2.5 font-mono text-[10.5px] text-[#D6DAE6] whitespace-nowrap transition-colors hover:border-white/25 hover:text-white disabled:opacity-60"
                     >
                       <RefreshCw
                         className={`h-3 w-3 ${webgpuPrecompileStatus === 'compiling' ? 'animate-spin' : ''}`}
@@ -945,7 +898,7 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
                     <button
                       type="button"
                       onClick={() => handleShareVerificationToChat(meshTelemetryVerification)}
-                      className="inline-flex h-7 items-center gap-1 rounded-md border border-white/[0.1] bg-[#0F1117] px-2.5 font-mono text-[10.5px] text-[#D6DAE6] whitespace-nowrap hover:text-white"
+                      className="inline-flex h-7 items-center gap-1 rounded-md border border-white/[0.1] bg-[#0D0F14] px-2.5 font-mono text-[10.5px] text-[#D6DAE6] whitespace-nowrap hover:text-white"
                     >
                       <MessageSquare className="h-3 w-3 text-emphasis" />
                       <span>Audit in Chat</span>
@@ -958,7 +911,7 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
                 {meshTelemetryVerification.checks.map((chk) => (
                   <div
                     key={chk.id}
-                    className="bg-[#0F1117] px-3 py-2 font-mono text-[10.5px] tabular-nums"
+                    className="bg-[#0D0F14] px-3 py-2 font-mono text-[10.5px] tabular-nums"
                   >
                     <div className="flex items-center justify-between gap-1.5">
                       <span className="truncate text-[#8C919F]">{chk.label}</span>
@@ -1029,7 +982,7 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
         </MobileVisualizerFrame>
 
         {/* Right QEC & Bit-Flip Inspector Console */}
-        <aside className="grid grid-rows-[auto_1fr] overflow-hidden rounded-xl border border-white/[0.08] bg-[#13161E]">
+        <aside className="grid grid-rows-[auto_1fr] overflow-hidden rounded-xl border border-white/[0.08] bg-[#13151A]">
           {/* Section A: Target Control & Bit-Flip Dispatch */}
           {selectedPatch ? (
             (() => {
@@ -1105,7 +1058,7 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
                   </div>
 
                   <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
-                    <div className="grid grid-cols-2 rounded-lg border border-white/10 bg-[#0F1117] p-0.5">
+                    <div className="grid grid-cols-2 rounded-lg border border-white/10 bg-[#0D0F14] p-0.5">
                       <button
                         type="button"
                         onClick={() => onChangeBitFlipMode('fault_injection')}
@@ -1131,7 +1084,7 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
                     </div>
 
                     {bitFlipMode === 'fault_injection' && (
-                      <div className="grid grid-cols-3 rounded-lg border border-white/10 bg-[#0F1117] p-0.5 font-mono text-[11px]">
+                      <div className="grid grid-cols-3 rounded-lg border border-white/10 bg-[#0D0F14] p-0.5 font-mono text-[11px]">
                         {(['X', 'Z', 'Y'] as PauliBasis[]).map((basis) => (
                           <button
                             key={basis}
@@ -1142,7 +1095,7 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
                                 ? basis === 'X'
                                   ? 'bg-rose-500/85 text-white'
                                   : basis === 'Z'
-                                    ? 'bg-cyan-600 text-white'
+                                    ? 'bg-[#4A5368] text-white'
                                     : 'bg-amber-500 text-black'
                                 : 'text-[#8C919F] hover:text-white'
                             }`}
@@ -1208,7 +1161,7 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
                             `${selectedPatch.backendId} Breach`,
                           )
                         }
-                        className="text-cyan-300 hover:text-cyan-200 whitespace-nowrap"
+                        className="text-[#ff7a3d] hover:text-[#ff9c6e] whitespace-nowrap"
                       >
                         Size FTQC stack for node →
                       </button>
@@ -1231,7 +1184,7 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
 
           {/* Section B: Tabbed Stabilizer Lattice / JEPA vs MWPM / Live Stream */}
           <div className="grid grid-rows-[auto_1fr]">
-            <nav className="grid grid-cols-3 border-b border-white/[0.07] bg-[#13151B]">
+            <nav className="grid grid-cols-3 border-b border-white/[0.07] bg-[#12141B]">
               {(
                 [
                   { id: 'lattice', label: '2D Lattice' },
@@ -1245,7 +1198,7 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
                   onClick={() => setInspectorTab(tab.id)}
                   className={`border-b-2 px-3 py-2.5 text-center text-xs font-medium whitespace-nowrap transition-colors ${
                     inspectorTab === tab.id
-                      ? 'border-cyan-400 text-white bg-white/[0.02]'
+                      ? 'border-[#ff4d00] text-white bg-white/[0.03]'
                       : 'border-transparent text-[#8C919F] hover:text-white'
                   }`}
                 >
@@ -1627,7 +1580,7 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
                         )}
 
                         {superState.crossQpuBridges.length > 0 && (
-                          <div className="border-t border-white/[0.06] pt-1.5 text-cyan-300 truncate">
+                          <div className="border-t border-white/[0.06] pt-1.5 text-[#C8D0E0] truncate">
                             Bridge:{' '}
                             {superState.crossQpuBridges
                               .slice(0, 2)
@@ -1644,19 +1597,19 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
                         <button
                           type="button"
                           onClick={() => void handleSyncAll()}
-                          className="flex w-full items-center justify-between rounded-lg border border-white/[0.08] bg-[#0F1117] px-3 py-2.5 text-left transition-colors hover:border-cyan-400/40"
+                          className="flex w-full items-center justify-between rounded-lg border border-white/[0.08] bg-[#0D0F14] px-3 py-2.5 text-left transition-colors hover:border-[#ff4d00]/45"
                         >
                           <div>
                             <div className="text-xs font-semibold text-white">1. Sync Cluster QPUs</div>
                             <div className="text-[11px] text-[#8C919F]">Bridge starter processors into a unified d=3 lattice</div>
                           </div>
-                          <ArrowRight className="h-3.5 w-3.5 text-cyan-300 shrink-0" />
+                          <ArrowRight className="h-3.5 w-3.5 text-[#ff6e30] shrink-0" />
                         </button>
                         {onNavigateTab && (
                           <button
                             type="button"
                             onClick={() => onNavigateTab('qpus')}
-                            className="flex w-full items-center justify-between rounded-lg border border-white/[0.08] bg-[#0F1117] px-3 py-2.5 text-left transition-colors hover:border-white/25"
+                            className="flex w-full items-center justify-between rounded-lg border border-white/[0.08] bg-[#0D0F14] px-3 py-2.5 text-left transition-colors hover:border-white/25"
                           >
                             <div>
                               <div className="text-xs font-semibold text-white">2. Select QPUs in Matchmaker</div>
@@ -1668,7 +1621,7 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
                         <button
                           type="button"
                           onClick={() => handleEnterFtqcMode()}
-                          className="flex w-full items-center justify-between rounded-lg border border-white/[0.08] bg-[#0F1117] px-3 py-2.5 text-left transition-colors hover:border-white/25"
+                          className="flex w-full items-center justify-between rounded-lg border border-white/[0.08] bg-[#0D0F14] px-3 py-2.5 text-left transition-colors hover:border-white/25"
                         >
                           <div>
                             <div className="text-xs font-semibold text-white">3. Run FTQC Backwards Solver</div>
@@ -1714,13 +1667,13 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
                       onClick={() => setShowWgsl((v) => !v)}
                       className="inline-flex items-center gap-1 rounded border border-white/10 bg-white/[0.04] px-2.5 py-1 font-mono text-[10.5px] text-[#C8CCD6] hover:text-white whitespace-nowrap"
                     >
-                      <Code2 className="h-3 w-3 text-cyan-400" />
+                      <Code2 className="h-3 w-3 text-[#ff6e30]" />
                       {showWgsl ? 'Chart' : 'WGSL'}
                     </button>
                   </div>
 
                   <div className="grid grid-cols-3 gap-px overflow-hidden rounded-lg border border-white/[0.07] bg-white/[0.07] font-mono tabular-nums text-xs">
-                    <div className="bg-[#101217] p-2.5">
+                    <div className="bg-[#0E1016] p-2.5">
                       <div className="text-[10px] text-[#8C919F]">JEPA p_L</div>
                       <div className="font-semibold text-emerald-400">
                         {superState.jepaLogicalErrPct}%
@@ -1729,7 +1682,7 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
                         {superState.jepaLogicalFailures}/{superState.jepaDecodedCycles} fail
                       </div>
                     </div>
-                    <div className="bg-[#101217] p-2.5">
+                    <div className="bg-[#0E1016] p-2.5">
                       <div className="text-[10px] text-[#8C919F]">MWPM p_L</div>
                       <div className="font-semibold text-amber-300">
                         {superState.mwpmLogicalErrPct}%
@@ -1738,9 +1691,9 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
                         {superState.mwpmLogicalFailures}/{superState.mwpmDecodedCycles} fail
                       </div>
                     </div>
-                    <div className="bg-[#101217] p-2.5">
+                    <div className="bg-[#0E1016] p-2.5">
                       <div className="text-[10px] text-[#8C919F]">Suppression</div>
-                      <div className="font-semibold text-cyan-300">
+                      <div className="font-semibold text-[#ff7a3d]">
                         {superState.jepaSpeedupFactor}×
                       </div>
                       <div className="text-[10px] text-[#8C919F]">
@@ -1760,7 +1713,7 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
                                 ? 'text-emerald-300'
                                 : superState.gpuTelemetry.shaderCacheStatus === 'warming'
                                   ? 'text-amber-300'
-                                  : 'text-cyan-300'
+                                  : 'text-[#DCE2EE]'
                             }`}
                           >
                             {superState.gpuTelemetry.shaderCacheStatus === 'warming' ? (
@@ -1776,7 +1729,7 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
                                 className={`wb-cache-bypass-pulse h-1.5 w-1.5 shrink-0 rounded-full ${
                                   superState.gpuTelemetry.shaderCacheStatus === 'cached'
                                     ? 'bg-emerald-400'
-                                    : 'bg-cyan-300'
+                                    : 'bg-[#DCE2EE]'
                                 }`}
                               />
                             ) : null}
@@ -1806,12 +1759,12 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
                           )}
                         </div>
                       </div>
-                      <pre className="max-h-48 overflow-auto rounded-lg border border-white/10 bg-[#0D0F14] p-2.5 font-mono text-[10px] leading-relaxed text-cyan-200">
+                      <pre className="max-h-48 overflow-auto rounded-lg border border-white/10 bg-[#0D0F14] p-2.5 font-mono text-[10px] leading-relaxed text-[#D6DCE8]">
                         {WGSL_MESH_SUPERQPU_JEPA_KERNEL}
                       </pre>
                     </div>
                   ) : (
-                    <div className="rounded-lg border border-white/[0.07] bg-[#101217] p-2.5">
+                    <div className="rounded-lg border border-white/[0.07] bg-[#0E1016] p-2.5">
                       <WebGpuTelemetryGraph
                         title="WebGPU Decoder p_L Telemetry"
                         subtitle={`ε=${envelope.epsQ15} · ${superState.gpuTelemetry.dispatchLatencyUs} µs · ${superState.gpuTelemetry.digestHex}`}
@@ -1827,9 +1780,9 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
 
                   <div className="grid grid-cols-4 gap-1.5 font-mono text-[9.5px]">
                     {JEPA_AXIS_LABELS.map((lbl, idx) => (
-                      <div key={lbl} className="rounded bg-[#101217] px-1.5 py-1 text-center">
+                      <div key={lbl} className="rounded bg-[#0E1016] px-1.5 py-1 text-center">
                         <div className="truncate text-[#8C919F]">{lbl}</div>
-                        <div className="text-cyan-300">
+                        <div className="text-[#DCE2EE]">
                           {superState.globalLatentHubVectorQ15[idx] ?? 0}
                         </div>
                       </div>
@@ -1849,8 +1802,8 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
 
                   <div className="max-h-[340px] space-y-2 overflow-y-auto pr-1">
                     {meshOps.length === 0 ? (
-                      <div className="rounded-lg border border-dashed border-white/10 bg-[#101217] px-3 py-8 text-center text-xs text-[#8C919F]">
-                        <Activity className="mx-auto mb-2 h-4 w-4 text-cyan-400" />
+                      <div className="rounded-lg border border-dashed border-white/10 bg-[#0E1016] px-3 py-8 text-center text-xs text-[#8C919F]">
+                        <Activity className="mx-auto mb-2 h-4 w-4 text-[#ff6e30]" />
                         Sync nodes or inject faults to record live cluster operations.
                       </div>
                     ) : (
@@ -1900,7 +1853,7 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
           defaultOpen={false}
           desktopExpanded
         >
-        <section className="rounded-xl border border-white/[0.08] bg-[#13161E] p-3.5 sm:p-5">
+        <section className="rounded-xl border border-white/[0.08] bg-[#13151A] p-3.5 sm:p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-sm font-semibold text-white">
               Online quantum systems ({superState.patches.length})
@@ -1910,22 +1863,13 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
                 {superState.cuts.filter((c) => c.cutCount > 0).length} QASM bridges ·{' '}
                 {superState.cuts.length} JEPA synapses
               </span>
-              {onNavigateTab && (
-                <button
-                  type="button"
-                  onClick={() => onNavigateTab('qpus')}
-                  className="text-cyan-300 hover:text-cyan-200 whitespace-nowrap"
-                >
-                  Matchmaker →
-                </button>
-              )}
             </div>
           </div>
 
           {superState.patches.length === 0 ? (
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-dashed border-white/[0.1] bg-[#0F1117] px-4 py-4 text-xs text-[#8C919F]">
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-dashed border-white/[0.1] bg-[#0D0F14] px-4 py-4 text-xs text-[#8C919F]">
               <span>
-                No quantum processors are synced yet. Sync starter processors or pick hardware in the Matchmaker.
+                No quantum processors are synced yet. Sync starter processors or pick hardware in the Hardware tab.
               </span>
               <div className="flex flex-wrap items-center gap-2">
                 <button
@@ -1954,8 +1898,8 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
                     onClick={() => onSelectNode(patch.nodeId)}
                     className={`wb-telemetry-card wb-telemetry-flash-card rounded-lg border px-3 py-2.5 text-left transition-colors ${flashRingClass} ${
                       isSel
-                        ? 'border-cyan-400/55 bg-[#1D222D]'
-                        : 'border-white/[0.07] bg-[#101217] hover:border-white/20'
+                        ? 'border-[#ff4d00]/55 bg-[#1A1D26]'
+                        : 'border-white/[0.07] bg-[#0E1016] hover:border-white/20'
                     }`}
                   >
                     {flash && (
@@ -2045,7 +1989,7 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
                         <span>d={patch.distance}</span>
                       )}
                       {typeof patch.probeRttMs === 'number' && patch.probeReachable && (
-                        <span className="shrink-0 text-cyan-300">{patch.probeRttMs}ms</span>
+                        <span className="shrink-0 text-[#DCE2EE]">{patch.probeRttMs}ms</span>
                       )}
                     </div>
                   </button>
@@ -2063,10 +2007,10 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
           defaultOpen={false}
           desktopExpanded
         >
-        <section className="rounded-xl border border-white/[0.08] bg-[#13161E] p-3.5 sm:p-5">
+        <section className="rounded-xl border border-white/[0.08] bg-[#13151A] p-3.5 sm:p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <Layers className="h-4 w-4 text-cyan-400" />
+              <Layers className="h-4 w-4 text-[#ff6e30]" />
               <h2 className="text-sm font-semibold text-white">
                 Partitioned logical register
               </h2>
@@ -2075,7 +2019,7 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
               <button
                 type="button"
                 onClick={onOpenCompiler}
-                className="text-cyan-300 hover:text-cyan-200 whitespace-nowrap"
+                className="text-[#ff7a3d] hover:text-[#ff9c6e] whitespace-nowrap"
               >
                 {solverResult.presetId} in Compiler →
               </button>
@@ -2102,7 +2046,7 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
                     ? 'border-rose-500/45 bg-rose-500/12 hover:bg-rose-500/20'
                     : lq.parity === 1
                       ? 'border-line-strong bg-tint hover:bg-accent/20'
-                      : 'border-white/[0.07] bg-[#0F1117] hover:border-cyan-400/45'
+                      : 'border-white/[0.07] bg-[#0D0F14] hover:border-[#ff4d00]/45'
                 }`}
               >
                 <div className="flex items-center justify-between text-[11px]">
@@ -2123,7 +2067,7 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
                   {lq.hostBackendId === 'unassigned' ? 'Unassigned · Sync cluster' : lq.hostBackendId}
                 </div>
                 <div className="mt-0.5 flex items-center justify-between text-[9.5px] tabular-nums">
-                  <span className="truncate text-cyan-300">
+                  <span className="truncate text-[#C8D0E0]">
                     {lq.propagatedFromQubit !== undefined
                       ? `←${lq.causalGate} q${lq.propagatedFromQubit}`
                       : lq.phaseFlipped
@@ -2142,14 +2086,77 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
         </MobileAccordion>
       </div>
 
-      {/* ROW 4: Dedicated MWPM vs JEPA Heavy Pauli Bit-Flip Stress Diagnostic Panel */}
+      {/* ROW 4: Unified QEC Stress & Storm Resilience Lab (Merged Stress Sweep + Chaos Drill) */}
       <MobileAccordion
-        title="MWPM vs. JEPA Stress Diagnostic"
-        summary={stressResult ? `JEPA ${stressResult.jepaLogicalErrorPct}% vs MWPM ${stressResult.mwpmLogicalErrorPct}%` : `d=${stressDistance} · ${stressTrials} trials`}
+        title="QEC Stress & Resilience Lab"
+        summary={
+          resilienceTab === 'chaos'
+            ? 'Storm resilience'
+            : stressResult
+              ? `JEPA ${stressResult.jepaLogicalErrorPct}% vs MWPM ${stressResult.mwpmLogicalErrorPct}%`
+              : `d=${stressDistance} · ${stressTrials} trials`
+        }
         defaultOpen={false}
         desktopExpanded
       >
-      <section className="rounded-xl border border-white/[0.08] bg-[#13161E] p-3.5 sm:p-5">
+      <section className="rounded-xl border border-white/[0.08] bg-[#13151A] p-3.5 sm:p-5 space-y-4">
+        {onRunChaosDrill && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.07] pb-3">
+            <nav
+              aria-label="Resilience benchmark mode"
+              className="inline-flex items-center gap-0.5 rounded-lg border border-white/[0.08] bg-[#0D0F14] p-0.5"
+            >
+              <button
+                type="button"
+                aria-pressed={resilienceTab === 'stress'}
+                onClick={() => setResilienceTab('stress')}
+                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors ${
+                  resilienceTab === 'stress'
+                    ? 'bg-[#1F232E] text-white'
+                    : 'text-[#8E94A4] hover:text-white'
+                }`}
+              >
+                <Flame className={`h-3.5 w-3.5 ${resilienceTab === 'stress' ? 'text-[#ff6e30]' : ''}`} />
+                <span>MWPM vs. JEPA Stress</span>
+              </button>
+              <button
+                type="button"
+                aria-pressed={resilienceTab === 'chaos'}
+                onClick={() => setResilienceTab('chaos')}
+                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors ${
+                  resilienceTab === 'chaos'
+                    ? 'bg-[#1F232E] text-white'
+                    : 'text-[#8E94A4] hover:text-white'
+                }`}
+              >
+                <ShieldCheck className={`h-3.5 w-3.5 ${resilienceTab === 'chaos' ? 'text-[#ff6e30]' : ''}`} />
+                <span>Storm Chaos Drill</span>
+              </button>
+            </nav>
+            <span className="font-mono text-[11px] text-[#8C919F]">
+              {resilienceTab === 'stress'
+                ? TOKEN_FEE_SCHEDULE.stress_audit.unitLabel
+                : 'Multi-round fault storm'}
+            </span>
+          </div>
+        )}
+
+        {resilienceTab === 'chaos' && onRunChaosDrill ? (
+          <MeshChaosDrillPanel
+            hasOnlineNodes={superState.patches.length > 0}
+            onRunDrill={onRunChaosDrill}
+            onBootstrap={onSyncAllOnline}
+            onReplayFault={(fault) =>
+              onTriggerBitFlip(fault.nodeId, {
+                qubitIndex: fault.qubitIndex,
+                burstCount: fault.burst,
+                pauli: fault.pauli,
+                modeOverride: 'fault_injection',
+              })
+            }
+            onShareToChat={onDiscussInChat ? handleShareChaosToChat : undefined}
+          />
+        ) : (
         <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(320px,0.85fr)_minmax(0,1.45fr)]">
           {/* Left Controls */}
           <div className="flex flex-col justify-between gap-4 border-b border-white/[0.07] pb-4 xl:border-b-0 xl:border-r xl:pb-0 xl:pr-5">
@@ -2159,9 +2166,11 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
                   <h2 className="text-sm font-semibold text-white">
                     MWPM vs. JEPA Stress Diagnostic
                   </h2>
-                  <span className="font-mono text-[11px] text-cyan-300">
-                    {TOKEN_FEE_SCHEDULE.stress_audit.unitLabel}
-                  </span>
+                  {!onRunChaosDrill && (
+                    <span className="font-mono text-[11px] text-[#ff7a3d]">
+                      {TOKEN_FEE_SCHEDULE.stress_audit.unitLabel}
+                    </span>
+                  )}
                 </div>
                 <p className="mt-1 text-xs leading-relaxed text-[#8C919F]">
                   Monte Carlo sweep comparing classical independent MWPM against the correlated JEPA latent decoder under heavy Pauli bit-flip noise.
@@ -2169,7 +2178,7 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
               </div>
 
               <div className="grid grid-cols-2 gap-2">
-                <div className="rounded-lg border border-white/[0.07] bg-[#101217] p-2.5">
+                <div className="rounded-lg border border-white/[0.07] bg-[#0E1016] p-2.5">
                   <div className="font-mono text-[10px] text-[#8C919F]">Code Distance</div>
                   <div className="mt-1.5 grid grid-cols-2 gap-1 font-mono text-[11px]">
                     {([3, 5] as const).map((d) => (
@@ -2180,7 +2189,7 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
                         onClick={() => setStressDistance(d)}
                         className={`rounded py-1 font-semibold transition-colors ${
                           stressDistance === d
-                            ? 'bg-cyan-600 text-white'
+                            ? 'bg-[#ff4d00] text-white'
                             : 'bg-white/[0.04] text-[#8C919F] hover:text-white'
                         }`}
                       >
@@ -2190,7 +2199,7 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
                   </div>
                 </div>
 
-                <div className="rounded-lg border border-white/[0.07] bg-[#101217] p-2.5">
+                <div className="rounded-lg border border-white/[0.07] bg-[#0E1016] p-2.5">
                   <div className="font-mono text-[10px] text-[#8C919F]">Monte Carlo Trials</div>
                   <div className="mt-1.5 grid grid-cols-3 gap-1 font-mono text-[10.5px] tabular-nums">
                     {[120, 240, 400].map((cnt) => (
@@ -2212,7 +2221,7 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
                 </div>
               </div>
 
-              <div className="space-y-3 rounded-lg border border-white/[0.07] bg-[#101217] p-3">
+              <div className="space-y-3 rounded-lg border border-white/[0.07] bg-[#0E1016] p-3">
                 <div>
                   <div className="flex items-center justify-between font-mono text-[11px] tabular-nums">
                     <span className="text-[#A1A1AA]">Physical Bit-Flip Noise (p_X)</span>
@@ -2274,8 +2283,8 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
           {/* Right Benchmark Telemetry & Curves */}
           <div className="grid grid-cols-1 gap-3">
             {!stressResult ? (
-              <div className="flex min-h-[240px] flex-col items-center justify-center rounded-xl border border-dashed border-white/10 bg-[#101217] p-6 text-center">
-                <ShieldCheck className="h-6 w-6 text-cyan-400" />
+              <div className="flex min-h-[240px] flex-col items-center justify-center rounded-xl border border-dashed border-white/10 bg-[#0E1016] p-6 text-center">
+                <ShieldCheck className="h-6 w-6 text-[#ff6e30]" />
                 <div className="mt-2 text-xs font-semibold text-white">
                   Ready to Stress-Test Classical MWPM vs JEPA Latent Decoder
                 </div>
@@ -2286,7 +2295,7 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
             ) : (
               <>
                 <div className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-white/[0.08] bg-white/[0.08] font-mono tabular-nums sm:grid-cols-4">
-                  <div className="bg-[#0F1117] p-3">
+                  <div className="bg-[#0D0F14] p-3">
                     <div className="text-[11px] text-[#8C919F]">MWPM logical p_L</div>
                     <div className="mt-0.5 text-base font-semibold text-amber-300">
                       {stressResult.mwpmLogicalErrorPct}%
@@ -2295,7 +2304,7 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
                       {stressResult.mwpmFailCount}/{stressResult.trials} fail
                     </div>
                   </div>
-                  <div className="bg-[#0F1117] p-3">
+                  <div className="bg-[#0D0F14] p-3">
                     <div className="text-[11px] text-[#8C919F]">JEPA logical p_L</div>
                     <div className="mt-0.5 text-base font-semibold text-emerald-400">
                       {stressResult.jepaLogicalErrorPct}%
@@ -2304,9 +2313,9 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
                       {stressResult.jepaFailCount}/{stressResult.trials} fail
                     </div>
                   </div>
-                  <div className="bg-[#0F1117] p-3">
+                  <div className="bg-[#0D0F14] p-3">
                     <div className="text-[11px] text-[#8C919F]">Error suppression</div>
-                    <div className="mt-0.5 text-base font-semibold text-cyan-300">
+                    <div className="mt-0.5 text-base font-semibold text-[#ff7a3d]">
                       {stressResult.mwpmFailCount === 0 && stressResult.jepaFailCount === 0
                         ? 'Parity'
                         : `${stressResult.suppressionRatio}×`}
@@ -2317,7 +2326,7 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
                         : `${stressResult.mwpmOnlyFailures} MWPM-only fails`}
                     </div>
                   </div>
-                  <div className="bg-[#0F1117] p-3">
+                  <div className="bg-[#0D0F14] p-3">
                     <div className="text-[11px] text-[#8C919F]">Avg defect weight</div>
                     <div className="mt-0.5 text-base font-semibold text-white">
                       {stressResult.avgJepaWeight} vs {stressResult.avgMwpmWeight}
@@ -2330,7 +2339,7 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
 
                 <div className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
                   {/* Sweep Curve SVG */}
-                  <div className="rounded-lg border border-white/[0.07] bg-[#0F1117] p-3">
+                  <div className="rounded-lg border border-white/[0.07] bg-[#0D0F14] p-3">
                     <div className="mb-2 flex items-center justify-between font-mono text-[11px] text-[#8C919F]">
                       <span>Physical bit-flip sweep (p_X = 2% → 14%)</span>
                       <span className="text-white">η_Y={stressResult.yCrosstalkPct}%</span>
@@ -2392,11 +2401,11 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
                   </div>
 
                   {/* Concrete Syndrome Disagreement Sample */}
-                  <div className="rounded-lg border border-white/[0.07] bg-[#0F1117] p-3 font-mono text-[10.5px]">
+                  <div className="rounded-lg border border-white/[0.07] bg-[#0D0F14] p-3 font-mono text-[10.5px]">
                     <div className="flex items-center justify-between text-[#8C919F]">
                       <span>Sample syndrome audit</span>
                       {stressResult.sampleDisagreement && (
-                        <span className="text-cyan-300">
+                        <span className="text-[#DCE2EE]">
                           Trial #{stressResult.sampleDisagreement.trialIndex} · {stressResult.sampleDisagreement.violatedStabilizers} sym
                         </span>
                       )}
@@ -2420,7 +2429,7 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
                                     : ex
                                       ? 'bg-rose-500 text-white'
                                       : ez
-                                        ? 'bg-cyan-500 text-black'
+                                        ? 'bg-[#94A3B8] text-black'
                                         : 'bg-white/[0.06] text-[#6B7080]'
                                 }`}
                               >
@@ -2460,7 +2469,7 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
                             </span>
                           </div>
                           <div className="text-[10px] text-[#8C919F]">
-                            Red=Pauli-X bit-flip · Amber=Correlated-Y
+                            Red=Pauli-X · Slate=Pauli-Z · Amber=Correlated-Y
                           </div>
                         </div>
                       </div>
@@ -2486,16 +2495,16 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
                           `Stress Benchmark (d=${stressResult.distance})`,
                         )
                       }
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#0F1117] px-3 py-1.5 text-xs font-medium text-white hover:border-cyan-400/45 whitespace-nowrap"
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#0D0F14] px-3 py-1.5 text-xs font-medium text-white hover:border-[#ff4d00]/45 whitespace-nowrap"
                     >
-                      <Compass className="h-3.5 w-3.5 text-cyan-300" />
+                      <Compass className="h-3.5 w-3.5 text-[#ff6e30]" />
                       Size FTQC Stack at benchmark noise
                     </button>
                     {onDiscussInChat && (
                       <button
                         type="button"
                         onClick={() => handleShareStressToChat(stressResult)}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#0F1117] px-3 py-1.5 text-xs font-medium text-[#D6DAE6] hover:text-white whitespace-nowrap"
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#0D0F14] px-3 py-1.5 text-xs font-medium text-[#D6DAE6] hover:text-white whitespace-nowrap"
                       >
                         <MessageSquare className="h-3.5 w-3.5 text-emphasis" />
                         Send Benchmark to Chat
@@ -2507,32 +2516,9 @@ export const MeshSupercomputerView: React.FC<MeshSupercomputerViewProps> = ({
             )}
           </div>
         </div>
+        )}
       </section>
       </MobileAccordion>
-
-      {onRunChaosDrill && (
-        <MobileAccordion
-          title="Mesh Chaos Drill"
-          summary="Storm resilience"
-          defaultOpen={false}
-          desktopExpanded
-        >
-          <MeshChaosDrillPanel
-            hasOnlineNodes={superState.patches.length > 0}
-            onRunDrill={onRunChaosDrill}
-            onBootstrap={onSyncAllOnline}
-            onReplayFault={(fault) =>
-              onTriggerBitFlip(fault.nodeId, {
-                qubitIndex: fault.qubitIndex,
-                burstCount: fault.burst,
-                pauli: fault.pauli,
-                modeOverride: 'fault_injection',
-              })
-            }
-            onShareToChat={onDiscussInChat ? handleShareChaosToChat : undefined}
-          />
-        </MobileAccordion>
-      )}
       </>
       )}
     </div>

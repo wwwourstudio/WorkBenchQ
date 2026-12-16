@@ -322,6 +322,28 @@ export function findPublishedPaperForReport(
   return null;
 }
 
+export function findSourceReportForPaper(
+  paper: Pick<WikiPaperDoc, 'id' | 'theoremName' | 'statementSha256'>,
+  reports: SavedResearchReport[],
+  lineage: Record<string, string>,
+): SavedResearchReport | null {
+  for (const [key, pid] of Object.entries(lineage)) {
+    if (pid !== paper.id) continue;
+    const match = reports.find((r) => r.id === key || r.interactionId === key);
+    if (match) return match;
+  }
+  const sha = paper.statementSha256?.toLowerCase();
+  if (sha && sha.length >= 16) {
+    const bySha = reports.find((r) => extractShaFromMarkdown(r.reportMarkdown) === sha);
+    if (bySha) return bySha;
+  }
+  if (paper.theoremName) {
+    const byThm = reports.find((r) => extractTheoremNameFromMarkdown(r.reportMarkdown) === paper.theoremName);
+    if (byThm) return byThm;
+  }
+  return null;
+}
+
 // --- Markdown & Attachment Helpers ---
 
 export function deriveReportTitle(markdown: string, fallbackPrompt: string): string {

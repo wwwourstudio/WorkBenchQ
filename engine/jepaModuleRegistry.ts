@@ -36,6 +36,7 @@ export function clonePolicy(policy: ModulePolicy): ModulePolicy {
 export const STUDIO_MODULE_IDS: StudioModuleId[] = [
   'chat',
   'research',
+  'qpus',
   'mesh',
   'neural',
   'overview',
@@ -44,6 +45,7 @@ export const STUDIO_MODULE_IDS: StudioModuleId[] = [
   'sweeps',
   'audit',
   'releases',
+  'kernels',
   'account',
 ];
 
@@ -82,6 +84,17 @@ export const STUDIO_MODULE_REGISTRY: Record<StudioModuleId, StudioModuleDefiniti
     commitBudgetMs: 18,
     usesWebGpu: false,
     initialWeightsQ15: [1792, 1024, -768, 1280, 512, -384, 896, 256],
+    defaultPolicy: { ...BASE_POLICY },
+  },
+  qpus: {
+    id: 'qpus',
+    label: 'Quantum Hardware & Market',
+    displayName: 'Quantum Hardware & Market',
+    shortLabel: 'Hardware',
+    description: 'Google Willow, Sycamore, IBM, Quantinuum, IonQ, QuEra fleet, Pareto frontier & vendor onboarding',
+    commitBudgetMs: 18,
+    usesWebGpu: false,
+    initialWeightsQ15: [2240, 1152, -768, 1408, 704, -384, 960, 320],
     defaultPolicy: { ...BASE_POLICY },
   },
   mesh: {
@@ -172,6 +185,17 @@ export const STUDIO_MODULE_REGISTRY: Record<StudioModuleId, StudioModuleDefiniti
     initialWeightsQ15: [1536, 640, -384, 896, 384, -192, 640, 128],
     defaultPolicy: { ...BASE_POLICY },
   },
+  kernels: {
+    id: 'kernels',
+    label: 'Kernels of Truth & Arena',
+    displayName: 'Kernels of Truth & Arena',
+    shortLabel: 'Kernels',
+    description: 'Verified frontier quantum breakthroughs, bounties, and kernel discovery leaderboard',
+    commitBudgetMs: 18,
+    usesWebGpu: false,
+    initialWeightsQ15: [1856, -768, 1280, 896, -384, 1024, 576, -192],
+    defaultPolicy: { ...BASE_POLICY },
+  },
   account: {
     id: 'account',
     label: 'Account & System Settings',
@@ -196,6 +220,7 @@ export const BACKEND_DOMAIN_LABELS: Record<BackendApiDomainId, { label: string; 
 export const MODULE_DISPLAY_NAMES: Record<JepaAnyModuleId, string> = {
   chat: STUDIO_MODULE_REGISTRY.chat.displayName,
   research: STUDIO_MODULE_REGISTRY.research.displayName,
+  qpus: STUDIO_MODULE_REGISTRY.qpus.displayName,
   mesh: STUDIO_MODULE_REGISTRY.mesh.displayName,
   neural: STUDIO_MODULE_REGISTRY.neural.displayName,
   overview: STUDIO_MODULE_REGISTRY.overview.displayName,
@@ -204,6 +229,7 @@ export const MODULE_DISPLAY_NAMES: Record<JepaAnyModuleId, string> = {
   sweeps: STUDIO_MODULE_REGISTRY.sweeps.displayName,
   audit: STUDIO_MODULE_REGISTRY.audit.displayName,
   releases: STUDIO_MODULE_REGISTRY.releases.displayName,
+  kernels: STUDIO_MODULE_REGISTRY.kernels.displayName,
   account: STUDIO_MODULE_REGISTRY.account.displayName,
   api_chat: BACKEND_DOMAIN_LABELS.api_chat.label,
   api_research: BACKEND_DOMAIN_LABELS.api_research.label,

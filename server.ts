@@ -53,7 +53,7 @@ const isProduction =
   !isDevCommand &&
   (process.env.NODE_ENV === 'production' ||
     process.env.npm_lifecycle_event === 'start' ||
-    hasDistBuild);
+    (Boolean(process.env.K_SERVICE) && hasDistBuild));
 if (isProduction) {
   // Security headers, billing signing checks and Express all key off NODE_ENV.
   process.env.NODE_ENV = 'production';

@@ -99,7 +99,22 @@ export const LEAP_GATER_KERNEL_REQUEST: ComputePipelineRequest = {
 webgpuPipelineCache.registerKernel(LEAP_GATER_KERNEL_REQUEST);
 
 // Canonical Q15 kernel lives in ./q15 (checked against Lean, Python, Rust); re-exported for existing callers.
-export { clampQ15, clampStepQ15, mixU32, mulQ15, Q15_HALF, Q15_MAX, Q15_MIN, quantizeQ15 } from './q15';
+export {
+  clampQ15,
+  clampQ15Big,
+  clampStepQ15,
+  clampStepQ15Big,
+  evaluateQ15Committee,
+  mixU32,
+  mulQ15,
+  mulQ15Big,
+  provedMaxResyncTicks,
+  Q15_HALF,
+  Q15_MAX,
+  Q15_MIN,
+  quantizeQ15,
+  selectCommitteeActiveSamples,
+} from './q15';
 import { applyResidual3, clampQ15, encodeResidual3, mixU32, Q15_MAX } from './q15';
 import type { UniverseLaws } from './universeGym';
 

@@ -500,9 +500,10 @@ export const StudioQirTelemetryModal: React.FC<StudioQirTelemetryModalProps> = (
                 <div className="flex items-center gap-1 rounded-md bg-white/[0.04] p-0.5">
                   {(
                     [
-                      { id: 'dd_zne', label: 'DD+ZNE' },
+                      { id: 'dd_zne', label: 'DD+ZNE (1,3,5)' },
                       { id: 'dd_only', label: 'DD XY4' },
-                      { id: 'zne_only', label: 'ZNE' },
+                      { id: 'zne_only', label: 'ZNE Fold' },
+                      { id: 'display_sharpening', label: 'Display Only' },
                     ] as Array<{ id: QirMitigationMode; label: string }>
                   ).map((m) => (
                     <button

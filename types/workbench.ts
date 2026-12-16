@@ -831,7 +831,8 @@ export type KnowledgeStudioStage =
   | 'article'
   | 'compiler'
   | 'army'
-  | 'rna';
+  | 'rna'
+  | 'chip';
 
 export interface ChatKnowledgeAttachment {
   kind: 'wiki' | 'report';
@@ -929,6 +930,7 @@ export interface WikiChatMessage {
 export type StudioModuleId =
   | 'chat'
   | 'research'
+  | 'qpus'
   | 'mesh'
   | 'neural'
   | 'overview'
@@ -937,6 +939,7 @@ export type StudioModuleId =
   | 'sweeps'
   | 'audit'
   | 'releases'
+  | 'kernels'
   | 'account';
 
 export type BackendApiDomainId =

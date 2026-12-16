@@ -4,6 +4,7 @@ import fs from 'fs';
 import path from 'path';
 import { getFirebaseUser, requireFirebaseUser } from './firebaseAuth.ts';
 import { applyScopedCors } from './security.ts';
+import { getPublishedWindowSigner, signSealedWindow } from './ed25519Chain.ts';
 import { jepaBatchClosedLoopCpu } from '../engine/q15.ts';
 
 const SHARD_MAX_DOMAINS = 1024;
@@ -44,6 +45,7 @@ export function createJepaShardRouter(
       wire_format: 'i32_v1',
       epistemic_mode: 'numerical_scan',
       tracked_domains: shardDomainLru.size,
+      published_window_signer_pubkey_hex: getPublishedWindowSigner().pubkeyHex,
     });
   });
 
@@ -54,6 +56,7 @@ export function createJepaShardRouter(
     res.setHeader('Cache-Control', 'no-store');
     res.json({
       ok: true,
+      publishedWindowSignerPubkeyHex: getPublishedWindowSigner().pubkeyHex,
       manifestLock: readJsonIfExists('manifest.lock.json'),
       leanGraph: readJsonIfExists('artifacts/lean_graph.json'),
       ledger: readJsonIfExists('artifacts/proof_and_scan_ledger.json'),
@@ -243,6 +246,11 @@ export function createJepaShardRouter(
       digestHex,
     ].join('|');
     const sealedWindowHash = crypto.createHash('sha256').update(sealInput, 'utf8').digest('hex');
+    const { signerPubkeyHex, windowSigHex } = signSealedWindow(
+      sealedWindowHash,
+      windowNonce,
+      domainHash,
+    );
 
     if (shardDomainLru.has(domainKey)) {
       shardDomainLru.delete(domainKey);
@@ -276,6 +284,8 @@ export function createJepaShardRouter(
       worst_target_q15: worstTargetQ15,
       digest_hex: digestHex,
       sealed_window_hash: sealedWindowHash,
+      signer_pubkey_hex: signerPubkeyHex,
+      window_sig_hex: windowSigHex,
     });
   });
 

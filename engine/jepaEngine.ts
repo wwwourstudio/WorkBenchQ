@@ -1,5 +1,5 @@
 import { CouplingRegime, GateEnvelope, QuantumSolverResult, TileFrame4D } from '../types/workbench';
-import { clampQ15 } from './hybridEngine';
+import { clampQ15 } from './q15';
 import { surpriseTargetIds } from './surpriseSpacetime';
 
 export const JEPA_LATENT_DIM = 8;

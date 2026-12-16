@@ -11,7 +11,7 @@ import type {
   ModuleTelemetryMetrics,
   StudioModuleId,
 } from '../types/workbench';
-import { clampQ15, mulQ15, Q15_MAX, Q15_MIN } from './hybridEngine';
+import { clampQ15, mulQ15, Q15_MAX, Q15_MIN, quantizeQ15 } from './q15';
 import { sha256HexSync } from './formalMath';
 import { webgpuPipelineCache } from './webgpuPipelineCache';
 import { createSecureId } from '../lib/cryptoRandom';
@@ -31,6 +31,7 @@ import {
   STUDIO_MODULE_IDS,
   STUDIO_MODULE_REGISTRY,
 } from './jepaModuleRegistry';
+import { hilbertJepaController } from './hilbertJepaController';
 
 const LOCAL_GENOME_KEY = 'wb_jepa_module_genome_v1';
 const LOCAL_RELEASES_KEY = 'wb_jepa_module_releases_v1';
@@ -666,14 +667,14 @@ class JepaModuleEvolutionController {
     const desc = STUDIO_MODULE_REGISTRY[mod.moduleId];
     const m = mod.metrics;
     return [
-      clampQ15((m.p95CommitMs / Math.max(1, desc.commitBudgetMs * 2)) * Q15_MAX, 0, Q15_MAX),
-      clampQ15((Math.max(0, m.avgFrameDeltaMs - 16.7) / 33.3) * Q15_MAX, 0, Q15_MAX),
-      clampQ15((m.droppedFrames / 20) * Q15_MAX, 0, Q15_MAX),
-      clampQ15((m.overflowEvents / 6) * Q15_MAX, 0, Q15_MAX),
-      clampQ15(((100 - m.gpuWarmHitRatePct) / 100) * Q15_MAX, 0, Q15_MAX),
-      clampQ15((m.sanitizerBlocks / 5) * Q15_MAX, 0, Q15_MAX),
-      clampQ15((m.errorBoundaryRecoveries / 3) * Q15_MAX, 0, Q15_MAX),
-      clampQ15((m.commitsCount > 0 ? Math.min(1, m.avgCommitMs / desc.commitBudgetMs) : 0.1) * Q15_MAX, 0, Q15_MAX),
+      quantizeQ15((m.p95CommitMs / Math.max(1, desc.commitBudgetMs * 2)) * Q15_MAX, 0, Q15_MAX),
+      quantizeQ15((Math.max(0, m.avgFrameDeltaMs - 16.7) / 33.3) * Q15_MAX, 0, Q15_MAX),
+      quantizeQ15((m.droppedFrames / 20) * Q15_MAX, 0, Q15_MAX),
+      quantizeQ15((m.overflowEvents / 6) * Q15_MAX, 0, Q15_MAX),
+      quantizeQ15(((100 - m.gpuWarmHitRatePct) / 100) * Q15_MAX, 0, Q15_MAX),
+      quantizeQ15((m.sanitizerBlocks / 5) * Q15_MAX, 0, Q15_MAX),
+      quantizeQ15((m.errorBoundaryRecoveries / 3) * Q15_MAX, 0, Q15_MAX),
+      quantizeQ15((m.commitsCount > 0 ? Math.min(1, m.avgCommitMs / desc.commitBudgetMs) : 0.1) * Q15_MAX, 0, Q15_MAX),
     ];
   }
 
@@ -1890,7 +1891,7 @@ class JepaModuleEvolutionController {
   async fetchBackendTelemetry(): Promise<void> {
     try {
       const res = await fetch('/api/evolution/telemetry', {
-        headers: { 'x-wb-session-id': getWorkbenchSessionId() },
+        headers: await buildApiHeaders(),
       });
       if (!res.ok) return;
       const data = (await res.json()) as BackendEvolutionSnapshot;
@@ -1903,7 +1904,22 @@ class JepaModuleEvolutionController {
     }
   }
 
-  async triggerBackendEvolutionCycle(): Promise<{ ok: boolean; error?: string; changesCount: number }> {
+  async triggerBackendEvolutionCycle(
+    options?: { force?: boolean },
+  ): Promise<{ ok: boolean; error?: string; changesCount: number; suppressedSilent?: boolean }> {
+    // Strict Free-Will-Only Gate: if Kill-Switch is active or no module shows unexpected deviation, emit 0 wire traffic.
+    const hilbertSnap = hilbertJepaController.getSnapshot();
+    if (!options?.force && hilbertSnap.killSwitchEngaged) {
+      return { ok: true, changesCount: 0, suppressedSilent: true };
+    }
+    const residualsQ15 = STUDIO_MODULE_IDS.map((id) => {
+      const m = this.modules[id];
+      return Math.abs(m.oodBeforeQ15 - m.oodAfterQ15) + (m.status === 'nominal' ? 0 : 256);
+    });
+    const gate = hilbertJepaController.shouldAllowFreeWillSubmission(residualsQ15);
+    if (!options?.force && !gate.allowed) {
+      return { ok: true, changesCount: 0, suppressedSilent: true };
+    }
     try {
       const prevCount = this.backendTelemetry?.recentChanges.length ?? 0;
       const res = await fetch('/api/evolution/cycle', {

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react';
+import { buildApiHeaders } from '../lib/authHeaders';
 import {
   AbBenchmarkComparison,
   CliRunSpec,
@@ -50,6 +51,7 @@ import {
   HybridGaterEngine,
   parsePromptToSpec,
 } from '../engine/hybridEngine';
+import { provedMaxResyncTicks } from '../engine/q15';
 import { computeAbBenchmark } from '../engine/compilerAndQec';
 import {
   autoDistillWeightsQ15,
@@ -228,6 +230,7 @@ import {
   UNIVERSAL_DOMAIN_SPECS,
   UniversalDomainId,
   verifySealedReceiptChain,
+  verifySealedReceiptChainEd25519,
 } from '../engine/agentJepaFabric';
 import {
   ArchitectureSolution,
@@ -457,7 +460,7 @@ class SimulationStore {
       ...baseEnvelope,
       epsQ15: 96,
       maxDeltaQ15: 384,
-      maxResyncTicks: 18,
+      maxResyncTicks: provedMaxResyncTicks(96, baseEnvelope.clampAlphaQ15 ?? 16384),
     };
     envelope.envelopeHash = computeEnvelopeHash(envelope);
     const regime: CouplingRegime = 'balanced';
@@ -1776,7 +1779,7 @@ class SimulationStore {
         regime: 'balanced',
         epsQ15: 96,
         maxDeltaQ15: 384,
-        maxResyncTicks: 18,
+        maxResyncTicks: provedMaxResyncTicks(96, 16384),
         presetId: vqePreset.id,
         hardwareLabel: '4D Regge Lattice · Trapped-Ion 32Q VQE Mesh',
       },
@@ -2458,9 +2461,10 @@ class SimulationStore {
             ? window.setTimeout(() => ctrl.abort(), 2200)
             : null;
         try {
+          const headers = await buildApiHeaders();
           const resp = await fetch('/api/qpu/probe', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers,
             body: JSON.stringify({ providerId }),
             signal: ctrl?.signal,
           });
@@ -3517,9 +3521,10 @@ class SimulationStore {
     try {
       let paths = opts.paths ?? [];
       let total = prev.totalIndexedFiles;
+      const apiHeaders = await buildApiHeaders();
       if (paths.length === 0) {
         const qs = new URLSearchParams({ kind: opts.kind ?? 'all', area: opts.area ?? 'all', limit: String(Math.min(20, opts.limit ?? 8)) });
-        const cat = (await (await fetch(`/api/openai-math/catalog?${qs}`)).json()) as { items?: Array<{ path: string }>; summary?: { totalLeanFiles: number }; error?: string };
+        const cat = (await (await fetch(`/api/openai-math/catalog?${qs}`, { headers: apiHeaders })).json()) as { items?: Array<{ path: string }>; summary?: { totalLeanFiles: number }; error?: string };
         if (!cat.items) throw new Error(cat.error ?? 'Catalog unavailable');
         paths = cat.items.map((i) => i.path);
         total = cat.summary?.totalLeanFiles ?? total;
@@ -3531,7 +3536,7 @@ class SimulationStore {
       let sorry = 0;
       const areas = new Set(prev.trainedAreas);
       for (const p of [...new Set(paths)].slice(0, 20)) {
-        const res = await fetch(`/api/openai-math/file?path=${encodeURIComponent(p)}`);
+        const res = await fetch(`/api/openai-math/file?path=${encodeURIComponent(p)}`, { headers: apiHeaders });
         if (!res.ok) continue;
         const f = (await res.json()) as { path: string; moduleName: string; area: string; sorryCount: number; declarations: unknown[]; q15TrajectoryMatrix: number[][] };
         for (let i = 0; i + 1 < f.q15TrajectoryMatrix.length; i++) frames.push({ stateQ15: f.q15TrajectoryMatrix[i], targetQ15: f.q15TrajectoryMatrix[i + 1] });
@@ -3629,9 +3634,10 @@ class SimulationStore {
     };
 
     try {
+      const headers = await buildApiHeaders();
       const resp = await fetch('/api/jepa-shard', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify(payload),
       });
       const json = (await resp.json()) as Record<string, unknown>;
@@ -3670,6 +3676,8 @@ class SimulationStore {
         weightsQ15: [...fabric.predK1Q15],
         source: 'express_shard_api',
         httpStatus: resp.status,
+        signerPubkeyHex: typeof json.signer_pubkey_hex === 'string' ? json.signer_pubkey_hex : undefined,
+        windowSigHex: typeof json.window_sig_hex === 'string' ? json.window_sig_hex : undefined,
       };
 
       const nextFabric: AgentJepaFabricState = {
@@ -3716,6 +3724,25 @@ class SimulationStore {
           : `Time-Travel Replay detected chain mismatch at nonce #${result.brokenAtNonce}`,
       },
     });
+    if (result.valid && fabric.receiptChain.some((r) => Boolean(r.windowSigHex))) {
+      void verifySealedReceiptChainEd25519(fabric.receiptChain).then((edResult) => {
+        const cur = this.state.agentJepaFabric;
+        if (cur.receiptChain.length !== fabric.receiptChain.length) return;
+        this.patch({
+          agentJepaFabric: {
+            ...cur,
+            lastReplayVerified: {
+              valid: edResult.valid,
+              checkedCount: edResult.checkedCount,
+              brokenAtNonce: edResult.brokenAtNonce,
+            },
+            lastShardSyncMessage: edResult.valid
+              ? `Time-Travel Replay verified ${edResult.checkedCount} SHA-256 windows (${edResult.signaturesVerified} Ed25519 signed)`
+              : `Time-Travel Replay rejected Ed25519 signature at nonce #${edResult.brokenAtNonce}`,
+          },
+        });
+      });
+    }
   };
 
   resetAgentJepaGenesis = (): void => {

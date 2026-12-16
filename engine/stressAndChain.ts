@@ -6,7 +6,8 @@ import {
   SealedWindowHeader,
   StepBatchReport,
 } from '../types/workbench';
-import { chainWindowHash, clampQ15 } from './hybridEngine';
+import { chainWindowHash } from './hybridEngine';
+import { clampQ15, mulQ15, quantizeQ15 } from './q15';
 
 export const DEFAULT_WEIGHTS_Q15 = [17039, 15728, 16384, 8192, 8192, 3277]; // ~[0.52, 0.48, 0.50, 0.25, 0.25, 0.10]
 
@@ -63,22 +64,23 @@ export async function runMonteCarloStressAsync(
       const trueDiv = Math.sqrt(x0 * x0 + x1 * x1 + x2 * x2) + 0.45 * Math.abs(x3 * x4);
       const isCritical = trueDiv >= 0.85;
 
-      // Q15 fixed-point linear dot product matching Stage 3 audit kernel
-      const xq0 = clampQ15(Math.round(x0 * 32768));
-      const xq1 = clampQ15(Math.round(x1 * 32768));
-      const xq2 = clampQ15(Math.round(x2 * 32768));
-      const xq3 = clampQ15(Math.round(x3 * 32768));
-      const xq4 = clampQ15(Math.round(x4 * 32768));
-      const xq5 = clampQ15(Math.round(x5 * 32768));
+      // Q15 fixed-point linear dot product using canonical rounded saturating mulQ15
+      const xq0 = quantizeQ15(x0 * 32768);
+      const xq1 = quantizeQ15(x1 * 32768);
+      const xq2 = quantizeQ15(x2 * 32768);
+      const xq3 = quantizeQ15(x3 * 32768);
+      const xq4 = quantizeQ15(x4 * 32768);
+      const xq5 = quantizeQ15(x5 * 32768);
 
-      const accQ30 =
-        xq0 * weightsQ15[0] +
-        xq1 * weightsQ15[1] +
-        xq2 * weightsQ15[2] +
-        xq3 * weightsQ15[3] +
-        xq4 * weightsQ15[4] +
-        xq5 * weightsQ15[5];
-      const predQ15 = clampQ15(accQ30 >> 15) / 32768.0;
+      const dotQ15 = clampQ15(
+        mulQ15(xq0, weightsQ15[0] ?? 0) +
+          mulQ15(xq1, weightsQ15[1] ?? 0) +
+          mulQ15(xq2, weightsQ15[2] ?? 0) +
+          mulQ15(xq3, weightsQ15[3] ?? 0) +
+          mulQ15(xq4, weightsQ15[4] ?? 0) +
+          mulQ15(xq5, weightsQ15[5] ?? 0),
+      );
+      const predQ15 = dotQ15 / 32768.0;
       const predDiv = Math.abs(predQ15) * 1.65;
 
       sqErrBaseline += trueDiv * trueDiv;

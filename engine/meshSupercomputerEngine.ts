@@ -6,7 +6,7 @@ import {
   PauliBasis,
   QuantumSolverResult,
 } from '../types/workbench';
-import { clampQ15, mixU32 } from './hybridEngine';
+import { clampQ15, mixU32, mulQ15 } from './q15';
 import { JEPA_AXIS_LABELS, JEPA_LATENT_DIM, JepaWorldModelState } from './jepaEngine';
 import {
   ComputePipelineRequest,
@@ -2370,8 +2370,8 @@ export async function dispatchSuperQpuWebGpuKernel(
     const synW = synBits * 640;
     const f0 = p?.latentVectorQ15[0] ?? 0;
     const f1 = p?.latentVectorQ15[1] ?? 0;
-    const coupledX = clampQ15(((f0 * w) >> 15) + synW, -32767, 32767);
-    const coupledY = clampQ15(((f1 * w) >> 15) - (synW >> 1), -32767, 32767);
+    const coupledX = clampQ15(mulQ15(f0, w) + synW, -32767, 32767);
+    const coupledY = clampQ15(mulQ15(f1, w) - (synW >> 1), -32767, 32767);
     const residual = Math.abs(coupledX - coupledY) + synW;
     cpuScores[i] = residual > epsQ15 ? residual : 0;
     digest = mixU32(digest, (coupledX ^ cpuScores[i]) >>> 0);

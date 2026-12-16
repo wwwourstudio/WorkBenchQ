@@ -33,6 +33,7 @@ import {
 } from '../engine/qpuCatalogAndPricing';
 import { evaluateLeanVerificationSuite, leanSuiteLabel } from '../engine/leanSpecs';
 import { ivlExpQ15 } from '../engine/formalMath';
+import { buildApiHeaders } from '../lib/authHeaders';
 import { getWorkbenchSessionId } from '../lib/sessionId';
 import { TopBar } from './TopBar';
 import { WorkspaceToolbar } from './WorkspaceToolbar';
@@ -305,6 +306,7 @@ export const ConnectedKnowledgeStudioTab: React.FC<{
         onShowToast={onShowToast}
         onBillTokenAction={onBillTokenAction}
         onLoadQasmToComposer={(qasm) => simulationStore.loadQasmToComposer(qasm, false)}
+        onApplyEnvelope={(patch) => simulationStore.updateEnvelope(patch)}
         chatMessages={chatMessages}
         chatStreaming={chatStreaming}
         onSendGroundedChat={onSendGroundedChat}
@@ -537,6 +539,9 @@ export const ConnectedQuantumHardwareTab: React.FC<{
   onDiscussInChat?: (attachment: ChatKnowledgeAttachment, prefillPrompt?: string) => void;
   onNavigateTab: (tab: NavTab) => void;
   onShowToast: (msg: string) => void;
+  requestedVendorFilter?: { vendor: string; seq: number } | null;
+  openListQpuSeq?: number;
+  onPreviewCustomSystemInMesh?: (previewSystem: QpuCatalogSystem) => void;
 }> = ({
   userProfile,
   isSignedIn,
@@ -552,6 +557,9 @@ export const ConnectedQuantumHardwareTab: React.FC<{
   onDiscussInChat,
   onNavigateTab,
   onShowToast,
+  requestedVendorFilter,
+  openListQpuSeq,
+  onPreviewCustomSystemInMesh,
 }) => {
   const localFleetNodes = useSimSelector((s) => s.localFleetNodes);
   const composerQasm = useSimSelector((s) => s.qasmSource);
@@ -656,11 +664,11 @@ export const ConnectedQuantumHardwareTab: React.FC<{
   }, []);
 
   const handleRefreshServerState = useCallback(async () => {
-    const sessionId = getWorkbenchSessionId();
     try {
+      const headers = await buildApiHeaders();
       const [provResp, ledgerResp] = await Promise.all([
-        fetch('/api/qpu/providers', { headers: { 'x-wb-session-id': sessionId } }),
-        fetch('/api/qpu/ledger', { headers: { 'x-wb-session-id': sessionId } }),
+        fetch('/api/qpu/providers', { headers }),
+        fetch('/api/qpu/ledger', { headers }),
       ]);
       if (provResp.ok) {
         const provData = (await provResp.json()) as {
@@ -743,6 +751,9 @@ export const ConnectedQuantumHardwareTab: React.FC<{
         onShowToast={onShowToast}
         composerQasm={composerQasm}
         composerShots={composerShots}
+        requestedVendorFilter={requestedVendorFilter}
+        openListQpuSeq={openListQpuSeq}
+        onPreviewCustomSystemInMesh={onPreviewCustomSystemInMesh}
       />
     </Suspense>
   );

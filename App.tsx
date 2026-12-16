@@ -167,9 +167,19 @@ import {
   useSimulationLifecycle,
 } from './store/simulationStore';
 import { jepaModuleEvolution } from './engine/jepaModuleEvolution';
+import {
+  hilbertJepaController,
+  type HilbertChannelInput,
+  type UniversalCommandStep,
+} from './engine/hilbertJepaController';
+import { STUDIO_MODULE_IDS } from './engine/jepaModuleRegistry';
+import { clampQ15, quantizeQ15 } from './engine/q15';
+import { proveWindow } from './engine/zeptoReceiptClient';
 import { JepaModuleShell, useJepaEvolutionSnapshot } from './components/JepaModuleShell';
-import { JepaInspectorDrawer } from './components/JepaInspectorDrawer';
+import { JepaInspectorDrawer, type JepaInspectorTab } from './components/JepaInspectorDrawer';
 import { JepaReleasesView } from './components/JepaReleasesView';
+import { GlobalJepaControlStrip } from './components/GlobalJepaControlStrip';
+import { JepaCommandConsoleModal } from './components/JepaCommandConsoleModal';
 import { lazyWithReload, setChunkResumeProvider, takeChunkResumeTab } from './lib/chunkReload.ts';
 import { onKernelDiscovered, type KernelDiscovery } from './services/kernelsService.ts';
 import { getLocalLlmSettings, localLlmLabel, rewriteWithLocalLlm } from './services/localLlm.ts';
@@ -394,14 +404,22 @@ export default function App() {
   const jepaSnapshot = useJepaEvolutionSnapshot();
   const [jepaDrawerOpen, setJepaDrawerOpen] = useState(false);
   const [jepaDrawerModuleId, setJepaDrawerModuleId] = useState<StudioModuleId>('chat');
+  const [jepaDrawerInitialTab, setJepaDrawerInitialTab] = useState<JepaInspectorTab>('telemetry');
+  const [jepaConsoleOpen, setJepaConsoleOpen] = useState(false);
+  const [requestedVendorFilter, setRequestedVendorFilter] = useState<{ vendor: string; seq: number } | null>(null);
+  const [openListQpuSeq, setOpenListQpuSeq] = useState(0);
   const [auditTabRequest, setAuditTabRequest] = useState<{ tab: AuditSubTab; seq: number } | null>(
     null,
   );
 
-  const openJepaInspector = useCallback((modId: StudioModuleId) => {
-    setJepaDrawerModuleId(modId);
-    setJepaDrawerOpen(true);
-  }, []);
+  const openJepaInspector = useCallback(
+    (modId: StudioModuleId, initialTab: JepaInspectorTab = 'telemetry') => {
+      setJepaDrawerModuleId(modId);
+      setJepaDrawerInitialTab(initialTab);
+      setJepaDrawerOpen(true);
+    },
+    [],
+  );
 
   // Boot simulation store lifecycle (16-tick warmup, visibility/tab scheduler, idle WebGPU probe)
   useSimulationLifecycle(userPrefs.autoPlaySimulation, showToast, openPricingModal);
@@ -697,17 +715,39 @@ export default function App() {
   const closeQpuWizard = useCallback(() => setQpuWizardOpen(false), []);
   const closeMeshModal = useCallback(() => setMeshModalOpen(false), []);
 
-  // Global Cmd/Ctrl + K shortcut
+  // Global keyboard shortcuts: Cmd/Ctrl+K (Palette), Cmd/Ctrl+J (Universal JEPA Chainer),
+  // Shift+Escape (Instant Kill-Switch), Cmd/Ctrl+Shift+Z (Undo Last JEPA Move)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+      const mod = e.metaKey || e.ctrlKey;
+      const key = e.key.toLowerCase();
+      if (mod && key === 'k') {
         e.preventDefault();
         setPaletteOpen((prev) => !prev);
+      } else if (mod && key === 'j') {
+        e.preventDefault();
+        setJepaConsoleOpen((prev) => !prev);
+      } else if (e.shiftKey && e.key === 'Escape') {
+        e.preventDefault();
+        const engaged = hilbertJepaController.toggleKillSwitch();
+        showToast(
+          engaged
+            ? 'JEPA Kill-Switch engaged — autopilot, chains, evolution, and Agent Army halted.'
+            : 'JEPA Autopilot resumed.',
+        );
+      } else if (mod && e.shiftKey && key === 'z') {
+        const tag = (e.target as HTMLElement | null)?.tagName?.toLowerCase();
+        if (tag === 'input' || tag === 'textarea') return;
+        const res = hilbertJepaController.undoLastMove();
+        if (res.ok) {
+          e.preventDefault();
+          showToast(res.message);
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  }, [showToast]);
 
   // Auth, Profile & Workspace Preferences handlers
   const handleUpdatePrefs = useCallback((patch: Partial<UserWorkspacePrefs>) => {
@@ -1483,13 +1523,561 @@ export default function App() {
     [firebaseUser, savedWorkspaces, showToast],
   );
 
+  const handlePreviewCustomQpuInMesh = useCallback(
+    (previewSystem: QpuCatalogSystem) => {
+      const ownerId = firebaseUser?.uid ?? 'local_session';
+      const operatorName = userProfile?.displayName ?? 'Partner Sandbox';
+      const winHash = simulationStore.getState().latestReport?.traceHash ?? '51545345314d565a';
+      const sandboxNode: ConnectedQpuNode = {
+        id: `node_${previewSystem.id}_${Date.now().toString(36)}`,
+        ownerId,
+        operatorName,
+        providerId: previewSystem.providerId,
+        providerName: `${previewSystem.vendorName} (Sandbox)`,
+        backendId: previewSystem.backendId,
+        modality: previewSystem.meshModality,
+        transportMode: 'browser_webgpu',
+        endpointUrl: 'sandbox://local-hilbert-mesh',
+        qubitCapacity: previewSystem.physicalQubits,
+        status: 'synced',
+        wgpuVerified: true,
+        measuredGpuUs: 24,
+        t1Us: previewSystem.t1Us,
+        gateErr2Q: previewSystem.twoQubitErrorPct / 100,
+        shotsAllocated: 1024,
+        shotsSavedByWgpu: 768,
+        lastWindowHash: winHash,
+        lastHeartbeatMs: Date.now(),
+        logicalParity: 0,
+      };
+      simulationStore.updateLocalFleetNodes((prev) => [sandboxNode, ...prev.slice(0, 7)]);
+      simulationStore.setActiveTab('mesh');
+      showToast(`Previewing ${previewSystem.name} (${previewSystem.physicalQubits}Q) inside local Hilbert mesh.`);
+    },
+    [firebaseUser?.uid, showToast, userProfile?.displayName],
+  );
+
+  // Build live Q15 complex Hilbert manifold inputs across active mesh nodes, entanglement cuts, circuit observables, and studio modules
+  const buildLiveHilbertChannels = useCallback((): HilbertChannelInput[] => {
+    const s = simulationStore.getState();
+    const evo = jepaModuleEvolution.getSnapshot();
+    const channels: HilbertChannelInput[] = [];
+
+    // 1. Quantum mesh node patches (Re = fidelity coherence, Im = syndrome defect / phase)
+    const patches = s.superQpuState.patches.slice(0, 8);
+    for (let i = 0; i < patches.length; i++) {
+      const p = patches[i];
+      const coherence = Math.max(0, Math.min(1, 1 - p.violatedCount / Math.max(4, p.dataQubitCount)));
+      const defectNorm = Math.max(-1, Math.min(1, (p.jepaDefectWeight - 0.15) * 0.5 + (p.logicalParity === 1 ? 0.2 : -0.05)));
+      channels.push({
+        id: `mesh_${p.nodeId}`,
+        kind: 'mesh_node',
+        label: p.backendId || p.providerName,
+        reQ15: quantizeQ15(coherence * 0.85),
+        imQ15: quantizeQ15(defectNorm * 0.6),
+      });
+    }
+
+    // 2. Cross-QPU entanglement cuts (Re = Bell fidelity cos(phase), Im = Bell fidelity sin(phase))
+    const cuts = s.superQpuState.cuts.slice(0, 6);
+    for (let i = 0; i < cuts.length; i++) {
+      const c = cuts[i];
+      const fid = Math.max(0, Math.min(1, c.bellFidelityPct / 100));
+      const phase = Number.isFinite(c.pulsePhase) ? c.pulsePhase : 0;
+      channels.push({
+        id: `cut_${c.id}`,
+        kind: 'entanglement_cut',
+        label: `${c.qasmGateLabel} (${c.logicalQubitA}↔${c.logicalQubitB})`,
+        reQ15: quantizeQ15(fid * Math.cos(phase) * 0.8),
+        imQ15: quantizeQ15(fid * Math.sin(phase) * 0.8),
+      });
+    }
+
+    // 3. Active quantum circuit observable (Re = <Z>, Im = normalized entropy)
+    const expZ = Math.max(-1, Math.min(1, s.solverResult.expectationZ ?? 0));
+    const topProb = s.solverResult.topBitstrings[0]?.probability ?? 0.5;
+    const entropyNorm = Math.max(-1, Math.min(1, (1 - topProb) * 0.8));
+    channels.push({
+      id: 'circuit_observable',
+      kind: 'circuit',
+      label: `Circuit ${s.selectedPresetId}`,
+      reQ15: quantizeQ15(expZ * 0.85),
+      imQ15: quantizeQ15(entropyNorm),
+    });
+
+    // 4. Studio module telemetry channels (active module + key compute studios)
+    const trackedModules: StudioModuleId[] = [
+      'chat',
+      'qpus',
+      'mesh',
+      'compiler',
+      'viewport',
+      'neural',
+      'audit',
+      'kernels',
+    ];
+    for (const modId of trackedModules) {
+      const m = evo.modules[modId];
+      if (!m) continue;
+      const loadNorm = Math.min(0.9, m.metrics.p95CommitMs / 80);
+      const oodNorm = clampQ15(m.oodAfterQ15 - m.oodBeforeQ15, -4096, 4096);
+      channels.push({
+        id: `studio_${modId}`,
+        kind: 'studio',
+        label: `Studio ${modId}`,
+        reQ15: quantizeQ15(0.75 - loadNorm * 0.5),
+        imQ15: oodNorm,
+      });
+    }
+
+    return channels;
+  }, []);
+
+  // Register Universal Cross-App Command Bus, Atomic Kill-Switch, Autopilot Remediation, and Groth16 ZK Sealing
+  useEffect(() => {
+    const resolveActiveModuleId = (): StudioModuleId => {
+      const tab = simulationStore.getState().activeTab;
+      if (tab === 'research') return 'overview';
+      return (STUDIO_MODULE_IDS.includes(tab as StudioModuleId) ? tab : 'chat') as StudioModuleId;
+    };
+
+    hilbertJepaController.registerCallbacks({
+      executeCommand: async (step: UniversalCommandStep) => {
+        const s = simulationStore.getState();
+        const prevTab = s.activeTab;
+
+        switch (step.command) {
+          case 'nav_tab': {
+            const target = step.targetTab ?? 'chat';
+            if (target !== 'account' || userProfile || firebaseUser) {
+              handleSelectTab(target);
+            }
+            return {
+              summary: `Opened ${target}`,
+              undo: () => handleSelectTab(prevTab),
+            };
+          }
+
+          case 'select_google_willow_fleet':
+          case 'filter_vendor_google': {
+            handleSelectTab('qpus');
+            setRequestedVendorFilter({ vendor: 'Google Quantum AI', seq: Date.now() });
+            return {
+              summary: 'Filtered Hardware Catalog to all 8 Google Quantum AI processors',
+              undo: () => {
+                setRequestedVendorFilter({ vendor: 'all', seq: Date.now() });
+                handleSelectTab(prevTab);
+              },
+            };
+          }
+
+          case 'deploy_google_willow_mesh': {
+            const prevNodes = [...s.localFleetNodes];
+            const willowSystems = QPU_CATALOG_SYSTEMS.filter(
+              (sys) => sys.id === 'google_willow_105q' || sys.id === 'google_willow_72q',
+            );
+            if (willowSystems.length > 0) {
+              await handleDeploySelectionToMesh(willowSystems, null, 'mesh');
+            }
+            return {
+              summary: 'Deployed Google Willow 105Q + Willow 72Q to live Multi-QPU Mesh',
+              undo: () => {
+                simulationStore.updateLocalFleetNodes(() => prevNodes);
+                handleSelectTab(prevTab);
+              },
+            };
+          }
+
+          case 'open_list_qpu_form': {
+            handleSelectTab('qpus');
+            setOpenListQpuSeq((n) => n + 1);
+            return {
+              summary: 'Opened live-benchmarked List Your QPU onboarding form',
+              undo: () => handleSelectTab(prevTab),
+            };
+          }
+
+          case 'stabilize_hilbert_mesh': {
+            const prevDecoder = s.superQpuState.decoderMode;
+            const prevEnv = { ...s.envelope };
+            const nextEps = Math.min(prevEnv.epsQ15, 128);
+            simulationStore.setMeshDecoderMode('jepa');
+            simulationStore.updateEnvelope({ epsQ15: nextEps });
+            hilbertJepaController.setEnvelope(nextEps, prevEnv.maxDeltaQ15);
+            const activeFleet = activeMesh ? meshNodesRef.current : s.localFleetNodes;
+            void simulationStore.syncAllOnlineSuperQpu(activeFleet, {
+              activeMesh,
+              uid: firebaseUser?.uid,
+              displayName: userProfile?.displayName,
+            });
+            return {
+              summary: `Stabilized Hilbert mesh (JEPA decoder · ε=${nextEps} Q15)`,
+              undo: () => {
+                simulationStore.setMeshDecoderMode(prevDecoder);
+                simulationStore.updateEnvelope(prevEnv);
+                hilbertJepaController.setEnvelope(prevEnv.epsQ15, prevEnv.maxDeltaQ15);
+              },
+            };
+          }
+
+          case 'inject_freewill_anomaly': {
+            hilbertJepaController.injectUnexpectedMove(2);
+            simulationStore.injectFreeWillAnomaly();
+            hilbertJepaController.evaluateHilbertState(
+              buildLiveHilbertChannels(),
+              'manual_freewill_injection',
+            );
+            return {
+              summary: 'Injected unexpected free-will Hilbert perturbation (> ε)',
+            };
+          }
+
+          case 'set_mesh_decoder_jepa': {
+            const prevDecoder = s.superQpuState.decoderMode;
+            simulationStore.setMeshDecoderMode('jepa');
+            return {
+              summary: 'Switched Mesh QEC decoder to Q15 JEPA',
+              undo: () => simulationStore.setMeshDecoderMode(prevDecoder),
+            };
+          }
+
+          case 'calibrate_mesh_drift': {
+            const prevDrift = s.driftIntensity;
+            simulationStore.setDriftIntensity(0.08);
+            simulationStore.setMeshDecoderMode('jepa');
+            return {
+              summary: 'Recalibrated mesh drift intensity to 0.08',
+              undo: () => simulationStore.setDriftIntensity(prevDrift),
+            };
+          }
+
+          case 'dispatch_mesh_run': {
+            const activeFleet = activeMesh ? meshNodesRef.current : s.localFleetNodes;
+            await simulationStore.dispatchDistributedRun(activeFleet, activeMesh, firebaseUser?.uid);
+            return { summary: 'Dispatched distributed Multi-QPU Mesh run' };
+          }
+
+          case 'open_qpu_wizard': {
+            setQpuWizardOpen(true);
+            return {
+              summary: 'Opened QPU Connect Wizard',
+              undo: () => setQpuWizardOpen(false),
+            };
+          }
+
+          case 'open_mesh_sync': {
+            setMeshModalOpen(true);
+            return {
+              summary: 'Opened Multi-QPU Online Sync modal',
+              undo: () => setMeshModalOpen(false),
+            };
+          }
+
+          case 'set_envelope': {
+            const prevEnv = { ...s.envelope };
+            const p = step.params ?? {};
+            const patch: Partial<typeof prevEnv> = {};
+            if (typeof p.epsQ15 === 'number') patch.epsQ15 = p.epsQ15;
+            if (typeof p.maxDeltaQ15 === 'number') patch.maxDeltaQ15 = p.maxDeltaQ15;
+            if (typeof p.maxResyncTicks === 'number') patch.maxResyncTicks = p.maxResyncTicks;
+            simulationStore.updateEnvelope(patch);
+            hilbertJepaController.setEnvelope(
+              patch.epsQ15 ?? prevEnv.epsQ15,
+              patch.maxDeltaQ15 ?? prevEnv.maxDeltaQ15,
+            );
+            return {
+              summary: `Updated Q15 envelope (ε=${patch.epsQ15 ?? prevEnv.epsQ15})`,
+              undo: () => {
+                simulationStore.updateEnvelope(prevEnv);
+                hilbertJepaController.setEnvelope(prevEnv.epsQ15, prevEnv.maxDeltaQ15);
+              },
+            };
+          }
+
+          case 'select_preset': {
+            const prevPreset = s.selectedPresetId;
+            const presetId =
+              typeof step.params?.presetId === 'string' ? step.params.presetId : 'surface_qec_d3';
+            simulationStore.selectPreset(presetId);
+            if (step.targetTab) handleSelectTab(step.targetTab);
+            return {
+              summary: `Loaded circuit preset ${presetId}`,
+              undo: () => {
+                simulationStore.selectPreset(prevPreset);
+                handleSelectTab(prevTab);
+              },
+            };
+          }
+
+          case 'toggle_sim_play': {
+            const prevPlay = s.isPlaying;
+            simulationStore.togglePlay();
+            return {
+              summary: prevPlay ? 'Paused simulation tick loop' : 'Resumed simulation tick loop',
+              undo: () => simulationStore.setIsPlaying(prevPlay),
+            };
+          }
+
+          case 'step_sim_once': {
+            await simulationStore.executeSingleTick();
+            return { summary: 'Stepped simulation 1 Q15 tick' };
+          }
+
+          case 'toggle_view_3d': {
+            setViewMode3D((v) => !v);
+            return {
+              summary: 'Toggled 3D Regge viewport mode',
+              undo: () => setViewMode3D((v) => !v),
+            };
+          }
+
+          case 'run_stress_audit': {
+            setAuditTabRequest({ tab: 'stress', seq: Date.now() });
+            handleSelectTab('audit');
+            void simulationStore.runStressTest();
+            return {
+              summary: 'Launched 200k heavy-tail Lean 4 stress audit',
+              undo: () => handleSelectTab(prevTab),
+            };
+          }
+
+          case 'open_formal_proofs': {
+            setAuditTabRequest({ tab: 'proofs', seq: Date.now() });
+            handleSelectTab('audit');
+            return {
+              summary: 'Opened Lean 4 Formal Proof Graph',
+              undo: () => handleSelectTab(prevTab),
+            };
+          }
+
+          case 'enqueue_agent_proof': {
+            agentArmyRunner.enqueue({
+              topic: 'Hilbert-Space Q15 Free-Will 3-Bit Residual Convergence',
+              domain: 'q15_core',
+              reason: 'Queued by Universal JEPA Command Bus',
+              priority: 'high',
+              source: 'manual',
+            });
+            void agentArmyRunner.runNext();
+            return {
+              summary: 'Queued & started Agent Army Lean 4 proof mission',
+              undo: () => agentArmyRunner.cancelRunning(),
+            };
+          }
+
+          case 'pause_agent_army': {
+            const prevCadence = agentArmyRunner.getSnapshot().queue.cadence;
+            agentArmyRunner.cancelRunning();
+            agentArmyRunner.setCadence('off');
+            return {
+              summary: 'Paused Agent Army campaign queue',
+              undo: () => agentArmyRunner.setCadence(prevCadence),
+            };
+          }
+
+          case 'evolve_active_module': {
+            const modId = resolveActiveModuleId();
+            const res = jepaModuleEvolution.runManualEvolutionCycle(modId);
+            return {
+              summary: res.release
+                ? `Evolved ${modId} (${res.release.versionLabel})`
+                : `${modId} already nominal (0 changes)`,
+              undo: () => {
+                jepaModuleEvolution.rollbackModuleGeneration(modId);
+              },
+            };
+          }
+
+          case 'seal_zepto_checkpoint': {
+            const frame = hilbertJepaController.evaluateHilbertState(
+              buildLiveHilbertChannels(),
+              'manual_3bit_checkpoint',
+              true,
+            );
+            return {
+              summary: frame
+                ? `Saved 3-bit Zeptoverse checkpoint #${frame.seq} (${frame.emittedCount} codes · ${frame.zeptoWireBytes}B)`
+                : '0 unexpected deltas — Hilbert state is 100% predicted (0 bytes written)',
+            };
+          }
+
+          case 'seal_groth16_receipt': {
+            const outcome = await hilbertJepaController.sealGroth16Receipt();
+            return { summary: outcome.message };
+          }
+
+          case 'toggle_rhythm_silencing': {
+            const prev = hilbertJepaController.getSnapshot().rhythmSilencingEnabled;
+            hilbertJepaController.setRhythmSilencing(!prev);
+            return {
+              summary: !prev
+                ? 'Enabled periodic rhythm-prior drift silencing'
+                : 'Disabled rhythm-prior silencing',
+              undo: () => hilbertJepaController.setRhythmSilencing(prev),
+            };
+          }
+
+          case 'auto_configure_mesh': {
+            const prevEnv = { ...s.envelope };
+            const prevModality = s.modality;
+            const p = step.params ?? {};
+            simulationStore.autoConfigureByJepa(
+              {
+                modality: p.modality as ModalityKind | undefined,
+                tileCount: typeof p.activeTiles === 'number' ? p.activeTiles : undefined,
+                regime: p.regime as typeof s.regime | undefined,
+                epsQ15: typeof p.epsQ15 === 'number' ? p.epsQ15 : undefined,
+                maxDeltaQ15: typeof p.maxDeltaQ15 === 'number' ? p.maxDeltaQ15 : undefined,
+                maxResyncTicks: typeof p.maxResyncTicks === 'number' ? p.maxResyncTicks : undefined,
+                presetId: typeof p.presetId === 'string' ? p.presetId : undefined,
+                hardwareLabel: typeof p.hardwareLabel === 'string' ? p.hardwareLabel : undefined,
+              },
+              userProfile,
+            );
+            return {
+              summary: 'Auto-configured workspace & mesh via JEPA',
+              undo: () => {
+                simulationStore.updateEnvelope(prevEnv);
+                simulationStore.setModality(prevModality);
+              },
+            };
+          }
+
+          default:
+            return { summary: `Executed ${step.label}` };
+        }
+      },
+
+      onKillSwitch: (engaged: boolean) => {
+        jepaModuleEvolution.setGlobalAutoEvolve(!engaged);
+        if (engaged) {
+          agentArmyRunner.cancelRunning();
+          agentArmyRunner.setCadence('off');
+          simulationStore.setIsPlaying(false);
+        }
+      },
+
+      onAutopilotAnomaly: async (reason, kind) => {
+        const s = simulationStore.getState();
+        if (kind === 'mesh_node' || kind === 'entanglement_cut') {
+          const prevDecoder = s.superQpuState.decoderMode;
+          simulationStore.setMeshDecoderMode('jepa');
+          const activeFleet = activeMesh ? meshNodesRef.current : s.localFleetNodes;
+          void simulationStore.syncAllOnlineSuperQpu(activeFleet, {
+            activeMesh,
+            uid: firebaseUser?.uid,
+            displayName: userProfile?.displayName,
+          });
+          return {
+            summary: `Autopilot stabilized mesh (${reason})`,
+            undo: () => simulationStore.setMeshDecoderMode(prevDecoder),
+          };
+        }
+        if (kind === 'circuit') {
+          const prevGate = s.qirNoiseGateEnabled;
+          simulationStore.setQirNoiseGateEnabled(true);
+          return {
+            summary: `Autopilot engaged QIR noise gate (${reason})`,
+            undo: () => simulationStore.setQirNoiseGateEnabled(prevGate),
+          };
+        }
+        const modId = resolveActiveModuleId();
+        jepaModuleEvolution.runManualEvolutionCycle(modId);
+        return {
+          summary: `Autopilot tuned ${modId} (${reason})`,
+          undo: () => {
+            jepaModuleEvolution.rollbackModuleGeneration(modId);
+          },
+        };
+      },
+
+      onSealGroth16Window: async (seq, env, transitions) => {
+        const res = await proveWindow(
+          seq,
+          { epsQ15: env.epsQ15, maxDeltaQ15: env.maxDeltaQ15 },
+          transitions,
+        );
+        const mappedStatus: 'verified' | 'rejected' | 'unavailable' =
+          res.snarkStatus === 'verified'
+            ? 'verified'
+            : res.snarkStatus === 'rejected'
+              ? 'rejected'
+              : 'unavailable';
+        return {
+          status: mappedStatus,
+          note: res.snarkNote,
+          latencyMs: res.proofLatencyMs,
+        };
+      },
+    });
+
+    return () => hilbertJepaController.registerCallbacks(null);
+  }, [
+    activeMesh,
+    buildLiveHilbertChannels,
+    firebaseUser,
+    handleDeploySelectionToMesh,
+    handleSelectTab,
+    userProfile,
+  ]);
+
+  // Continuous Hilbert-Space Manifold Predictor Loop (100% silent on expected ticks; emits ONLY free-will 3-bit frames)
+  useEffect(() => {
+    const runEval = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      const frame = hilbertJepaController.evaluateHilbertState(
+        buildLiveHilbertChannels(),
+        'workspace_hilbert_tick',
+      );
+      // Strict Free-Will-Only Wire Submission: zero network requests unless an unexpected 3-bit frame was produced
+      if (frame && frame.emittedCount > 0 && firebaseUser && accountVerified) {
+        void (async () => {
+          try {
+            const headers = await buildApiHeaders();
+            await fetch('/api/evolution/freewill', {
+              method: 'POST',
+              headers,
+              body: JSON.stringify({
+                frameId: frame.id,
+                seq: frame.seq,
+                tick: frame.tick,
+                epsQ15: frame.epsQ15,
+                maxDeltaQ15: frame.maxDeltaQ15,
+                emittedCount: frame.emittedCount,
+                silentCount: frame.silentCount,
+                zeptoWireBytes: frame.zeptoWireBytes,
+                hilbertFidelityPct: frame.hilbertFidelityPct,
+                digestHex: frame.digestHex,
+                sparseIdx: frame.sparseIdx,
+                packedCodesB64: frame.packedCodesB64,
+                causalTag: frame.causalTag,
+              }),
+            });
+          } catch {
+            // Non-blocking: local 3-bit vault already persisted the unexpected frame
+          }
+        })();
+      }
+    };
+
+    runEval();
+    const timer = window.setInterval(runEval, 2000);
+    return () => window.clearInterval(timer);
+  }, [accountVerified, buildLiveHilbertChannels, firebaseUser]);
+
+  // Route Chat directives through the Unified JEPA Command Bus so Chat actions share the Undo Trail
   const applyChatAction = useCallback(
     (action: ParsedWorkBenchAction) => {
+      const steps: UniversalCommandStep[] = [];
       if (action.type === 'auto_configure_mesh') {
-        simulationStore.autoConfigureByJepa(
-          {
+        steps.push({
+          id: `chat_auto_${Date.now()}`,
+          command: 'auto_configure_mesh',
+          label: 'Auto-Configure Mesh (Chat)',
+          detail: action.hardwareLabel ?? 'JEPA chat recommendation',
+          params: {
             modality: action.modality,
-            tileCount: action.activeTiles,
+            activeTiles: action.activeTiles,
             regime: action.regime,
             epsQ15: action.epsQ15,
             maxDeltaQ15: action.maxDeltaQ15,
@@ -1497,28 +2085,56 @@ export default function App() {
             presetId: action.presetId,
             hardwareLabel: action.hardwareLabel,
           },
-          userProfile,
-        );
+        });
       } else if (action.type === 'set_envelope') {
-        simulationStore.updateEnvelope({
-          ...(typeof action.epsQ15 === 'number' ? { epsQ15: action.epsQ15 } : {}),
-          ...(typeof action.maxDeltaQ15 === 'number' ? { maxDeltaQ15: action.maxDeltaQ15 } : {}),
-          ...(typeof action.maxResyncTicks === 'number' ? { maxResyncTicks: action.maxResyncTicks } : {}),
+        steps.push({
+          id: `chat_env_${Date.now()}`,
+          command: 'set_envelope',
+          label: 'Update Q15 Envelope (Chat)',
+          detail: 'Chat envelope directive',
+          params: {
+            ...(typeof action.epsQ15 === 'number' ? { epsQ15: action.epsQ15 } : {}),
+            ...(typeof action.maxDeltaQ15 === 'number' ? { maxDeltaQ15: action.maxDeltaQ15 } : {}),
+            ...(typeof action.maxResyncTicks === 'number' ? { maxResyncTicks: action.maxResyncTicks } : {}),
+          },
         });
       } else if (action.type === 'select_preset' && action.presetId) {
-        simulationStore.selectPreset(action.presetId);
+        steps.push({
+          id: `chat_preset_${Date.now()}`,
+          command: 'select_preset',
+          label: `Select ${action.presetId} (Chat)`,
+          detail: 'Chat circuit directive',
+          params: { presetId: action.presetId },
+        });
       } else if (action.type === 'navigate' && action.tab && VALID_NAV_TABS.has(action.tab)) {
-        if (action.tab !== 'account' || userProfile || firebaseUser) {
-          simulationStore.setActiveTab(action.tab);
-        }
+        steps.push({
+          id: `chat_nav_${Date.now()}`,
+          command: 'nav_tab',
+          label: `Go to ${action.tab} (Chat)`,
+          detail: 'Chat navigation directive',
+          targetTab: action.tab,
+        });
       } else if (action.type === 'run_stress') {
-        setAuditTabRequest({ tab: 'stress', seq: Date.now() });
-        void simulationStore.runStressTest();
+        steps.push({
+          id: `chat_stress_${Date.now()}`,
+          command: 'run_stress_audit',
+          label: 'Run 200k Stress Audit (Chat)',
+          detail: 'Chat stress directive',
+          targetTab: 'audit',
+        });
       } else if (action.type === 'open_qpu_connect') {
-        setQpuWizardOpen(true);
+        steps.push({
+          id: `chat_qpu_${Date.now()}`,
+          command: 'open_qpu_wizard',
+          label: 'Open QPU Connect (Chat)',
+          detail: 'Chat QPU connect directive',
+        });
+      }
+      if (steps.length > 0) {
+        void hilbertJepaController.executeCommandChain(steps[0].label, steps, 'chat');
       }
     },
-    [firebaseUser, userProfile],
+    [],
   );
 
   const handleCompleteQpuHandshake = useCallback(
@@ -2729,6 +3345,19 @@ export default function App() {
             isFullHeightStudio ? 'min-h-0' : ''
           }`}
         >
+          <GlobalJepaControlStrip
+            onOpenCommandConsole={() => setJepaConsoleOpen(true)}
+            onOpenHilbertInspector={() => {
+              const currentMod: StudioModuleId =
+                activeTab === 'research'
+                  ? 'overview'
+                  : (STUDIO_MODULE_IDS.includes(activeTab as StudioModuleId)
+                      ? (activeTab as StudioModuleId)
+                      : 'chat');
+              openJepaInspector(currentMod, 'hilbert');
+            }}
+            onShowToast={showToast}
+          />
           <main
             className={`flex-1 min-w-0 ${
               isFullHeightStudio
@@ -2805,43 +3434,49 @@ export default function App() {
             )}
 
             {activeTab === 'kernels' && (
-              <Suspense fallback={null}>
-                <KernelsOfTruthView
-                  isSignedIn={Boolean(firebaseUser)}
-                  displayName={userProfile?.displayName?.trim() || firebaseUser?.displayName?.trim() || null}
-                  focusKernelId={focusKernelId}
-                  onOpenAudit={() => handleSelectTab('audit')}
-                  onLoadRegime={(k) => {
-                    const env = k.proof.envelope;
-                    if (!env) return;
-                    simulationStore.updateEnvelope({ epsQ15: env.epsQ15, maxDeltaQ15: env.maxDeltaQ15 });
-                    handleSelectTab('viewport');
-                    showToast(
-                      `Loaded “${k.title}”: envelope ε=${env.epsQ15}, m=${env.maxDeltaQ15}${typeof k.proof.silentPct === 'number' ? `, proven ${k.proof.silentPct}% silent` : ''}.`,
-                    );
-                  }}
-                  onHunt={(k) => {
-                    if (k.target) {
-                      simulationStore.updateEnvelope({
-                        epsQ15: k.target.maxEpsQ15,
-                        ...(k.target.maxDeltaQ15 !== undefined ? { maxDeltaQ15: k.target.maxDeltaQ15 } : {}),
-                      });
-                    }
-                    handleSelectTab('viewport');
-                    showToast(
-                      k.target
-                        ? `Hunting “${k.title}”: envelope set to ε=${k.target.maxEpsQ15}${k.target.maxDeltaQ15 !== undefined ? `, m=${k.target.maxDeltaQ15}` : ''}. Matching windows appear as candidates in Kernels of Truth.`
-                        : `Hunting “${k.title}”.`,
-                    );
-                  }}
-                  onRequireAuth={(reason) => {
-                    setAuthReason(reason);
-                    setAuthModalMode('signin');
-                    setAuthModalOpen(true);
-                  }}
-                  onLaunchMasteryCapability={handleLaunchMasteryCapability}
-                />
-              </Suspense>
+              <JepaModuleShell
+                moduleId="kernels"
+                onOpenInspector={openJepaInspector}
+                onOpenReleases={() => handleSelectTab('releases')}
+              >
+                <Suspense fallback={null}>
+                  <KernelsOfTruthView
+                    isSignedIn={Boolean(firebaseUser)}
+                    displayName={userProfile?.displayName?.trim() || firebaseUser?.displayName?.trim() || null}
+                    focusKernelId={focusKernelId}
+                    onOpenAudit={() => handleSelectTab('audit')}
+                    onLoadRegime={(k) => {
+                      const env = k.proof.envelope;
+                      if (!env) return;
+                      simulationStore.updateEnvelope({ epsQ15: env.epsQ15, maxDeltaQ15: env.maxDeltaQ15 });
+                      handleSelectTab('viewport');
+                      showToast(
+                        `Loaded “${k.title}”: envelope ε=${env.epsQ15}, m=${env.maxDeltaQ15}${typeof k.proof.silentPct === 'number' ? `, proven ${k.proof.silentPct}% silent` : ''}.`,
+                      );
+                    }}
+                    onHunt={(k) => {
+                      if (k.target) {
+                        simulationStore.updateEnvelope({
+                          epsQ15: k.target.maxEpsQ15,
+                          ...(k.target.maxDeltaQ15 !== undefined ? { maxDeltaQ15: k.target.maxDeltaQ15 } : {}),
+                        });
+                      }
+                      handleSelectTab('viewport');
+                      showToast(
+                        k.target
+                          ? `Hunting “${k.title}”: envelope set to ε=${k.target.maxEpsQ15}${k.target.maxDeltaQ15 !== undefined ? `, m=${k.target.maxDeltaQ15}` : ''}. Matching windows appear as candidates in Kernels of Truth.`
+                          : `Hunting “${k.title}”.`,
+                      );
+                    }}
+                    onRequireAuth={(reason) => {
+                      setAuthReason(reason);
+                      setAuthModalMode('signin');
+                      setAuthModalOpen(true);
+                    }}
+                    onLaunchMasteryCapability={handleLaunchMasteryCapability}
+                  />
+                </Suspense>
+              </JepaModuleShell>
             )}
 
             {activeTab === 'account' && (
@@ -2897,7 +3532,7 @@ export default function App() {
               >
                 {activeTab === 'qpus' && (
                   <JepaModuleShell
-                    moduleId="mesh"
+                    moduleId="qpus"
                     onOpenInspector={openJepaInspector}
                     onOpenReleases={() => handleSelectTab('releases')}
                   >
@@ -2920,6 +3555,9 @@ export default function App() {
                       onDiscussInChat={handleOpenChatWithAttachment}
                       onNavigateTab={handleSelectTab}
                       onShowToast={showToast}
+                      requestedVendorFilter={requestedVendorFilter}
+                      openListQpuSeq={openListQpuSeq}
+                      onPreviewCustomSystemInMesh={handlePreviewCustomQpuInMesh}
                     />
                   </JepaModuleShell>
                 )}
@@ -3227,11 +3865,22 @@ export default function App() {
         />
       )}
 
+      <JepaCommandConsoleModal
+        open={jepaConsoleOpen}
+        onClose={() => setJepaConsoleOpen(false)}
+        onShowToast={showToast}
+      />
+
       <JepaInspectorDrawer
         open={jepaDrawerOpen}
         moduleId={jepaDrawerModuleId}
+        initialView={jepaDrawerInitialTab}
         onSelectModule={setJepaDrawerModuleId}
         onNavigateModule={handleNavigateModule}
+        onOpenCommandConsole={() => {
+          setJepaDrawerOpen(false);
+          setJepaConsoleOpen(true);
+        }}
         onClose={() => setJepaDrawerOpen(false)}
         onOpenReleases={() => handleSelectTab('releases')}
       />

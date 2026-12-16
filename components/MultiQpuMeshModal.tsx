@@ -24,6 +24,7 @@ import { useNodeTelemetryFlashes } from '../hooks/useNodeTelemetryFlashes';
 import { QPU_SYSTEM_BY_ID } from '../engine/qpuCatalogAndPricing';
 import { summarizeHoldings, systemIdForBackend } from '../engine/qpuMarket';
 import { useQpuMarket } from '../store/qpuMarketStore';
+import { buildApiHeaders } from '../lib/authHeaders';
 
 interface MultiQpuMeshModalProps {
   open: boolean;
@@ -221,9 +222,10 @@ export const MultiQpuMeshModal: React.FC<MultiQpuMeshModalProps> = ({
     setPingingNodeId(node.id);
     const t0 = performance.now();
     try {
+      const headers = await buildApiHeaders();
       const resp = await fetch('/api/qpu/probe', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({ providerId: node.providerId }),
       });
       const data = (await resp.json()) as {

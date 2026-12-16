@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Activity,
-  ArrowUpRight,
   BookOpen,
   Camera,
   CheckCircle2,
@@ -10,7 +9,6 @@ import {
   Crosshair,
   Flame,
   GitBranch,
-  HelpCircle,
   Layers,
   Maximize2,
   MessageSquare,
@@ -365,7 +363,7 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
         {
           id: 'total_ms',
           label: 'Dispatch',
-          color: '#38BDF8',
+          color: '#CBD5E1',
           unit: ' ms',
           values: telemetryWindow.map((h) => Number((h.executionUs / 1000).toFixed(3))),
           areaFill: true,
@@ -629,7 +627,7 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
             <span aria-hidden="true" className="text-white/20">·</span>
             <span className="font-mono text-[#D6DAE6]">{activeModalityMeta.label}</span>
             <span aria-hidden="true" className="text-white/20">·</span>
-            <span className={!forceCpu && backend === 'webgpu' ? 'font-mono text-cyan-300' : 'font-mono text-[#9BA4BA]'}>
+            <span className={!forceCpu && backend === 'webgpu' ? 'font-mono text-emerald-400' : 'font-mono text-[#9BA4BA]'}>
               {forceCpu ? 'CPU parity' : backend === 'webgpu' ? 'WebGPU' : 'CPU'}
             </span>
             {fleetOnlineCount > 0 && (
@@ -649,21 +647,6 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
           <>
             <button
               type="button"
-              onClick={() => toggleGuide()}
-              aria-expanded={showGuide}
-              className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium whitespace-nowrap transition-colors ${
-                showGuide
-                  ? 'border-[#ff4d00]/55 bg-[#ff4d00]/16 text-white'
-                  : 'border-white/[0.12] bg-white/[0.04] text-[#D6DAE6] hover:border-white/25 hover:text-white'
-              }`}
-              title="Toggle workflow guide and shortcuts"
-            >
-              <HelpCircle className="h-3.5 w-3.5 text-[#ff6e30]" />
-              <span className="hidden xs:inline sm:inline">Guide</span>
-            </button>
-
-            <button
-              type="button"
               onClick={onInjectAnomaly}
               className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-white/[0.12] bg-white/[0.04] px-3 text-xs font-medium text-[#D6DAE6] whitespace-nowrap transition-colors hover:border-[#ff4d00]/55 hover:text-white"
               title="Inject a Q15 phase-drift spike"
@@ -678,7 +661,7 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
               className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-white/[0.12] bg-white/[0.04] px-3 text-xs font-medium text-[#D6DAE6] whitespace-nowrap transition-colors hover:border-white/25 hover:text-white"
               title="Step simulation 1 tick"
             >
-              <SkipForward className="h-3.5 w-3.5 text-cyan-300" />
+              <SkipForward className="h-3.5 w-3.5 text-[#DCE2EE]" />
               <span>Step</span>
             </button>
 
@@ -707,7 +690,7 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
           <>
             <nav
               aria-label="Viewport projection mode"
-              className="inline-flex items-center gap-0.5 rounded-lg border border-white/[0.08] bg-[#0A0E1B]/90 p-0.5"
+              className="inline-flex items-center gap-0.5 rounded-lg border border-white/[0.08] bg-[#0D0F14]/90 p-0.5"
             >
               <button
                 type="button"
@@ -784,7 +767,7 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
                     }}
                     className={`inline-flex items-center gap-1.5 font-mono text-[11px] whitespace-nowrap transition-colors disabled:opacity-60 ${
                       webgpuPrecompileStatus === 'ready'
-                        ? 'text-cyan-300 hover:text-cyan-200'
+                        ? 'text-emerald-300 hover:text-emerald-200'
                         : webgpuPrecompileStatus === 'compiling'
                           ? 'text-amber-300'
                           : 'hover:text-white'
@@ -819,19 +802,6 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
                   </button>
                 </>
               )}
-
-              {onNavigateTab && (
-                <>
-                  <span aria-hidden="true" className="hidden text-white/20 sm:inline">·</span>
-                  <button
-                    type="button"
-                    onClick={() => onNavigateTab('mesh')}
-                    className="whitespace-nowrap transition-colors hover:text-white"
-                  >
-                    Scale to Mesh →
-                  </button>
-                </>
-              )}
             </div>
           </>
         }
@@ -847,7 +817,7 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
                           ? 'text-emerald-400'
                           : webgpuPrecompileStatus === 'compiling'
                             ? 'text-amber-300'
-                            : 'text-cyan-300'
+                            : 'text-[#DCE2EE]'
                       }`}
                     />
                     WebGPU WGSL Cache
@@ -883,7 +853,7 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
                       type="button"
                       disabled={webgpuPrecompileStatus === 'compiling'}
                       onClick={() => void onPrecompileWebGpu(true)}
-                      className="inline-flex h-7 items-center gap-1 rounded-md border border-white/[0.1] bg-[#0B1020] px-2.5 font-mono text-[11px] text-[#D6DAE6] whitespace-nowrap transition-colors hover:border-white/25 hover:text-white disabled:opacity-60"
+                      className="inline-flex h-7 items-center gap-1 rounded-md border border-white/[0.1] bg-[#12141B] px-2.5 font-mono text-[11px] text-[#D6DAE6] whitespace-nowrap transition-colors hover:border-white/25 hover:text-white disabled:opacity-60"
                     >
                       <RefreshCw
                         className={`h-3 w-3 ${webgpuPrecompileStatus === 'compiling' ? 'animate-spin' : ''}`}
@@ -908,7 +878,7 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
                       kernel.status === 'memory_hit' || kernel.status === 'storage_warmed'
                         ? 'text-emerald-400'
                         : kernel.status === 'compiled'
-                          ? 'text-cyan-300'
+                          ? 'text-[#ff7a3d]'
                           : kernel.status === 'cpu_fallback'
                             ? 'text-[#9BA4BA]'
                             : 'text-rose-400';
@@ -925,7 +895,7 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
                     return (
                       <div
                         key={kernel.cacheKey}
-                        className="flex items-center justify-between gap-2 bg-[#0B1020] px-3 py-1.5 font-mono text-[10.5px] tabular-nums"
+                        className="flex items-center justify-between gap-2 bg-[#12141B] px-3 py-1.5 font-mono text-[10.5px] tabular-nums"
                       >
                         <div className="min-w-0">
                           <div className="truncate font-medium text-[#E4E7EF]">{kernel.label}</div>
@@ -996,9 +966,9 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
                 <button
                   type="button"
                   onClick={selectWorstTile}
-                  className="wb-lattice-subcard flex items-center gap-2.5 px-3 py-2 text-left transition-colors hover:border-cyan-400/45"
+                  className="wb-lattice-subcard flex items-center gap-2.5 px-3 py-2 text-left transition-colors hover:border-[#ff4d00]/45"
                 >
-                  <span className="font-mono text-[11px] font-semibold text-cyan-300 tabular-nums">02</span>
+                  <span className="font-mono text-[11px] font-semibold text-[#DCE2EE] tabular-nums">02</span>
                   <div className="min-w-0">
                     <div className="text-xs font-semibold text-white">Focus Peak Tile</div>
                     <div className="truncate text-[11px] text-[#8E98B0]">Jump camera to max residual.</div>
@@ -1052,7 +1022,7 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
         <button
           type="button"
           onClick={() => setDockTab('envelope')}
-          className="group bg-[#0C1224] px-3 py-2.5 text-left transition-colors hover:bg-[#111933] sm:px-4 sm:py-3.5"
+          className="group bg-[#13151A] px-3 py-2.5 text-left transition-colors hover:bg-[#191C24] sm:px-4 sm:py-3.5"
         >
           <div className="flex items-center justify-between text-xs font-medium text-[#8E98B0] group-hover:text-white">
             <span>Lattice scale</span>
@@ -1072,7 +1042,7 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
         <button
           type="button"
           onClick={() => setTelemetryMode('savings')}
-          className="group bg-[#0C1224] px-3 py-2.5 text-left transition-colors hover:bg-[#111933] sm:px-4 sm:py-3.5"
+          className="group bg-[#13151A] px-3 py-2.5 text-left transition-colors hover:bg-[#191C24] sm:px-4 sm:py-3.5"
         >
           <div className="flex items-center justify-between text-xs font-medium text-[#8E98B0] group-hover:text-white">
             <span>QPU compute saved</span>
@@ -1103,7 +1073,7 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
             setStatusFilter((prev) => (prev === 'divergent' ? 'all' : 'divergent'))
           }
           className={`group px-3 py-2.5 text-left transition-colors sm:px-4 sm:py-3.5 ${
-            statusFilter === 'divergent' ? 'bg-[#171E36]' : 'bg-[#0C1224] hover:bg-[#111933]'
+            statusFilter === 'divergent' ? 'bg-[#1C1F2A]' : 'bg-[#13151A] hover:bg-[#191C24]'
           }`}
         >
           <div className="flex items-center justify-between text-xs font-medium text-[#8E98B0] group-hover:text-white">
@@ -1138,7 +1108,7 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
         <button
           type="button"
           onClick={() => setDockTab('physics')}
-          className="group bg-[#0C1224] px-3 py-2.5 text-left transition-colors hover:bg-[#111933] sm:px-4 sm:py-3.5"
+          className="group bg-[#13151A] px-3 py-2.5 text-left transition-colors hover:bg-[#191C24] sm:px-4 sm:py-3.5"
         >
           <div className="flex items-center justify-between text-xs font-medium text-[#8E98B0] group-hover:text-white">
             <span>Spacetime</span>
@@ -1172,12 +1142,12 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
           }`}
         >
           {/* Stage Top Control Bar */}
-          <div className="flex flex-col gap-2 border-b border-white/[0.08] bg-[#0B1020]/90 px-3 py-2.5 sm:px-4 xl:flex-row xl:items-center xl:justify-between">
+          <div className="flex flex-col gap-2 border-b border-white/[0.08] bg-[#12141B]/90 px-3 py-2.5 sm:px-4 xl:flex-row xl:items-center xl:justify-between">
             {/* Status Filter Tabs */}
             <div
               role="tablist"
               aria-label="Filter lattice tiles by status"
-              className="no-scrollbar flex items-center gap-0.5 overflow-x-auto rounded-lg border border-white/[0.08] bg-[#070B16] p-0.5"
+              className="no-scrollbar flex items-center gap-0.5 overflow-x-auto rounded-lg border border-white/[0.08] bg-[#0D0F14] p-0.5"
             >
               {FILTER_OPTIONS.map((opt) => {
                 const count = statusCounts[opt.id];
@@ -1220,7 +1190,7 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
             {/* Right: t-Slab Slice + 4D Explode + Tile Jump */}
             <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
               {availableSlabs.length > 1 && (
-                <div className="no-scrollbar inline-flex max-w-full items-center gap-0.5 overflow-x-auto rounded-md border border-white/[0.08] bg-[#070B16] px-1.5 py-0.5 font-mono text-[10.5px]">
+                <div className="no-scrollbar inline-flex max-w-full items-center gap-0.5 overflow-x-auto rounded-md border border-white/[0.08] bg-[#0D0F14] px-1.5 py-0.5 font-mono text-[10.5px]">
                   <span className="px-1 text-[#7E89A1]">Slab</span>
                   <button
                     type="button"
@@ -1253,7 +1223,7 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
               {viewMode3D && availableSlabs.length > 1 && effectiveSlabT === null && (
                 <label
                   title="Explode 4D temporal t-slabs vertically"
-                  className="inline-flex h-7 items-center gap-1.5 rounded-md border border-white/[0.08] bg-[#070B16] px-2 font-mono text-[10.5px] text-[#9AA4BA] tabular-nums"
+                  className="inline-flex h-7 items-center gap-1.5 rounded-md border border-white/[0.08] bg-[#0D0F14] px-2 font-mono text-[10.5px] text-[#9AA4BA] tabular-nums"
                 >
                   <Layers className="h-3 w-3 text-[#ff6e30]" />
                   <span className="hidden sm:inline">Explode</span>
@@ -1285,7 +1255,7 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
                   }}
                   placeholder="Jump #id"
                   aria-label="Jump to tile ID"
-                  className={`h-7 w-[86px] rounded-md border bg-[#070B16] pl-6 pr-2 font-mono text-[11px] text-white placeholder:text-[#6E7891] focus:outline-none ${
+                  className={`h-7 w-[86px] rounded-md border bg-[#0D0F14] pl-6 pr-2 font-mono text-[11px] text-white placeholder:text-[#6E7891] focus:outline-none ${
                     tileSearchError
                       ? 'border-rose-400/60 focus:border-rose-400'
                       : 'border-white/[0.08] focus:border-[#ff4d00]/65'
@@ -1313,14 +1283,14 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
             title="4D Quantum Lattice"
             subtitle={`Tick ${tick} · ${tileCount} tiles · ${activeModalityMeta.label}`}
             previewHeightClass="h-[270px]"
-            className="flex-1 bg-[#080D1A]"
+            className="flex-1 bg-[#0F1117]"
             fullscreenControls={
               <div className="flex items-center gap-1">
                 <button
                   type="button"
                   onClick={onInjectAnomaly}
                   aria-label="Inject drift spike"
-                  className="inline-flex min-h-[40px] items-center gap-1 rounded-xl border border-white/[0.12] bg-[#161C31] px-2.5 text-[11px] text-white"
+                  className="inline-flex min-h-[40px] items-center gap-1 rounded-xl border border-white/[0.12] bg-[#181B24] px-2.5 text-[11px] text-white"
                 >
                   <Zap className="h-3.5 w-3.5 text-[#ff6e30]" />
                   <span className="hidden xs:inline">Spike</span>
@@ -1329,9 +1299,9 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
                   type="button"
                   onClick={onStepOnce}
                   aria-label="Step one tick"
-                  className="inline-flex min-h-[40px] items-center gap-1 rounded-xl border border-white/[0.12] bg-[#161C31] px-2.5 text-[11px] text-white"
+                  className="inline-flex min-h-[40px] items-center gap-1 rounded-xl border border-white/[0.12] bg-[#181B24] px-2.5 text-[11px] text-white"
                 >
-                  <SkipForward className="h-3.5 w-3.5 text-cyan-300" />
+                  <SkipForward className="h-3.5 w-3.5 text-[#D1D6E4]" />
                 </button>
                 <button
                   type="button"
@@ -1370,16 +1340,16 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
           </MobileVisualizerFrame>
 
           {/* Stage Footer: Unified Legend + Camera Controls + Ricci + PNG */}
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.08] bg-[#0B1020]/90 px-3 py-2.5 sm:px-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.08] bg-[#12141B]/90 px-3 py-2.5 sm:px-4">
             {ricciOverlay ? (
               <div className="flex items-center gap-2 font-mono text-[11px] text-[#9AA4BA]">
-                <span className="text-cyan-300">Flat</span>
+                <span className="text-[#C8D0E0]">Flat</span>
                 <span
                   aria-hidden="true"
                   className="h-2 w-24 rounded-sm"
                   style={{
                     background:
-                      'linear-gradient(90deg, #38BDF8 0%, #818CF8 45%, #FF4D00 100%)',
+                      'linear-gradient(90deg, #64748B 0%, #94A3B8 45%, #FF4D00 100%)',
                   }}
                 />
                 <span className="text-[#ff6e30]">High surprise</span>
@@ -1446,7 +1416,7 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
                     title="Toggle camera auto-orbit"
                     className={`inline-flex min-h-[28px] items-center gap-1 rounded px-2 py-1 transition-colors whitespace-nowrap shrink-0 ${
                       autoOrbit
-                        ? 'border border-cyan-400/40 bg-cyan-500/15 text-cyan-200'
+                        ? 'border border-[#ff4d00]/45 bg-[#ff4d00]/16 text-[#ff935e]'
                         : 'text-[#9AA4BA] hover:bg-white/[0.06] hover:text-white'
                     }`}
                   >
@@ -1502,7 +1472,7 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
           <div
             role="tablist"
             aria-label="Inspector tabs"
-            className={`grid ${universeModel ? 'grid-cols-4' : 'grid-cols-3'} border-b border-white/[0.08] bg-[#0B1020]/90`}
+            className={`grid ${universeModel ? 'grid-cols-4' : 'grid-cols-3'} border-b border-white/[0.08] bg-[#12141B]/90`}
           >
             <button
               type="button"
@@ -1584,14 +1554,14 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
                     <button
                       type="button"
                       onClick={selectWorstTile}
-                      className="min-h-[28px] rounded-md border border-white/[0.1] bg-[#090D1A] px-2.5 py-1 text-xs text-[#C8CCD8] hover:border-[#ff4d00]/55 hover:text-white whitespace-nowrap shrink-0"
+                      className="min-h-[28px] rounded-md border border-white/[0.1] bg-[#111319] px-2.5 py-1 text-xs text-[#C8CCD8] hover:border-[#ff4d00]/55 hover:text-white whitespace-nowrap shrink-0"
                     >
                       Worst
                     </button>
                     <button
                       type="button"
                       onClick={selectNextAnchor}
-                      className="min-h-[28px] rounded-md border border-white/[0.1] bg-[#090D1A] px-2.5 py-1 text-xs text-emerald-300 hover:border-emerald-400/45 hover:text-emerald-200 whitespace-nowrap shrink-0"
+                      className="min-h-[28px] rounded-md border border-white/[0.1] bg-[#111319] px-2.5 py-1 text-xs text-emerald-300 hover:border-emerald-400/45 hover:text-emerald-200 whitespace-nowrap shrink-0"
                     >
                       Next anchor
                     </button>
@@ -1670,38 +1640,16 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
                       </div>
                     </dl>
 
-                    {(onDiscussInChat || onNavigateTab) && (
+                    {onDiscussInChat && (
                       <div className="flex flex-wrap items-center gap-1.5">
-                        {onDiscussInChat && (
-                          <button
-                            type="button"
-                            onClick={handleShareTileToChat}
-                            className="inline-flex h-7 items-center gap-1.5 rounded-md border border-white/[0.09] bg-[#090D1A] px-2.5 text-[11px] font-medium text-[#D6DAE6] whitespace-nowrap transition-colors hover:border-[#ff4d00]/50 hover:text-white"
-                          >
-                            <MessageSquare className="h-3 w-3 text-[#ff6e30]" />
-                            <span>Discuss tile</span>
-                          </button>
-                        )}
-                        {onNavigateTab && (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => onNavigateTab('compiler')}
-                              className="inline-flex h-7 items-center gap-1 rounded-md border border-white/[0.08] bg-[#090D1A] px-2 text-[11px] text-[#9BA4BA] whitespace-nowrap transition-colors hover:border-white/25 hover:text-white"
-                            >
-                              <span>Compiler</span>
-                              <ArrowUpRight className="h-3 w-3" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => onNavigateTab('mesh')}
-                              className="inline-flex h-7 items-center gap-1 rounded-md border border-white/[0.08] bg-[#090D1A] px-2 text-[11px] text-[#9BA4BA] whitespace-nowrap transition-colors hover:border-white/25 hover:text-white"
-                            >
-                              <span>Mesh</span>
-                              <ArrowUpRight className="h-3 w-3" />
-                            </button>
-                          </>
-                        )}
+                        <button
+                          type="button"
+                          onClick={handleShareTileToChat}
+                          className="inline-flex h-7 items-center gap-1.5 rounded-md border border-white/[0.09] bg-[#111319] px-2.5 text-[11px] font-medium text-[#D6DAE6] whitespace-nowrap transition-colors hover:border-[#ff4d00]/50 hover:text-white"
+                        >
+                          <MessageSquare className="h-3 w-3 text-[#ff6e30]" />
+                          <span>Discuss tile</span>
+                        </button>
                       </div>
                     )}
                   </>
@@ -1771,35 +1719,25 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
                         className={`min-h-[34px] rounded-md border px-2 font-mono text-[11px] transition-colors whitespace-nowrap ${
                           modality === m.id
                             ? 'border-[#ff4d00]/65 bg-[#ff4d00]/20 font-semibold text-white'
-                            : 'border-white/[0.08] bg-[#090D1A] text-[#C8CCD8] hover:border-white/25 hover:text-white'
+                            : 'border-white/[0.08] bg-[#111319] text-[#C8CCD8] hover:border-white/25 hover:text-white'
                         }`}
                       >
                         {m.label}
                       </button>
                     ))}
                   </div>
-                  <div className="grid grid-cols-2 gap-1.5">
-                    <button
-                      type="button"
-                      onClick={onToggleCrosstalk}
-                      className={`inline-flex min-h-[34px] items-center justify-center gap-1.5 rounded-md border px-2 text-xs font-medium transition-colors whitespace-nowrap ${
-                        crosstalkActive
-                          ? 'border-amber-400/50 bg-amber-500/15 text-amber-200'
-                          : 'border-white/[0.08] bg-[#090D1A] text-[#9AA4BA] hover:border-white/25 hover:text-white'
-                      }`}
-                    >
-                      <Radio className="h-3.5 w-3.5" />
-                      Crosstalk {crosstalkActive ? 'ON' : 'OFF'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onApplyPreset('balanced')}
-                      className="inline-flex min-h-[34px] items-center justify-center gap-1.5 rounded-md border border-white/[0.08] bg-[#090D1A] px-2 text-xs font-medium text-[#D6DAE6] transition-colors hover:border-white/25 hover:text-white whitespace-nowrap"
-                    >
-                      <RotateCcw className="h-3.5 w-3.5 text-[#8E98B0]" />
-                      Reset balanced
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={onToggleCrosstalk}
+                    className={`inline-flex w-full min-h-[34px] items-center justify-center gap-1.5 rounded-md border px-2 text-xs font-medium transition-colors whitespace-nowrap ${
+                      crosstalkActive
+                        ? 'border-amber-400/50 bg-amber-500/15 text-amber-200'
+                        : 'border-white/[0.08] bg-[#111319] text-[#9AA4BA] hover:border-white/25 hover:text-white'
+                    }`}
+                  >
+                    <Radio className="h-3.5 w-3.5" />
+                    Crosstalk {crosstalkActive ? 'ON' : 'OFF'}
+                  </button>
                 </div>
 
                 <div className="space-y-1.5 border-t border-white/[0.06] pt-3">
@@ -1819,7 +1757,7 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
                         className={`min-h-[34px] rounded-md border px-2 text-xs whitespace-nowrap transition-colors ${
                           activePresetKey === preset.id
                             ? 'border-[#ff4d00]/65 bg-[#ff4d00]/20 font-semibold text-white'
-                            : 'border-white/[0.08] bg-[#090D1A] text-[#C8CCD8] hover:border-white/25 hover:text-white'
+                            : 'border-white/[0.08] bg-[#111319] text-[#C8CCD8] hover:border-white/25 hover:text-white'
                         }`}
                       >
                         {preset.label}
@@ -1885,7 +1823,7 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
                       <span className="text-[#9AA4BA]">Drift intensity</span>
                       <span
                         className={`font-semibold ${
-                          driftIntensity > 0.65 ? 'text-[#ff6e30]' : 'text-cyan-300'
+                          driftIntensity > 0.65 ? 'text-[#ff6e30]' : 'text-[#DCE2EE]'
                         }`}
                       >
                         {Math.round(driftIntensity * 100)}%
@@ -1920,7 +1858,7 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
                         className={`min-h-[34px] rounded-md border font-mono text-[11px] tabular-nums transition-colors ${
                           tileCount === cnt
                             ? 'border-[#ff4d00]/65 bg-[#ff4d00]/20 font-semibold text-white'
-                            : 'border-white/[0.08] bg-[#090D1A] text-[#9AA4BA] hover:border-white/25 hover:text-white'
+                            : 'border-white/[0.08] bg-[#111319] text-[#9AA4BA] hover:border-white/25 hover:text-white'
                         }`}
                       >
                         {cnt}
@@ -1940,44 +1878,12 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
                         className={`min-h-[34px] rounded-md border text-xs transition-colors ${
                           regime === r.id
                             ? 'border-[#ff4d00]/65 bg-[#ff4d00]/20 font-semibold text-white'
-                            : 'border-white/[0.08] bg-[#090D1A] text-[#9AA4BA] hover:border-white/25 hover:text-white'
+                            : 'border-white/[0.08] bg-[#111319] text-[#9AA4BA] hover:border-white/25 hover:text-white'
                         }`}
                       >
                         {r.label}
                       </button>
                     ))}
-                  </div>
-                </div>
-
-                <div className="wb-lattice-subcard p-3">
-                  <div className="flex items-center justify-between gap-2 text-xs">
-                    <span className="font-medium text-white">Mesh fleet bridge</span>
-                    <span className="font-mono text-[11px] text-[#8E98B0] tabular-nums">
-                      {fleetOnlineCount}/{fleetNodesCount} online
-                    </span>
-                  </div>
-                  <div className="mt-2 flex flex-wrap gap-1.5">
-                    {onConnectWebGpuNodeToMesh && (
-                      <button
-                        type="button"
-                        disabled={connectingWebGpuNode}
-                        onClick={() => void onConnectWebGpuNodeToMesh()}
-                        className="inline-flex h-7 items-center gap-1.5 rounded-md border border-[#ff4d00]/45 bg-[#ff4d00]/14 px-2.5 text-[11px] font-medium text-white whitespace-nowrap transition-colors hover:bg-[#ff4d00]/25 disabled:opacity-60"
-                      >
-                        <Network className="h-3 w-3 text-[#ff6e30]" />
-                        <span>{connectingWebGpuNode ? 'Attaching…' : 'Attach GPU'}</span>
-                      </button>
-                    )}
-                    {onNavigateTab && (
-                      <button
-                        type="button"
-                        onClick={() => onNavigateTab('mesh')}
-                        className="inline-flex h-7 items-center gap-1 rounded-md border border-white/[0.08] bg-[#0B1020] px-2.5 text-[11px] text-[#C8CCD8] whitespace-nowrap transition-colors hover:border-white/25 hover:text-white"
-                      >
-                        <span>Mesh Scale</span>
-                        <ArrowUpRight className="h-3 w-3" />
-                      </button>
-                    )}
                   </div>
                 </div>
               </div>
@@ -2056,7 +1962,7 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
                 defaultSmoothingMode="ema"
                 defaultSmoothingStrength={0.62}
                 headerRight={
-                  <div className="inline-flex items-center rounded-md border border-white/[0.08] bg-[#080D1A] p-0.5 font-mono text-[10.5px]">
+                  <div className="inline-flex items-center rounded-md border border-white/[0.08] bg-[#0F1117] p-0.5 font-mono text-[10.5px]">
                     <button
                       type="button"
                       onClick={() => setTelemetryMode('savings')}
@@ -2152,8 +2058,8 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
                             br.committed
                               ? 'border-emerald-500/35 bg-emerald-500/[0.08]'
                               : isHovered
-                                ? 'border-white/20 bg-[#121A32]'
-                                : 'border-white/[0.07] bg-[#080D1A]'
+                                ? 'border-white/20 bg-[#1A1D27]'
+                                : 'border-white/[0.07] bg-[#0F1117]'
                           }`}
                         >
                           <div className="flex items-center justify-between gap-2 font-mono text-[11px] tabular-nums">

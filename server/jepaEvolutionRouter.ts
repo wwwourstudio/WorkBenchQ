@@ -465,5 +465,90 @@ export function createJepaEvolutionSubsystem(
     res.json(snapshot);
   });
 
+  // Strict Free-Will-Only Zeptoverse 3-bit submission gate:
+  // Rejects zero-delta / silent payloads (code 0); accepts only verified unexpected moves (codes 1..7).
+  router.post('/freewill', cycleLimiter, (req, res) => {
+    const body = req.body as {
+      seq?: unknown;
+      epsQ15?: unknown;
+      maxDeltaQ15?: unknown;
+      emittedCount?: unknown;
+      sparseIdx?: unknown;
+      packedCodesB64?: unknown;
+      digestHex?: unknown;
+      causalTag?: unknown;
+    } | null;
+
+    if (!body || typeof body !== 'object') {
+      res.status(400).json({ ok: false, error: 'Missing Zeptoverse 3-bit free-will frame.' });
+      return;
+    }
+
+    const emittedCount = typeof body.emittedCount === 'number' ? Math.trunc(body.emittedCount) : 0;
+    const sparseIdx = Array.isArray(body.sparseIdx) ? body.sparseIdx : [];
+    const packedCodesB64 = typeof body.packedCodesB64 === 'string' ? body.packedCodesB64 : '';
+
+    if (emittedCount <= 0 || sparseIdx.length !== emittedCount || !packedCodesB64) {
+      res.status(400).json({
+        ok: false,
+        rejectedReason: 'silent_frame_blocked',
+        error: 'Strict Free-Will-Only Gate: expected/silent frames (0 unexpected moves) must never be submitted.',
+      });
+      return;
+    }
+
+    if (emittedCount > 512 || packedCodesB64.length > 1024) {
+      res.status(400).json({ ok: false, error: 'Zeptoverse 3-bit frame exceeds compact bound.' });
+      return;
+    }
+
+    const rawBytes = Buffer.from(packedCodesB64, 'base64');
+    const expectedBytes = Math.ceil((emittedCount * 3) / 8);
+    if (rawBytes.length < expectedBytes) {
+      res.status(400).json({ ok: false, error: 'Malformed 3-bit packed residual stream.' });
+      return;
+    }
+
+    // Verify every packed 3-bit code is non-silent (1..7)
+    let bitPos = 0;
+    for (let i = 0; i < emittedCount; i++) {
+      let code = 0;
+      for (let b = 0; b < 3; b++) {
+        const byteIdx = Math.floor(bitPos / 8);
+        const bitOffset = bitPos % 8;
+        if ((rawBytes[byteIdx] & (1 << bitOffset)) !== 0) {
+          code |= 1 << b;
+        }
+        bitPos += 1;
+      }
+      if (code < 1 || code > 7) {
+        res.status(400).json({
+          ok: false,
+          rejectedReason: 'silent_code_in_packet',
+          error: `Strict Free-Will-Only Gate: code ${code} at slot ${i} is silent; only unexpected codes 1..7 are permitted.`,
+        });
+        return;
+      }
+    }
+
+    const wireBytes = Math.ceil((emittedCount * (16 + 3)) / 8);
+    const receiptHex = crypto
+      .createHash('sha256')
+      .update(`${body.seq ?? 0}:${emittedCount}:${packedCodesB64}:${body.digestHex ?? ''}`)
+      .digest('hex')
+      .slice(0, 16);
+
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      ok: true,
+      accepted: true,
+      emittedCount,
+      wireBytes,
+      receiptId: `fw_${receiptHex}`,
+      causalTag: typeof body.causalTag === 'string' ? body.causalTag.slice(0, 64) : 'hilbert_tick',
+      receivedAtMs: Date.now(),
+    });
+  });
+
   return { telemetryMiddleware, router };
 }

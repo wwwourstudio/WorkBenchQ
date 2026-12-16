@@ -211,9 +211,9 @@ export const RotatingSearchSuggestions: React.FC<RotatingSearchSuggestionsProps>
     if (visible.length === 0) return null;
 
     return (
-      <section className="mt-5" aria-label="Suggested prompts">
-        <div className="mb-2.5 flex items-center justify-between px-0.5">
-          <h2 className="flex items-center gap-1.5 text-[12px] font-medium text-[#9298AA]">
+      <section className="mt-4 sm:mt-5" aria-label="Suggested prompts">
+        <div className="mb-2 flex items-center justify-between px-0.5">
+          <h2 className="flex items-center gap-1.5 text-[11.5px] font-medium text-[#8C92A4]">
             {userProfile && isPersonalized ? (
               <>
                 <Sparkles className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
@@ -228,7 +228,7 @@ export const RotatingSearchSuggestions: React.FC<RotatingSearchSuggestionsProps>
               type="button"
               onClick={shuffle}
               disabled={streaming}
-              className="group inline-flex min-h-[30px] items-center gap-1.5 rounded-lg px-2.5 text-[12px] font-medium text-[#9298AA] whitespace-nowrap transition-colors hover:bg-white/[0.05] hover:text-accent focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent disabled:opacity-40"
+              className="group inline-flex min-h-[28px] items-center gap-1.5 rounded-lg px-2 text-[11.5px] font-medium text-[#8C92A4] whitespace-nowrap transition-colors hover:bg-white/[0.05] hover:text-accent focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent disabled:opacity-40"
             >
               <Shuffle
                 key={round}
@@ -241,7 +241,7 @@ export const RotatingSearchSuggestions: React.FC<RotatingSearchSuggestionsProps>
         </div>
 
         <ul
-          className={`grid grid-cols-1 gap-2.5 py-0.5 sm:grid-cols-2 transition-opacity duration-200 ${
+          className={`grid grid-cols-1 gap-2 sm:grid-cols-2 sm:gap-2.5 py-0.5 transition-opacity duration-200 ${
             composerHasText ? 'opacity-65 hover:opacity-100' : 'opacity-100'
           }`}
         >
@@ -260,9 +260,9 @@ export const RotatingSearchSuggestions: React.FC<RotatingSearchSuggestionsProps>
                   disabled={streaming}
                   onClick={() => onSelectPrompt(item.prompt)}
                   aria-label={`${displayTitle}: ${excerpt}`}
-                  className="wb-idea-card group flex min-h-[60px] w-full min-w-0 items-center gap-3 rounded-xl border border-white/[0.09] bg-[#111625]/92 px-3.5 py-3 text-left hover:border-accent/55 hover:bg-[#161D31] focus-visible:border-accent focus-visible:bg-[#161D31] focus-visible:outline-none disabled:opacity-50"
+                  className="wb-idea-card group flex min-h-[56px] sm:min-h-[60px] w-full min-w-0 items-center gap-3 rounded-xl border border-white/[0.08] bg-[#13151A]/95 px-3 py-2.5 sm:px-3.5 sm:py-3 text-left transition-colors hover:border-[#ff4d00]/50 hover:bg-[#191C24] focus-visible:border-[#ff4d00] focus-visible:bg-[#191C24] focus-visible:outline-none disabled:opacity-50"
                 >
-                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/[0.09] bg-[#192035] text-[#A2AABF] transition-colors duration-150 group-hover:border-accent/45 group-hover:bg-accent/15 group-hover:text-accent group-focus-visible:border-accent/45 group-focus-visible:bg-accent/15 group-focus-visible:text-accent">
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/[0.08] bg-[#1A1D26] text-[#9EA4B8] transition-colors duration-150 group-hover:border-[#ff4d00]/45 group-hover:bg-[#ff4d00]/14 group-hover:text-[#ff7a3d] group-focus-visible:border-[#ff4d00]/45 group-focus-visible:bg-[#ff4d00]/14 group-focus-visible:text-[#ff7a3d]">
                     <Icon className="h-4 w-4" />
                   </span>
 
@@ -273,12 +273,12 @@ export const RotatingSearchSuggestions: React.FC<RotatingSearchSuggestionsProps>
                     />
                     <HoverMarqueeLine
                       text={excerpt}
-                      className="text-[11.5px] leading-snug text-[#8D95A9] transition-colors group-hover:text-[#BCC3D4]"
+                      className="text-[11.5px] leading-snug text-[#888E9F] transition-colors group-hover:text-[#B9C0D2]"
                     />
                   </span>
 
                   <ArrowUpRight
-                    className="wb-idea-arrow h-4 w-4 shrink-0 text-accent opacity-0"
+                    className="wb-idea-arrow h-4 w-4 shrink-0 text-[#ff6e30] opacity-0"
                     aria-hidden="true"
                   />
                 </button>
