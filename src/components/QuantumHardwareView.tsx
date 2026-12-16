@@ -70,6 +70,14 @@ import type {
   UserProfileDoc,
 } from '../types/workbench';
 
+/** Provider queue wait, readable: "45s", "12m", "3.5h", "2.1d". */
+function formatQueueWait(seconds: number): string {
+  if (seconds < 90) return `${Math.max(0, Math.round(seconds))}s`;
+  if (seconds < 90 * 60) return `${Math.round(seconds / 60)}m`;
+  if (seconds < 48 * 3600) return `${(seconds / 3600).toFixed(1)}h`;
+  return `${(seconds / 86400).toFixed(1)}d`;
+}
+
 export interface JepaAssistantTurn {
   id: string;
   prompt: string;
@@ -2082,7 +2090,7 @@ export const QuantumHardwareView: React.FC<QuantumHardwareViewProps> = ({
                       : liveNode
                         ? liveNode.dataSource === 'live'
                           ? `${liveNode.status === 'online' ? 'Live' : liveNode.status} · ${liveNode.live?.provider ?? 'provider API'}${
-                              liveNode.live?.averageQueueSeconds != null ? ` · ${Math.round(liveNode.live.averageQueueSeconds / 60)}m queue` : ''
+                              liveNode.live?.averageQueueSeconds != null ? ` · ${formatQueueWait(liveNode.live.averageQueueSeconds)} queue` : ''
                             }`
                           : `Modeled · Q:${liveNode.queueDepth}`
                         : isSelected
