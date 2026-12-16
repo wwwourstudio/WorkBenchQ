@@ -134,6 +134,7 @@ import {
   TOKEN_FEE_SCHEDULE,
 } from './config/tiers';
 import { AppSidebar } from './components/AppSidebar';
+import { PageSkeleton } from './components/PageSkeletons';
 import { ChatFirstView, LocalChatMessage, ParsedWorkBenchAction } from './components/ChatFirstView';
 import type { CommandPaletteAction } from './components/CommandPalette';
 import {
@@ -4086,7 +4087,7 @@ export default function App() {
                     onOpenInspector={openJepaInspector}
                     onOpenReleases={() => handleSelectTab('releases')}
                   >
-                    <Suspense fallback={<div className="p-6 text-sm opacity-60">Loading releases…</div>}>
+                    <Suspense fallback={<PageSkeleton variant="audit" />}>
                       <JepaReleasesView
                         onInspectModule={openJepaInspector}
                         onNavigateModule={handleNavigateModule}

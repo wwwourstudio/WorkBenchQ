@@ -11,6 +11,7 @@ import {
 import { QPU_CATALOG_SYSTEMS } from '../src/engine/qpuCatalogAndPricing.ts';
 import { compileAndAutoRepairLean } from './leanCompilerRepair.ts';
 import { getFirebaseUser, optionalFirebaseUser, requireFirebaseUser } from './firebaseAuth.ts';
+import { getIonqStatus, type IonqStatusSnapshot } from './ionqLiveStatus.ts';
 
 export type LiveSseTopic =
   | 'jepa'
@@ -54,7 +55,7 @@ export interface LiveQpuTelemetryNode {
   name: string;
   qubits: number;
   modality: string;
-  status: 'online' | 'calibrating' | 'degraded';
+  status: 'online' | 'calibrating' | 'degraded' | 'offline';
   twoQubitFidelityPct: number;
   t1Us: number;
   queueDepth: number;
@@ -63,6 +64,10 @@ export interface LiveQpuTelemetryNode {
   willowBelowThreshold: boolean;
   lambdaSuppression: number;
   updatedAtMs: number;
+  /** 'live': status and queue come from the provider's own API; 'modeled': from the catalog. */
+  dataSource: 'live' | 'modeled';
+  /** Present for live nodes: what the provider reported and when. */
+  live?: { provider: string; status: string; averageQueueSeconds: number | null; degraded: boolean; fetchedAtMs: number };
 }
 
 const VALID_TOPICS = new Set<LiveSseTopic>([
@@ -210,7 +215,7 @@ export function resolveGuestOrUserOwnerKey(req: express.Request, res: express.Re
   return `guest_ip_${ipHash}`;
 }
 
-export function computeLiveQpuFleetTelemetry(nowMs = Date.now()): {
+export function computeLiveQpuFleetTelemetry(nowMs = Date.now(), ionq: IonqStatusSnapshot | null = getIonqStatus()): {
   nodes: LiveQpuTelemetryNode[];
   topParetoSystemId: string;
   willowActiveCount: number;
@@ -246,8 +251,40 @@ export function computeLiveQpuFleetTelemetry(nowMs = Date.now()): {
       willowBelowThreshold: isWillow,
       lambdaSuppression: isWillow ? Number((2.14 + deterministicWave * 0.04).toFixed(2)) : 1.0,
       updatedAtMs: nowMs,
+      dataSource: 'modeled' as const,
     };
   });
+
+  // Overlay what IonQ's public API reports for its systems: real status, queue and degradation.
+  if (ionq) {
+    for (const node of nodes) {
+      const sys = QPU_CATALOG_SYSTEMS.find((s) => s.id === node.systemId);
+      if (!sys || sys.providerId !== 'ionq') continue;
+      const backendName = String(sys.backendId ?? '').replace(/^ionq\./, '');
+      const live = ionq.backends.get(backendName);
+      if (!live) continue;
+      const available = live.status === 'available' || live.status === 'running';
+      node.status = !available
+        ? live.status === 'calibrating'
+          ? 'calibrating'
+          : 'offline'
+        : live.degraded
+          ? 'degraded'
+          : 'online';
+      if (live.qubits) node.qubits = live.qubits;
+      // Queue depth here is a rough count of waiting jobs: one per ~5 minutes of reported wait.
+      node.queueDepth = live.averageQueueSeconds === null ? node.queueDepth : Math.round(live.averageQueueSeconds / 300);
+      node.dataSource = 'live';
+      node.updatedAtMs = ionq.fetchedAtMs;
+      node.live = {
+        provider: 'IonQ API',
+        status: live.status,
+        averageQueueSeconds: live.averageQueueSeconds,
+        degraded: live.degraded,
+        fetchedAtMs: ionq.fetchedAtMs,
+      };
+    }
+  }
 
   const sortedPareto = [...nodes].sort((a, b) => b.paretoScore - a.paretoScore);
   return {

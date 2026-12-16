@@ -2790,3 +2790,22 @@
     animation: none;
   }
 }
+
+/* Loading skeletons (PageSkeletons.tsx): placeholder shapes while a tab's code loads. */
+.wb-skeleton-bone {
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.04) 0%,
+    rgba(255, 255, 255, 0.09) 40%,
+    rgba(255, 255, 255, 0.04) 80%
+  );
+  background-size: 220% 100%;
+  animation: wb-skeleton-shimmer 1.4s ease-in-out infinite;
+}
+@keyframes wb-skeleton-shimmer {
+  0% { background-position: 100% 0; }
+  100% { background-position: -100% 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wb-skeleton-bone { animation: none; }
+}

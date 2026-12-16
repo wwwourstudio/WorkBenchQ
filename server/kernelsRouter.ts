@@ -33,7 +33,7 @@ import {
   type KernelTarget,
   type PublicKernel,
 } from '../src/engine/kernelsOfTruth.ts';
-import type { ZeptoProver } from './zeptoProver.ts';
+import { intArray, parseEnvelope, type ZeptoProver } from './zeptoProver.ts';
 
 /** A kernel as stored: the public view plus private fields that never leave the server. */
 export interface StoredKernel extends PublicKernel {
@@ -221,14 +221,7 @@ export function createMemoryKernelStore(initial: StoredKernel[] = [], filePath?:
   };
 }
 
-const intArray = (x: unknown, max: number): x is number[] =>
-  Array.isArray(x) && x.length <= max && x.every((v) => Number.isInteger(v));
 
-function parseEnvelope(x: unknown): ZeptoEnvelope | null {
-  const e = x as Partial<ZeptoEnvelope> | null;
-  if (!e || !Number.isInteger(e.maxDeltaQ15) || !Number.isInteger(e.epsQ15)) return null;
-  return { maxDeltaQ15: e.maxDeltaQ15 as number, epsQ15: e.epsQ15 as number };
-}
 
 export function createKernelsRouter(opts: KernelsRouterOptions): express.Router {
   const { store, verifier, identify, limiter } = opts;

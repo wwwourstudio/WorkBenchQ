@@ -31,7 +31,7 @@ export interface LiveQpuTelemetryNodeClient {
   name: string;
   qubits: number;
   modality: string;
-  status: 'online' | 'calibrating' | 'degraded';
+  status: 'online' | 'calibrating' | 'degraded' | 'offline';
   twoQubitFidelityPct: number;
   t1Us: number;
   queueDepth: number;
@@ -40,6 +40,9 @@ export interface LiveQpuTelemetryNodeClient {
   willowBelowThreshold: boolean;
   lambdaSuppression: number;
   updatedAtMs: number;
+  /** 'live': status and queue from the provider's API; 'modeled': catalog figures. */
+  dataSource?: 'live' | 'modeled';
+  live?: { provider: string; status: string; averageQueueSeconds: number | null; degraded: boolean; fetchedAtMs: number };
 }
 
 export interface LiveQpuFleetTelemetrySnapshot {

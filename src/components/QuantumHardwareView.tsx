@@ -1750,6 +1750,7 @@ export const QuantumHardwareView: React.FC<QuantumHardwareViewProps> = ({
   };
 
   const liveTelemetryActive = Boolean(liveSse.qpuFleetTelemetry?.nodes?.length);
+  const liveApiNodeCount = liveSse.qpuFleetTelemetry?.nodes?.filter((n) => n.dataSource === 'live').length ?? 0;
 
   return (
     <div className="space-y-4">
@@ -1762,7 +1763,7 @@ export const QuantumHardwareView: React.FC<QuantumHardwareViewProps> = ({
           <>
             <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-medium text-emerald-300">
               <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" aria-hidden="true" />
-              {availableNowCount} Live QPUs
+              {availableNowCount} QPUs available
             </span>
             <span className="text-white/20" aria-hidden="true">·</span>
             <span className="font-mono text-[11px] text-[#A2A8B8]">
@@ -1771,8 +1772,11 @@ export const QuantumHardwareView: React.FC<QuantumHardwareViewProps> = ({
             {liveTelemetryActive && (
               <>
                 <span className="text-white/20" aria-hidden="true">·</span>
-                <span className="font-mono text-[11px] text-[#DCE2EE]">
-                  Live Telemetry
+                <span
+                  className="font-mono text-[11px] text-[#DCE2EE]"
+                  title="Live: status and queue from the provider's own API. Modeled: catalog figures until you connect that provider's API key."
+                >
+                  {liveApiNodeCount > 0 ? `${liveApiNodeCount} live from provider API · rest modeled` : 'Modeled telemetry'}
                 </span>
               </>
             )}
@@ -2076,7 +2080,11 @@ export const QuantumHardwareView: React.FC<QuantumHardwareViewProps> = ({
                     : apiLiveConfigured
                       ? 'Direct API'
                       : liveNode
-                        ? `${liveNode.status === 'online' ? 'Live' : liveNode.status} · Q:${liveNode.queueDepth}`
+                        ? liveNode.dataSource === 'live'
+                          ? `${liveNode.status === 'online' ? 'Live' : liveNode.status} · ${liveNode.live?.provider ?? 'provider API'}${
+                              liveNode.live?.averageQueueSeconds != null ? ` · ${Math.round(liveNode.live.averageQueueSeconds / 60)}m queue` : ''
+                            }`
+                          : `Modeled · Q:${liveNode.queueDepth}`
                         : isSelected
                           ? 'In active mesh'
                           : 'Cloud queue';
