@@ -38,6 +38,7 @@ import {
   type IbmThermalCompensation,
 } from './IbmCalibrationPanel';
 import { QpuVendorLogo } from './QpuVendorBrand';
+import { buildApiHeaders } from '../lib/authHeaders';
 
 interface QpuConnectWizardModalProps {
   open: boolean;
@@ -604,9 +605,10 @@ export const QpuConnectWizardModal: React.FC<QpuConnectWizardModalProps> = ({
           });
         }
       } else {
+        const headers = await buildApiHeaders();
         const resp = await fetch('/api/qpu/probe', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers,
           body: JSON.stringify({ providerId }),
         });
         const data = (await resp.json()) as {

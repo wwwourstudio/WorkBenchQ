@@ -18,8 +18,15 @@ interface SurpriseSpacetimePanelProps {
   estimatedCycleNs: number;
   surpriseFrames: FreeWillFrame[];
   surpriseHistory: number[];
-  dynamicsPredictor?: { enabled: boolean; samples: number; periodTicks: number | null };
+  dynamicsPredictor?: {
+    enabled: boolean;
+    samples: number;
+    periodTicks: number | null;
+    prior?: { savedAt: number; samples: number; periodTicks: number | null; inUse: boolean } | null;
+  };
   onToggleDynamics?: (enabled: boolean) => void;
+  onUseDynamicsPrior?: (use: boolean) => void;
+  onForgetDynamicsPrior?: () => void;
   overlayOn: boolean;
   onToggleOverlay: () => void;
   onSelectTile: (tileId: number) => void;
@@ -72,6 +79,8 @@ export const SurpriseSpacetimePanel: React.FC<SurpriseSpacetimePanelProps> = ({
   surpriseHistory,
   dynamicsPredictor,
   onToggleDynamics,
+  onUseDynamicsPrior,
+  onForgetDynamicsPrior,
   overlayOn,
   onToggleOverlay,
   onSelectTile,
@@ -126,7 +135,7 @@ export const SurpriseSpacetimePanel: React.FC<SurpriseSpacetimePanelProps> = ({
           className={`min-h-[30px] shrink-0 whitespace-nowrap rounded-md border px-2.5 font-mono text-[10.5px] transition-colors ${
             overlayOn
               ? 'border-[#ff4d00]/60 bg-[#ff4d00]/18 font-medium text-white'
-              : 'border-white/[0.1] bg-[#090D1A] text-[#C8CCD8] hover:border-[#ff4d00]/50'
+              : 'border-white/[0.1] bg-[#111319] text-[#C8CCD8] hover:border-[#ff4d00]/50'
           }`}
         >
           {overlayOn ? 'Heatmap ON' : 'Heatmap OFF'}
@@ -184,7 +193,7 @@ export const SurpriseSpacetimePanel: React.FC<SurpriseSpacetimePanelProps> = ({
             aria-label="Rhythm predictor"
             onClick={() => onToggleDynamics(!dynamicsPredictor.enabled)}
             className={`relative h-5 w-9 shrink-0 rounded-full border transition-colors ${
-              dynamicsPredictor.enabled ? 'border-[#ff4d00] bg-[#ff4d00]' : 'border-white/[0.12] bg-[#090D1A]'
+              dynamicsPredictor.enabled ? 'border-[#ff4d00] bg-[#ff4d00]' : 'border-white/[0.12] bg-[#111319]'
             }`}
           >
             <span
@@ -193,6 +202,54 @@ export const SurpriseSpacetimePanel: React.FC<SurpriseSpacetimePanelProps> = ({
               }`}
             />
           </button>
+        </div>
+      )}
+
+      {dynamicsPredictor?.prior && dynamicsPredictor.enabled && (
+        <div className="wb-lattice-subcard space-y-1.5 px-3 py-2">
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <div className="text-xs font-medium text-white">Start from the Gym</div>
+              <div className="truncate font-mono text-[10.5px] text-[#7E89A1]">
+                {dynamicsPredictor.prior.periodTicks
+                  ? `Prior rhythm ${dynamicsPredictor.prior.periodTicks} ticks`
+                  : 'Prior drift, no clear rhythm'}
+                {` · ${dynamicsPredictor.prior.samples} samples · saved ${new Date(dynamicsPredictor.prior.savedAt).toLocaleDateString()}`}
+              </div>
+            </div>
+            {onUseDynamicsPrior && (
+              <button
+                type="button"
+                role="switch"
+                aria-checked={dynamicsPredictor.prior.inUse}
+                aria-label="Start new universes from the Gym prior"
+                onClick={() => onUseDynamicsPrior(!dynamicsPredictor.prior?.inUse)}
+                className={`relative h-5 w-9 shrink-0 rounded-full border transition-colors ${
+                  dynamicsPredictor.prior.inUse
+                    ? 'border-[#ff4d00] bg-[#ff4d00]'
+                    : 'border-white/[0.12] bg-[#111319]'
+                }`}
+              >
+                <span
+                  className={`absolute top-0.5 h-3.5 w-3.5 rounded-full bg-white transition-all ${
+                    dynamicsPredictor.prior.inUse ? 'left-[18px]' : 'left-0.5 opacity-60'
+                  }`}
+                />
+              </button>
+            )}
+          </div>
+          <div className="flex items-center justify-between gap-2 font-mono text-[10px] text-[#78829A]">
+            <span>Learned in the Gym, kept on this device. Each universe still adapts on its own.</span>
+            {onForgetDynamicsPrior && (
+              <button
+                type="button"
+                onClick={onForgetDynamicsPrior}
+                className="shrink-0 rounded px-1.5 py-0.5 text-[#9AA0B0] hover:text-[#ff6e30] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#ff4d00]"
+              >
+                Forget
+              </button>
+            )}
+          </div>
         </div>
       )}
 

@@ -239,7 +239,7 @@ export const ConstellationCanvas: React.FC<ConstellationCanvasProps> = ({
     container.replaceChildren(renderer.domElement);
 
     const scene = new THREE.Scene();
-    const bgHex = dataRef.current.heroMode ? 0x050812 : 0x080d1a;
+    const bgHex = dataRef.current.heroMode ? 0x0d0f14 : 0x0f1117;
     scene.background = new THREE.Color(bgHex);
     scene.fog = new THREE.FogExp2(bgHex, 0.056);
 
@@ -262,25 +262,25 @@ export const ConstellationCanvas: React.FC<ConstellationCanvasProps> = ({
     controls.autoRotate = (dataRef.current.heroMode || dataRef.current.autoOrbit) && !isSoftwareGl;
     controls.autoRotateSpeed = 0.65;
 
-    // Midnight studio key + cool sky fill + WorkBenchQ orange rim accent
-    const hemi = new THREE.HemisphereLight(0x93c5fd, 0x0a1126, 0.68);
+    // Dark studio key + neutral slate fill + WorkBenchQ orange rim accent
+    const hemi = new THREE.HemisphereLight(0xd8dde8, 0x101218, 0.68);
     scene.add(hemi);
     const keyLight = new THREE.DirectionalLight(0xfff1e0, 1.45);
     keyLight.position.set(4.5, 6.2, 4.2);
     scene.add(keyLight);
-    const fillLight = new THREE.DirectionalLight(0x38bdf8, 0.42);
+    const fillLight = new THREE.DirectionalLight(0xaab4c8, 0.36);
     fillLight.position.set(-3.2, 3.5, 3.8);
     scene.add(fillLight);
     const rimLight = new THREE.DirectionalLight(0xff5514, 0.85);
     rimLight.position.set(-4.2, -1.8, -3.8);
     scene.add(rimLight);
 
-    // Subtle midnight blueprint pedestal disc + coordinate grid (polygonOffset prevents z-fighting)
+    // Subtle dark slate pedestal disc + coordinate grid (polygonOffset prevents z-fighting)
     const groundDiscGeo = new THREE.PlaneGeometry(5.8, 5.8);
     const groundDiscMat = new THREE.MeshBasicMaterial({
-      color: 0x0c152c,
+      color: 0x151821,
       transparent: true,
-      opacity: 0.42,
+      opacity: 0.46,
       depthWrite: false,
     });
     const groundDisc = new THREE.Mesh(groundDiscGeo, groundDiscMat);
@@ -289,7 +289,7 @@ export const ConstellationCanvas: React.FC<ConstellationCanvasProps> = ({
     groundDisc.visible = !dataRef.current.heroMode;
     scene.add(groundDisc);
 
-    const gridHelper = new THREE.GridHelper(5.6, 16, 0x2a406e, 0x13203b);
+    const gridHelper = new THREE.GridHelper(5.6, 16, 0x2f3340, 0x1a1d26);
     gridHelper.position.y = -1.62;
     gridHelper.visible = !dataRef.current.heroMode;
     const applyGridMat = (m: THREE.Material) => {
@@ -1654,11 +1654,11 @@ export const ConstellationCanvas: React.FC<ConstellationCanvasProps> = ({
       }
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-      // Midnight-blue blueprint background + subtle coordinate grid
-      ctx.fillStyle = '#080D1A';
+      // Dark sidebar slate-navy background + subtle coordinate grid
+      ctx.fillStyle = '#0F1117';
       ctx.fillRect(0, 0, w, h);
 
-      ctx.strokeStyle = 'rgba(148, 179, 255, 0.05)';
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.045)';
       ctx.lineWidth = 1;
       for (let gx = 24; gx < w; gx += 32) {
         ctx.beginPath();
@@ -1702,7 +1702,7 @@ export const ConstellationCanvas: React.FC<ConstellationCanvasProps> = ({
         } else if (t.status === 'nominal') {
           ctx.fillStyle = isAnchor
             ? 'rgba(52, 211, 153, 0.45)'
-            : `rgba(148, 179, 255, ${Math.min(0.28, 0.08 + res / 1100)})`;
+            : `rgba(180, 188, 204, ${Math.min(0.24, 0.07 + res / 1100)})`;
         } else {
           ctx.fillStyle = STATUS_COLORS[t.status];
         }
@@ -1831,7 +1831,7 @@ export const ConstellationCanvas: React.FC<ConstellationCanvasProps> = ({
   };
 
   return (
-    <div className={`relative w-full overflow-hidden bg-[#080D1A] ${heightClass}`}>
+    <div className={`relative w-full overflow-hidden bg-[#0F1117] ${heightClass}`}>
       {/* Isolated WebGL mount container outside sibling HUD */}
       {viewMode3D ? (
         <div ref={mountRef} className="h-full w-full" />
@@ -1847,7 +1847,7 @@ export const ConstellationCanvas: React.FC<ConstellationCanvasProps> = ({
 
       {/* Minimal top-left static legend (no backdrop-filter over WebGL) */}
       {!heroMode && !hideInternalHud && (
-        <div className="pointer-events-none absolute left-3 top-3 flex flex-wrap items-center gap-3 rounded border border-white/[0.08] bg-[#080D1A]/92 px-2.5 py-1.5 font-mono text-[11px] text-[#8E95A6]">
+        <div className="pointer-events-none absolute left-3 top-3 flex flex-wrap items-center gap-3 rounded border border-white/[0.08] bg-[#111319]/92 px-2.5 py-1.5 font-mono text-[11px] text-[#8E95A6]">
           <span className="inline-flex items-center gap-1.5 text-slate-200">
             <span className="h-1.5 w-1.5 rounded-full bg-slate-300" aria-hidden="true" />
             Nominal
@@ -1877,13 +1877,13 @@ export const ConstellationCanvas: React.FC<ConstellationCanvasProps> = ({
           <button
             type="button"
             onClick={() => setDockCollapsed((v) => !v)}
-            className="mb-1 rounded border border-white/[0.1] bg-[#0B1020]/95 px-2.5 py-0.5 font-mono text-[10px] text-[#8E95A6] hover:text-white"
+            className="mb-1 rounded border border-white/[0.1] bg-[#13151B]/95 px-2.5 py-0.5 font-mono text-[10px] text-[#8E95A6] hover:text-white"
           >
             {dockCollapsed ? 'Show Controls' : 'Hide Controls'}
           </button>
 
           {!dockCollapsed && (
-            <div className="flex flex-nowrap items-center gap-1.5 whitespace-nowrap rounded-lg border border-white/[0.1] bg-[#0B1020]/95 px-2.5 py-1.5 font-mono text-[11px]">
+            <div className="flex flex-nowrap items-center gap-1.5 whitespace-nowrap rounded-lg border border-white/[0.1] bg-[#13151B]/95 px-2.5 py-1.5 font-mono text-[11px]">
               {(['perspective', 'top', 'front', 'focus', 'reset'] as CameraPreset[]).map((p) => (
                 <button
                   key={p}
@@ -1917,7 +1917,7 @@ export const ConstellationCanvas: React.FC<ConstellationCanvasProps> = ({
 
       {hoveredInfo && (
         <div
-          className="pointer-events-none absolute z-20 rounded-md border border-[#94B3FF]/20 bg-[#090F21]/95 px-2.5 py-1.5 font-mono text-[11px] text-white tabular-nums shadow-xl"
+          className="pointer-events-none absolute z-20 rounded-md border border-white/[0.14] bg-[#14161E]/95 px-2.5 py-1.5 font-mono text-[11px] text-white tabular-nums shadow-xl"
           style={{
             left: Math.max(8, Math.min(hoveredInfo.x + 14, Math.max(8, hoveredInfo.containerWidth - 236))),
             top: Math.max(8, hoveredInfo.y - 54),

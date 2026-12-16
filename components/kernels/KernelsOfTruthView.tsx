@@ -92,13 +92,15 @@ interface Props {
   onOpenAudit(): void;
   /** Hunt an open kernel: set the simulation to its envelope and open the lattice. */
   onHunt(kernel: PublicKernel): void;
+  /** Load a solved kernel's proven envelope into the 4D lattice. */
+  onLoadRegime?(kernel: PublicKernel): void;
   /** Launch any Mastery 100 capability into Solver, Deep Research, or Chat. */
   onLaunchMasteryCapability?: (cap: QuantumMasteryCapability, target: MasteryLaunchTarget) => void;
   /** Kernel to scroll to and expand (from the discovery moment). */
   focusKernelId?: string | null;
 }
 
-type ArenaStage = 'all' | 'bounties' | 'mastery' | 'runs';
+type ArenaStage = 'bounties' | 'mastery' | 'runs';
 type Filter = 'all' | KernelStatus;
 type Sort = 'bounty' | 'newest' | 'hunted' | 'closing';
 type IndexMode = 'bounties' | 'tags';
@@ -508,6 +510,7 @@ const KernelTile: React.FC<{
   onUpdate(k: PublicKernel): void;
   onRequireAuth(reason: string): void;
   onHunt(k: PublicKernel): void;
+  onLoadRegime?(k: PublicKernel): void;
   onTag(tag: string): void;
   onClaimed(): void;
 }> = ({
@@ -521,6 +524,7 @@ const KernelTile: React.FC<{
   onUpdate,
   onRequireAuth,
   onHunt,
+  onLoadRegime,
   onTag,
   onClaimed,
 }) => {
@@ -722,6 +726,16 @@ const KernelTile: React.FC<{
                   Hunt
                 </Button>
               ))}
+            {solved && onLoadRegime && kernel.proof.envelope && (
+              <Button
+                size="sm"
+                icon={<Crosshair className="h-3.5 w-3.5" />}
+                onClick={() => onLoadRegime(kernel)}
+                title="Load this kernel's proven envelope into the 4D lattice and start from it"
+              >
+                Load regime
+              </Button>
+            )}
             <Button
               size="sm"
               variant="ghost"
@@ -1656,6 +1670,7 @@ export const KernelsOfTruthView: React.FC<Props> = ({
   onRequireAuth,
   onOpenAudit,
   onHunt,
+  onLoadRegime,
   onLaunchMasteryCapability,
   focusKernelId,
 }) => {
@@ -1664,7 +1679,7 @@ export const KernelsOfTruthView: React.FC<Props> = ({
   const [loadError, setLoadError] = useState<string | null>(null);
 
   // Knowledge Studio shell state (right dock collapsed by default so main stage stays wide)
-  const [stage, setStage] = useState<ArenaStage>('all');
+  const [stage, setStage] = useState<ArenaStage>('bounties');
   const [indexMode, setIndexMode] = useState<IndexMode>('bounties');
   const [mobileIndexOpen, setMobileIndexOpen] = useState(false);
   const [rightDockOpen, setRightDockOpen] = useState(false);
@@ -1804,7 +1819,7 @@ export const KernelsOfTruthView: React.FC<Props> = ({
   );
 
   const pick = (id: string) => {
-    setStage((prev) => (prev === 'mastery' || prev === 'runs' ? 'all' : prev));
+    setStage('bounties');
     setFilter('all');
     setTag(null);
     setQuery('');
@@ -1994,7 +2009,7 @@ export const KernelsOfTruthView: React.FC<Props> = ({
                   type="button"
                   onClick={() => {
                     setFilter(s.id);
-                    setStage((prev) => (prev === 'mastery' || prev === 'runs' ? 'all' : prev));
+                    setStage('bounties');
                     if (isMobileDrawer) setMobileIndexOpen(false);
                   }}
                   className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors ${
@@ -2017,7 +2032,7 @@ export const KernelsOfTruthView: React.FC<Props> = ({
                     type="button"
                     onClick={() => {
                       setTag(tag === t ? null : t);
-                      setStage((prev) => (prev === 'mastery' || prev === 'runs' ? 'all' : prev));
+                      setStage('bounties');
                       if (isMobileDrawer) setMobileIndexOpen(false);
                     }}
                     className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-xs font-mono transition-colors ${
@@ -2160,8 +2175,7 @@ export const KernelsOfTruthView: React.FC<Props> = ({
           >
             {(
               [
-                { id: 'all', label: 'Arena Home', short: 'Arena', icon: Sparkles },
-                { id: 'bounties', label: `Bounties (${ks.length})`, short: 'Bounties', icon: Trophy },
+                { id: 'bounties', label: `Arena & Bounties (${ks.length})`, short: `Bounties (${ks.length})`, icon: Trophy },
                 { id: 'mastery', label: 'Mastery 100', short: 'Mastery', icon: Compass },
                 { id: 'runs', label: `Run Bench (${candidates.length})`, short: 'Runs', icon: Crosshair },
               ] as const
@@ -2332,8 +2346,8 @@ export const KernelsOfTruthView: React.FC<Props> = ({
               />
             )}
 
-            {/* 1. LEADERBOARD PODIUM SECTION (ABOVE BOUNTIES & MASTERY 100) */}
-            {(stage === 'all' || stage === 'bounties') && (
+            {/* 1. LEADERBOARD PODIUM SECTION */}
+            {stage === 'bounties' && (
               <ArenaLeaderboardSection
                 kernels={ks}
                 onFilterByPerson={(personName) => {
@@ -2344,8 +2358,8 @@ export const KernelsOfTruthView: React.FC<Props> = ({
               />
             )}
 
-            {/* 2. ALL LIVE BOUNTIES & VERIFIED KERNELS (ABOVE MASTERY 100) */}
-            {(stage === 'all' || stage === 'bounties') && (
+            {/* 2. ALL LIVE BOUNTIES & VERIFIED KERNELS */}
+            {stage === 'bounties' && (
               <section aria-label="All live bounties and verified proofs" className="space-y-3 sm:space-y-3.5">
                 <div className="rounded-xl border border-white/[0.08] bg-[#14161D] p-3 sm:p-3.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2512,6 +2526,7 @@ export const KernelsOfTruthView: React.FC<Props> = ({
                         onUpdate={upsert}
                         onRequireAuth={onRequireAuth}
                         onHunt={onHunt}
+                        onLoadRegime={onLoadRegime}
                         onTag={setTag}
                         onClaimed={() => void refresh()}
                       />
@@ -2521,8 +2536,8 @@ export const KernelsOfTruthView: React.FC<Props> = ({
               </section>
             )}
 
-            {/* 3. MASTERY 100 FRONTIER GRID (BELOW LEADERBOARDS & LIVE BOUNTIES) */}
-            {(stage === 'all' || stage === 'mastery') && (
+            {/* 3. MASTERY 100 FRONTIER GRID */}
+            {stage === 'mastery' && (
               <Mastery100KernelsGrid
                 kernels={ks}
                 onOfferBounty={(draft) => offer(draft)}
@@ -2532,10 +2547,12 @@ export const KernelsOfTruthView: React.FC<Props> = ({
               />
             )}
 
-            {/* 4. OTHER CARDS: LOCAL BENCH, CLAIM KEYS & ARENA GUIDE */}
-            {(stage === 'all' || stage === 'runs') && (
+            {/* 4. ARENA GUIDE (collapsed on Bounties) + LOCAL BENCH & CLAIM KEYS */}
+            {stage === 'bounties' && <HowItWorksPanel defaultOpen={false} />}
+
+            {stage === 'runs' && (
               <section aria-label="Local candidates, claim keys, and arena guide" className="space-y-3.5">
-                <HowItWorksPanel defaultOpen={stage === 'runs'} />
+                <HowItWorksPanel defaultOpen={true} />
 
                 <div className="grid gap-3.5 md:grid-cols-2">
                   <CandidatesPanel

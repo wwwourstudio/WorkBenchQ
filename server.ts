@@ -397,6 +397,8 @@ async function startServer() {
       res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
       res.setHeader('Cache-Control', 'no-cache, no-transform');
       res.setHeader('Connection', 'keep-alive');
+      res.setHeader('X-Accel-Buffering', 'no');
+      res.flushHeaders?.();
 
       const latestUserMessage = [...validMessages].reverse().find((m) => m.role === 'user');
       const latestUserText = latestUserMessage?.content ?? '';

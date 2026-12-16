@@ -46,7 +46,7 @@ interface SidebarNavItem {
   shortLabel: string;
   shortcutDigit: string;
   icon: React.ComponentType<{ className?: string }>;
-  group: 'Knowledge' | 'Quantum' | 'Agents & Proof';
+  group: 'Knowledge' | 'Quantum Compute' | 'Agents & Proof';
 }
 
 const RAIL_GROUPS: Array<{
@@ -62,19 +62,19 @@ const RAIL_GROUPS: Array<{
     ],
   },
   {
-    name: 'Quantum',
+    name: 'Quantum Compute',
     items: [
-      { id: 'qpus', label: 'Hardware', shortLabel: 'Hardware', shortcutDigit: '3', icon: Cpu, group: 'Quantum' },
-      { id: 'compiler', label: 'Compiler', shortLabel: 'Compiler', shortcutDigit: '4', icon: Code2, group: 'Quantum' },
-      { id: 'mesh', label: 'Mesh Scale', shortLabel: 'Mesh', shortcutDigit: '5', icon: Network, group: 'Quantum' },
-      { id: 'viewport', label: '4D Lattice', shortLabel: '4D Lattice', shortcutDigit: '6', icon: Box, group: 'Quantum' },
+      { id: 'qpus', label: 'Hardware', shortLabel: 'Hardware', shortcutDigit: '3', icon: Cpu, group: 'Quantum Compute' },
+      { id: 'compiler', label: 'Compiler', shortLabel: 'Compiler', shortcutDigit: '4', icon: Code2, group: 'Quantum Compute' },
+      { id: 'mesh', label: 'Mesh', shortLabel: 'Mesh', shortcutDigit: '5', icon: Network, group: 'Quantum Compute' },
+      { id: 'viewport', label: 'Lattice', shortLabel: 'Lattice', shortcutDigit: '6', icon: Box, group: 'Quantum Compute' },
     ],
   },
   {
     name: 'Agents & Proof',
     items: [
       { id: 'neural', label: 'Neural', shortLabel: 'Neural', shortcutDigit: '7', icon: BrainCircuit, group: 'Agents & Proof' },
-      { id: 'audit', label: 'Audit', shortLabel: 'Audit', shortcutDigit: '8', icon: ShieldCheck, group: 'Agents & Proof' },
+      { id: 'audit', label: 'Proofs', shortLabel: 'Proofs', shortcutDigit: '8', icon: ShieldCheck, group: 'Agents & Proof' },
       { id: 'releases', label: 'Releases', shortLabel: 'Releases', shortcutDigit: '9', icon: History, group: 'Agents & Proof' },
     ],
   },
@@ -515,7 +515,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                     e.currentTarget.blur();
                     onSignOut();
                   }}
-                  aria-label="Sign out"
+                  aria-label="Logout"
                   className={`flex items-center rounded-lg text-[#8C919F] transition-colors duration-150 hover:bg-white/[0.06] hover:text-rose-300 focus-visible:outline-2 focus-visible:outline-accent ${
                     expanded
                       ? 'h-9 w-full gap-2.5 px-2.5 text-left'
@@ -525,7 +525,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                   <LogOut className="h-[17px] w-[17px] shrink-0" />
                   {expanded && (
                     <span className="truncate whitespace-nowrap text-[13px] font-medium">
-                      Sign out
+                      Logout
                     </span>
                   )}
                 </button>
@@ -534,7 +534,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                     role="tooltip"
                     className="pointer-events-none absolute left-[50px] z-50 whitespace-nowrap rounded-md border border-white/[0.14] bg-[#181B23] px-2.5 py-1.5 text-[11.5px] font-medium text-white shadow-2xl"
                   >
-                    Sign out
+                    Logout
                   </span>
                 )}
               </div>
@@ -549,7 +549,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                   e.currentTarget.blur();
                   onOpenAuth();
                 }}
-                aria-label="Sign in for cloud mesh & wiki sync"
+                aria-label="Login"
                 className={`flex items-center rounded-lg text-cyan-300 transition-colors duration-150 hover:bg-white/[0.06] hover:text-white focus-visible:outline-2 focus-visible:outline-accent ${
                   expanded
                     ? 'h-9 w-full gap-2.5 px-2.5 text-left'
@@ -559,7 +559,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                 <LogIn className="h-[17px] w-[17px] shrink-0" />
                 {expanded && (
                   <span className="truncate whitespace-nowrap text-[13px] font-medium">
-                    Sign in
+                    Login
                   </span>
                 )}
               </button>
@@ -568,7 +568,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                   role="tooltip"
                   className="pointer-events-none absolute left-[50px] z-50 whitespace-nowrap rounded-md border border-white/[0.14] bg-[#181B23] px-2.5 py-1.5 text-[11.5px] font-medium text-white shadow-2xl"
                 >
-                  Sign in
+                  Login
                 </span>
               )}
             </div>
@@ -852,7 +852,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                         className="wb-workspaces-tile flex min-h-[44px] items-center gap-2 rounded-xl px-3 text-[12px] font-medium text-[#E0E3EC]"
                       >
                         <Network className="h-4 w-4 shrink-0 text-[#ff6e30]" />
-                        <span className="truncate">Online Mesh</span>
+                        <span className="truncate">Mesh</span>
                       </button>
                     )}
                     {onOpenQpuConnect && (
@@ -865,7 +865,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                         className="wb-workspaces-tile flex min-h-[44px] items-center gap-2 rounded-xl px-3 text-[12px] font-medium text-[#E0E3EC]"
                       >
                         <Plug className="h-4 w-4 shrink-0 text-[#ff6e30]" />
-                        <span className="truncate">Link QPU</span>
+                        <span className="truncate">Connect</span>
                       </button>
                     )}
                     {onOpenCommandPalette && (
@@ -891,7 +891,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                         className="wb-workspaces-tile flex min-h-[44px] items-center gap-2 rounded-xl px-3 text-[12px] font-medium text-[#E0E3EC]"
                       >
                         <Cpu className="h-4 w-4 shrink-0 text-emerald-400" />
-                        <span className="truncate">JEPA Status</span>
+                        <span className="truncate">Status</span>
                       </button>
                     )}
                   </div>
@@ -926,7 +926,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                       className="wb-workspaces-tile flex min-h-[44px] items-center justify-center gap-2 rounded-xl px-3 text-[12.5px] font-semibold text-rose-300"
                     >
                       <LogOut className="h-4 w-4 shrink-0" />
-                      <span className="truncate">Sign out</span>
+                      <span className="truncate">Logout</span>
                     </button>
                   </div>
                 ) : (
@@ -939,7 +939,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                     className="wb-orange-cta flex min-h-[46px] w-full items-center justify-center gap-2 rounded-2xl px-4 text-[13px] font-semibold text-white transition-transform active:scale-[0.98]"
                   >
                     <LogIn className="h-4 w-4" />
-                    <span>Sign in for Cloud Sync</span>
+                    <span>Login</span>
                   </button>
                 )}
               </footer>

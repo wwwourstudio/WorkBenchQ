@@ -27,6 +27,7 @@ import {
   Wrench,
   X,
 } from 'lucide-react';
+import { buildApiHeaders } from '../lib/authHeaders';
 import {
   GateEnvelope,
   NavTab,
@@ -1884,9 +1885,10 @@ export const LeanWikiView: React.FC<LeanWikiViewProps> = ({
                       },
                     ]);
                     try {
+                      const headers = await buildApiHeaders();
                       const res = await fetch('/api/wiki-research', {
                         method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
+                        headers,
                         body: JSON.stringify({
                           topic,
                           theoremContext: activePaper.leanSource,

@@ -22,14 +22,13 @@ interface AgentsProofStudioProps {
 
 const STUDIO_STAGES: Array<{
   id: AgentsProofTab;
-  step: number;
   label: string;
   shortLabel: string;
   icon: React.FC<{ className?: string }>;
 }> = [
-  { id: 'neural', step: 1, label: 'Neural Engine', shortLabel: 'Neural', icon: BrainCircuit },
-  { id: 'audit', step: 2, label: 'Proof, Sweeps & Stress', shortLabel: 'Proof & Stress', icon: ShieldCheck },
-  { id: 'releases', step: 3, label: 'Releases & Backups', shortLabel: 'Releases', icon: History },
+  { id: 'neural', label: 'Neural', shortLabel: 'Neural', icon: BrainCircuit },
+  { id: 'audit', label: 'Proofs', shortLabel: 'Proofs', icon: ShieldCheck },
+  { id: 'releases', label: 'Releases', shortLabel: 'Releases', icon: History },
 ];
 
 export const AgentsProofStudio: React.FC<AgentsProofStudioProps> = ({
@@ -48,12 +47,13 @@ export const AgentsProofStudio: React.FC<AgentsProofStudioProps> = ({
 }) => {
   return (
     <div className="flex flex-col">
-      {/* Unified Agents & Proof Pipeline Navigation Strip (matches QuantumComputeStudio) */}
-      <div className="border-b border-white/[0.07] bg-[#0F1117]/95">
-        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-2 px-3 py-1.5 sm:px-6 sm:py-2">
-          <nav
-            aria-label="Agents and Proof workflow stages"
-            className="no-scrollbar flex min-w-0 flex-1 items-center gap-1 overflow-x-auto"
+      {/* Unified Agents & Proof Top Stage Header (matches Kernels Hub pattern) */}
+      <div className="flex shrink-0 items-center justify-between gap-1.5 sm:gap-2 border-b border-white/[0.08] bg-[#12141B] px-2.5 py-1.5 sm:px-4 sm:py-2">
+        <div className="flex min-w-0 flex-1 sm:flex-none items-center gap-1.5 sm:gap-2">
+          <div
+            role="tablist"
+            aria-label="Agents and Proof stages"
+            className="no-scrollbar flex min-w-0 flex-1 sm:flex-none items-center gap-0.5 overflow-x-auto rounded-lg border border-white/[0.08] bg-[#0D0F14] p-0.5"
           >
             {STUDIO_STAGES.map((stage) => {
               const Icon = stage.icon;
@@ -62,69 +62,71 @@ export const AgentsProofStudio: React.FC<AgentsProofStudioProps> = ({
                 <button
                   key={stage.id}
                   type="button"
+                  role="tab"
+                  aria-selected={isActive}
                   onClick={() => onSelectTab(stage.id)}
-                  aria-current={isActive ? 'step' : undefined}
-                  className={`inline-flex min-h-[38px] sm:min-h-[34px] shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium whitespace-nowrap transition-colors ${
+                  className={`flex h-8 items-center gap-1 sm:gap-1.5 rounded-md px-2 sm:px-2.5 text-[11.5px] sm:text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
                     isActive
-                      ? 'border-line-strong bg-control text-white'
-                      : 'border-transparent bg-transparent text-[#9BA1B0] hover:border-white/[0.08] hover:bg-white/[0.04] hover:text-white'
+                      ? 'bg-[#1F232E] text-white'
+                      : 'text-[#8E94A4] hover:bg-white/[0.04] hover:text-white'
                   }`}
                 >
-                  <Icon className={`h-3.5 w-3.5 shrink-0 ${isActive ? 'text-white' : 'text-[#7C8293]'}`} />
-                  <span className="font-mono text-[10.5px] opacity-80">{stage.step}.</span>
-                  <span className="hidden lg:inline">{stage.label}</span>
-                  <span className="lg:hidden">{stage.shortLabel}</span>
+                  <Icon className={`h-3.5 w-3.5 shrink-0 ${isActive ? 'text-[#ff6e30]' : ''}`} />
+                  <span className="hidden sm:inline">{stage.label}</span>
+                  <span className="sm:hidden">{stage.shortLabel}</span>
                 </button>
               );
             })}
-          </nav>
+          </div>
+        </div>
 
-          {/* Quiet Live Cross-Stage Status & One-Click Stress Trigger */}
-          <div className="flex shrink-0 items-center gap-2 font-mono text-[11px] tabular-nums">
+        {/* Quiet Live Cross-Stage Status & Primary Stress Action */}
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+          <div className="hidden lg:flex items-center gap-2 font-mono text-[11px] text-[#8C919F] tabular-nums whitespace-nowrap">
             <button
               type="button"
               onClick={() => onSelectTab('audit')}
-              className="hidden sm:inline-flex min-h-[32px] shrink-0 items-center gap-1.5 rounded-lg border border-white/[0.09] bg-[#161922] px-2.5 text-[#D6DAE6] whitespace-nowrap transition-colors hover:border-white/25 hover:text-white"
+              className="inline-flex items-center gap-1.5 transition-colors hover:text-white"
               title="Open Lean 4 Formal Proof & Audit Verifier"
             >
-              <span className={leanAllPassed ? 'text-emerald-400' : 'text-amber-400'}>
+              <span className={leanAllPassed ? 'text-emerald-300' : 'text-[#ff6e30]'}>
                 {leanPassedLabel}
               </span>
-              <span aria-hidden="true" className="text-white/20">·</span>
-              <span className="text-[#9BA1B0]">Gen {jepaGeneration}</span>
+              <span aria-hidden="true">·</span>
+              <span>Gen {jepaGeneration}</span>
             </button>
-
+            <span aria-hidden="true">·</span>
             <button
               type="button"
               onClick={() => onSelectTab('releases')}
-              className="hidden md:inline-flex min-h-[32px] shrink-0 items-center gap-1.5 rounded-lg border border-white/[0.09] bg-[#161922] px-2.5 text-[#9BA1B0] whitespace-nowrap transition-colors hover:border-white/25 hover:text-white"
+              className="inline-flex items-center gap-1.5 transition-colors hover:text-white"
               title="Open hash-chained Releases & Backups vault"
             >
-              <span className={chainValid ? 'text-emerald-400' : 'text-rose-400'}>
+              <span className={chainValid ? 'text-emerald-300' : 'text-rose-400'}>
                 {chainValid ? 'Chain OK' : 'Chain Warn'}
               </span>
-              <span aria-hidden="true" className="text-white/20">·</span>
-              <span className="text-[#D6DAE6]">{releaseCount} saved</span>
-            </button>
-
-            <button
-              type="button"
-              disabled={stressRunning}
-              onClick={onQuickRunStress}
-              className="inline-flex min-h-[38px] sm:min-h-[32px] shrink-0 items-center gap-1.5 rounded-lg border border-line-strong bg-tint px-2.5 font-sans text-xs font-medium text-emphasis whitespace-nowrap transition-colors hover:bg-accent hover:text-white disabled:opacity-60"
-              title="Jump to Stress Lab and run 200,000-trial Monte Carlo verification"
-            >
-              <Zap className="h-3.5 w-3.5 shrink-0" />
-              {stressRunning ? (
-                <span>Stress {stressProgress}%</span>
-              ) : (
-                <>
-                  <span className="sm:hidden">200k Stress</span>
-                  <span className="hidden sm:inline">Run 200k Stress</span>
-                </>
-              )}
+              <span aria-hidden="true">·</span>
+              <span>{releaseCount} saved</span>
             </button>
           </div>
+
+          <button
+            type="button"
+            disabled={stressRunning}
+            onClick={onQuickRunStress}
+            className="inline-flex h-9 items-center gap-1 rounded-lg bg-[#ff4d00] px-2.5 sm:px-3 text-xs font-semibold text-white whitespace-nowrap transition-colors hover:bg-[#ff621f] disabled:opacity-60"
+            title="Jump to Stress Lab and run 200,000-trial Monte Carlo verification"
+          >
+            <Zap className="h-3.5 w-3.5 shrink-0" />
+            {stressRunning ? (
+              <span>Stress {stressProgress}%</span>
+            ) : (
+              <>
+                <span className="sm:hidden">Stress</span>
+                <span className="hidden sm:inline">Run 200k Stress</span>
+              </>
+            )}
+          </button>
         </div>
       </div>
 

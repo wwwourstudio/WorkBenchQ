@@ -61,56 +61,58 @@ function formatAge(ms: number | null): string {
 interface SparklineProps {
   values: number[];
   threshold: number;
-  unit: string;
   stroke: string;
   label: string;
   currentText: string;
-  budgetText: string;
+  subText: string;
 }
 
-const TelemetrySparkline: React.FC<SparklineProps> = ({
+const CompactSparkline: React.FC<SparklineProps> = ({
   values,
   threshold,
-  unit,
   stroke,
   label,
   currentText,
-  budgetText,
+  subText,
 }) => {
-  const width = 200;
-  const height = 46;
+  const width = 180;
+  const height = 34;
   const samples = values.length > 0 ? values : [0];
   const maxVal = Math.max(threshold * 1.35, ...samples, 1);
-  const thresholdY = Math.max(3, Math.min(height - 3, height - (threshold / maxVal) * (height - 6) - 3));
+  const thresholdY = Math.max(
+    3,
+    Math.min(height - 3, height - (threshold / maxVal) * (height - 6) - 3),
+  );
 
   const points = samples
     .map((v, idx) => {
-      const x = samples.length === 1 ? width - 4 : (idx / (samples.length - 1)) * (width - 8) + 4;
-      const y = height - (Math.min(maxVal, Math.max(0, v)) / maxVal) * (height - 8) - 4;
+      const x =
+        samples.length === 1
+          ? width - 3
+          : (idx / (samples.length - 1)) * (width - 6) + 3;
+      const y =
+        height - (Math.min(maxVal, Math.max(0, v)) / maxVal) * (height - 6) - 3;
       return `${x.toFixed(1)},${y.toFixed(1)}`;
     })
     .join(' ');
 
   const areaPath =
     samples.length > 1
-      ? `M 4,${height - 2} L ${points.replace(/ /g, ' L ')} L ${width - 4},${height - 2} Z`
+      ? `M 3,${height - 1} L ${points.replace(/ /g, ' L ')} L ${width - 3},${height - 1} Z`
       : '';
 
   return (
-    <div className="bg-[#111318] p-3">
-      <div className="flex items-baseline justify-between gap-2 font-mono text-[10.5px]">
-        <span className="text-[#858B9C]">{label}</span>
-        <span className="tabular-nums text-[#707687]">{budgetText}</span>
+    <div className="px-3 py-2.5">
+      <div className="flex items-baseline justify-between gap-1.5 font-mono text-[10.5px]">
+        <span className="text-[#8E95A7]">{label}</span>
+        <span className="truncate tabular-nums text-[#72798C]">{subText}</span>
       </div>
-      <div className="mt-1 flex items-baseline justify-between gap-2 font-mono text-sm tabular-nums text-white">
-        <span>{currentText}</span>
-        <span className="text-[10px] text-[#6E7485]">
-          {values.length > 0 ? `${values.length} samples (${unit})` : 'awaiting samples'}
-        </span>
+      <div className="mt-0.5 font-mono text-[15px] font-semibold leading-tight tabular-nums text-white">
+        {currentText}
       </div>
       <svg
         viewBox={`0 0 ${width} ${height}`}
-        className="mt-2 h-11 w-full overflow-visible"
+        className="mt-1.5 h-8 w-full overflow-visible"
         role="img"
         aria-label={`${label} sparkline`}
       >
@@ -123,22 +125,22 @@ const TelemetrySparkline: React.FC<SparklineProps> = ({
           strokeDasharray="3 3"
           strokeWidth="1"
         />
-        {areaPath && <path d={areaPath} fill={stroke} fillOpacity="0.11" />}
+        {areaPath && <path d={areaPath} fill={stroke} fillOpacity="0.14" />}
         {samples.length > 1 ? (
           <polyline
             fill="none"
             stroke={stroke}
-            strokeWidth="1.6"
+            strokeWidth="1.7"
             strokeLinejoin="round"
             strokeLinecap="round"
             points={points}
           />
         ) : (
           <line
-            x1="4"
-            y1={height - 6}
-            x2={width - 4}
-            y2={height - 6}
+            x1="3"
+            y1={height - 4}
+            x2={width - 3}
+            y2={height - 4}
             stroke={stroke}
             strokeOpacity="0.45"
             strokeWidth="1.4"
@@ -159,6 +161,7 @@ export const JepaInspectorDrawer: React.FC<JepaInspectorDrawerProps> = ({
 }) => {
   const snapshot = useJepaEvolutionSnapshot();
   const [view, setView] = useState<'telemetry' | 'policy' | 'fleet'>('telemetry');
+  const [fleetScope, setFleetScope] = useState<'studio' | 'backend'>('studio');
   const [notice, setNotice] = useState<{ tone: 'ok' | 'err'; text: string } | null>(null);
   const [fleetSearch, setFleetSearch] = useState('');
   const [serverCyclePending, setServerCyclePending] = useState(false);
@@ -252,18 +255,19 @@ export const JepaInspectorDrawer: React.FC<JepaInspectorDrawerProps> = ({
     ? Math.min(100, Math.max(0, ((canaryTotalMs - canaryRemainingMs) / canaryTotalMs) * 100))
     : 0;
 
-  const moduleHistory = snapshot.releases
-    .flatMap((rel) =>
-      rel.changes
-        .filter((c) => c.moduleId === moduleId)
-        .map((c) => ({ rel, change: c })),
-    )
-    .slice(0, 6);
+  const allModuleHistory = snapshot.releases.flatMap((rel) =>
+    rel.changes
+      .filter((c) => c.moduleId === moduleId)
+      .map((c) => ({ rel, change: c })),
+  );
+  const moduleHistory = allModuleHistory.slice(0, 3);
 
   const commitBudgetPct = Math.min(
     100,
     Math.round((mod.metrics.p95CommitMs / Math.max(1, desc.commitBudgetMs)) * 100),
   );
+
+  const isModuleAutoActive = mod.autoEvolveEnabled && snapshot.autoEvolveEnabled;
 
   const handleRunProbe = (kind: DiagnosticProbeKind) => {
     const res = jepaModuleEvolution.injectDiagnosticProbe(moduleId, kind);
@@ -282,7 +286,7 @@ export const JepaInspectorDrawer: React.FC<JepaInspectorDrawerProps> = ({
     }
     setNotice({
       tone: 'ok',
-      text: `Applied ${res.changesCount} verified policy ${res.changesCount === 1 ? 'change' : 'changes'} (${res.release?.versionLabel ?? 'sealed'}).`,
+      text: `Applied ${res.changesCount} policy ${res.changesCount === 1 ? 'change' : 'changes'} (${res.release?.versionLabel ?? 'sealed'}).`,
     });
   };
 
@@ -299,7 +303,7 @@ export const JepaInspectorDrawer: React.FC<JepaInspectorDrawerProps> = ({
         text:
           res.changesCount > 0
             ? `Restored ${desc.shortLabel} defaults (${res.release?.versionLabel ?? 'sealed'}).`
-            : `${desc.shortLabel} is already at certified baseline defaults.`,
+            : `${desc.shortLabel} is already at baseline defaults.`,
       });
     }
   };
@@ -310,245 +314,261 @@ export const JepaInspectorDrawer: React.FC<JepaInspectorDrawerProps> = ({
     const res = await jepaModuleEvolution.triggerBackendEvolutionCycle();
     setServerCyclePending(false);
     if (!res.ok) {
-      setNotice({ tone: 'err', text: res.error ?? 'Server evaluation failed.' });
+      setNotice({ tone: 'err', text: res.error ?? 'Server check failed.' });
     } else {
       setNotice({
         tone: 'ok',
         text:
           res.changesCount > 0
-            ? `Express Q15 JEPA recorded ${res.changesCount} new server-side tuning change${res.changesCount === 1 ? '' : 's'}.`
-            : 'Express Q15 JEPA evaluated all 5 API domains — all nominal within guardrails.',
+            ? `Server JEPA recorded ${res.changesCount} tuning update${res.changesCount === 1 ? '' : 's'}.`
+            : 'All 5 API domains nominal within guardrails.',
       });
     }
   };
 
+  const statusToneClass =
+    mod.status === 'nominal'
+      ? 'text-emerald-400'
+      : mod.status === 'canary' || mod.status === 'adapting'
+        ? 'text-amber-300'
+        : mod.status === 'contained'
+          ? 'text-rose-400'
+          : 'text-[#8E94A4]';
+
   return (
     <div
-      className="wb-lightbox-backdrop fixed inset-0 z-50 flex justify-end"
+      className="wb-jepa-backdrop fixed inset-0 z-50 flex justify-end"
       role="dialog"
       aria-modal="true"
-      aria-label="JEPA Neural Module Inspector"
+      aria-label="JEPA Module Inspector"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <aside className="wb-drawer-enter wb-lightbox-surface flex h-full w-full max-w-[500px] flex-col border-l text-[#F4F5F7] shadow-2xl">
-        {/* Header with Module Switcher & View Jump */}
-        <div className="border-b border-white/[0.08] px-5 py-4">
-          <div className="flex items-start justify-between gap-3">
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-2 font-mono text-[11px] tabular-nums text-[#8E94A4]">
-                <span>JEPA Module Inspector</span>
-                <span className="text-[#565C6E]">·</span>
-                <span className="text-emphasis">{activeRelease?.versionLabel ?? 'v1.0.1'}</span>
-                <span className="text-[#565C6E]">·</span>
-                <span
-                  className={
-                    mod.status === 'nominal'
-                      ? 'text-emerald-400'
-                      : mod.status === 'canary' || mod.status === 'adapting'
-                      ? 'text-amber-400'
-                      : mod.status === 'contained'
-                      ? 'text-rose-400'
-                      : 'text-[#8E94A4]'
-                  }
-                >
-                  {mod.status}
-                </span>
-              </div>
+      <aside className="wb-jepa-drawer flex h-full w-full max-w-[448px] flex-col text-[#F4F5F7]">
+        {/* Ambient Drifting Gradient Blurs (Grid-Free Glass Backdrop) */}
+        <div aria-hidden="true" className="wb-jepa-blur-a" />
+        <div aria-hidden="true" className="wb-jepa-blur-b" />
 
-              <div className="mt-1.5 flex items-center gap-2">
-                <select
-                  aria-label="Select studio module to inspect"
-                  value={moduleId}
-                  onChange={(e) => onSelectModule(e.target.value as StudioModuleId)}
-                  className="min-w-0 flex-1 truncate rounded-lg border border-white/[0.1] bg-[#1B1E27] px-2.5 py-1.5 font-display text-sm font-semibold text-white focus:border-accent focus:outline-none"
-                >
-                  {STUDIO_MODULE_IDS.map((id) => (
-                    <option key={id} value={id}>
-                      {MODULE_DISPLAY_NAMES[id]} (Gen {snapshot.modules[id].generation})
-                    </option>
-                  ))}
-                </select>
-
-                {onNavigateModule && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onNavigateModule(moduleId);
-                      onClose();
-                    }}
-                    title={`Switch workspace to ${desc.label}`}
-                    className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-white/[0.1] bg-[#1B1E27] px-2.5 text-xs font-medium text-[#D6DAE4] transition-colors hover:border-white/[0.22] hover:text-white whitespace-nowrap"
-                  >
-                    <span>Open</span>
-                    <ArrowUpRight className="h-3.5 w-3.5" />
-                  </button>
-                )}
-              </div>
+        {/* Compact Frosted Header: Meta + Module Switcher + Unified Segmented Tabs */}
+        <header className="relative z-10 shrink-0 border-b border-white/[0.08] bg-[#10121A]/55 px-4 pt-3.5 pb-3 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-1.5 font-mono text-[11px] tabular-nums text-[#8E95A7]">
+              <span className="truncate font-semibold text-white">JEPA Inspector</span>
+              <span className="text-white/20">·</span>
+              <span className="text-[#ff7a3d]">{activeRelease?.versionLabel ?? 'v1.0.1'}</span>
+              <span className="text-white/20">·</span>
+              <span className={statusToneClass}>{mod.status}</span>
             </div>
 
             <button
               type="button"
               onClick={onClose}
               aria-label="Close JEPA inspector"
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[#9A9FA8] transition-colors hover:bg-white/[0.08] hover:text-white"
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-transparent text-[#9BA1B0] transition-colors hover:border-white/[0.12] hover:bg-white/[0.07] hover:text-white"
             >
               <X className="h-4 w-4" />
             </button>
           </div>
-        </div>
 
-        {/* Navigation Tabs */}
-        <div className="flex items-center justify-between gap-2 border-b border-white/[0.08] px-5 pt-2.5">
-          <div className="flex items-center gap-4 text-xs font-medium">
-            <button
-              type="button"
-              onClick={() => setView('telemetry')}
-              className={`inline-flex items-center gap-1.5 border-b-2 pb-2 transition-colors whitespace-nowrap ${
-                view === 'telemetry'
-                  ? 'border-line-strong text-white'
-                  : 'border-transparent text-[#8D93A3] hover:text-white'
-              }`}
+          {/* Module Selector + Direct Jump */}
+          <div className="flex items-center gap-2">
+            <select
+              aria-label="Select studio module to inspect"
+              value={moduleId}
+              onChange={(e) => onSelectModule(e.target.value as StudioModuleId)}
+              title={desc.description}
+              className="min-w-0 flex-1 truncate rounded-lg border border-white/[0.1] bg-[#161923]/85 px-2.5 py-1.5 font-display text-[13px] font-semibold text-white transition-colors hover:border-white/[0.2] focus:border-[#ff4d00]/70 focus:outline-none"
             >
-              <Activity className="h-3.5 w-3.5" />
-              Telemetry
-            </button>
-            <button
-              type="button"
-              onClick={() => setView('policy')}
-              className={`inline-flex items-center gap-1.5 border-b-2 pb-2 transition-colors whitespace-nowrap ${
-                view === 'policy'
-                  ? 'border-line-strong text-white'
-                  : 'border-transparent text-[#8D93A3] hover:text-white'
-              }`}
-            >
-              <Sliders className="h-3.5 w-3.5" />
-              Policy &amp; Genome
-              {policyDirtyKeys.length > 0 && (
-                <span className="font-mono text-[10px] text-emphasis">({policyDirtyKeys.length})</span>
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={() => setView('fleet')}
-              className={`border-b-2 pb-2 transition-colors whitespace-nowrap ${
-                view === 'fleet'
-                  ? 'border-line-strong text-white'
-                  : 'border-transparent text-[#8D93A3] hover:text-white'
-              }`}
-            >
-              Fleet ({STUDIO_MODULE_IDS.length + 5})
-            </button>
+              {STUDIO_MODULE_IDS.map((id) => (
+                <option key={id} value={id} className="bg-[#12141B] text-white">
+                  {MODULE_DISPLAY_NAMES[id]} · Gen {snapshot.modules[id].generation}
+                </option>
+              ))}
+            </select>
+
+            {onNavigateModule && (
+              <button
+                type="button"
+                onClick={() => {
+                  onNavigateModule(moduleId);
+                  onClose();
+                }}
+                title={`Switch workspace to ${desc.label}`}
+                className="wb-jepa-card wb-jepa-card--interactive inline-flex h-[34px] shrink-0 items-center gap-1 rounded-lg px-2.5 text-xs font-medium text-[#D6DAE4] hover:text-white whitespace-nowrap"
+              >
+                <span className="relative z-10 inline-flex items-center gap-1">
+                  <span>Open</span>
+                  <ArrowUpRight className="h-3.5 w-3.5 text-[#ff6e30]" />
+                </span>
+              </button>
+            )}
           </div>
 
-          <button
-            type="button"
-            onClick={() => {
-              onClose();
-              onOpenReleases();
-            }}
-            className="inline-flex items-center gap-1.5 pb-2 font-mono text-[11px] text-emphasis transition-colors hover:text-accent whitespace-nowrap"
-          >
-            <History className="h-3.5 w-3.5" />
-            Releases ({snapshot.releases.length})
-          </button>
-        </div>
+          {/* Segmented Navigation + Releases Trigger */}
+          <div className="flex items-center justify-between gap-2">
+            <nav
+              aria-label="JEPA Inspector views"
+              className="inline-flex items-center gap-0.5 rounded-lg border border-white/[0.08] bg-[#0B0D13]/80 p-0.5 text-[11.5px] font-medium"
+            >
+              <button
+                type="button"
+                aria-pressed={view === 'telemetry'}
+                onClick={() => setView('telemetry')}
+                className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 transition-colors whitespace-nowrap ${
+                  view === 'telemetry'
+                    ? 'bg-[#1F2330] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]'
+                    : 'text-[#8D93A3] hover:text-white'
+                }`}
+              >
+                <Activity className={`h-3 w-3 ${view === 'telemetry' ? 'text-[#ff6e30]' : ''}`} />
+                <span>Overview</span>
+              </button>
+              <button
+                type="button"
+                aria-pressed={view === 'policy'}
+                onClick={() => setView('policy')}
+                className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 transition-colors whitespace-nowrap ${
+                  view === 'policy'
+                    ? 'bg-[#1F2330] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]'
+                    : 'text-[#8D93A3] hover:text-white'
+                }`}
+              >
+                <Sliders className={`h-3 w-3 ${view === 'policy' ? 'text-[#ff6e30]' : ''}`} />
+                <span>Policy</span>
+                {policyDirtyKeys.length > 0 && (
+                  <span className="font-mono text-[10px] text-[#ff7a3d]">
+                    ·{policyDirtyKeys.length}
+                  </span>
+                )}
+              </button>
+              <button
+                type="button"
+                aria-pressed={view === 'fleet'}
+                onClick={() => setView('fleet')}
+                className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 transition-colors whitespace-nowrap ${
+                  view === 'fleet'
+                    ? 'bg-[#1F2330] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]'
+                    : 'text-[#8D93A3] hover:text-white'
+                }`}
+              >
+                <span>Fleet</span>
+                <span className="font-mono text-[10px] text-[#8E95A7] tabular-nums">
+                  {STUDIO_MODULE_IDS.length + 5}
+                </span>
+              </button>
+            </nav>
 
-        {/* Scrollable Body (generous bottom padding prevents clipping behind footer) */}
-        <div className="flex-1 overflow-y-auto px-5 py-4 pb-8 space-y-5">
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onOpenReleases();
+              }}
+              className="inline-flex items-center gap-1 font-mono text-[11px] text-[#ff7a3d] transition-colors hover:text-[#ff9c6e] whitespace-nowrap"
+            >
+              <History className="h-3 w-3" />
+              <span>Releases ({snapshot.releases.length})</span>
+            </button>
+          </div>
+        </header>
+
+        {/* Main Panel Body — Engineered to Fit Cleanly Above the Fold */}
+        <div className="relative z-10 flex-1 overflow-y-auto px-4 py-3.5 space-y-3">
           {notice && (
             <div
-              className={`flex items-start justify-between gap-2 rounded-lg border px-3 py-2 text-xs ${
+              className={`wb-jepa-tab-enter flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-[11.5px] ${
                 notice.tone === 'err'
-                  ? 'border-rose-500/30 bg-rose-500/[0.08] text-rose-300'
-                  : 'border-emerald-500/25 bg-emerald-500/[0.08] text-emerald-300'
+                  ? 'border-rose-500/35 bg-rose-500/[0.1] text-rose-200'
+                  : 'border-emerald-500/30 bg-emerald-500/[0.1] text-emerald-200'
               }`}
             >
-              <span className="leading-relaxed">{notice.text}</span>
+              <span className="truncate">{notice.text}</span>
               <button
                 type="button"
                 onClick={() => setNotice(null)}
-                className="shrink-0 font-mono text-[10.5px] opacity-75 hover:opacity-100"
+                aria-label="Dismiss notice"
+                className="shrink-0 text-white/60 transition-colors hover:text-white"
               >
-                Dismiss
+                <X className="h-3.5 w-3.5" />
               </button>
             </div>
           )}
 
+          {/* =============================================================== */}
+          {/* TAB 1: OVERVIEW (COMPACT ABOVE-THE-FOLD WORKFLOW)               */}
+          {/* =============================================================== */}
           {view === 'telemetry' && (
-            <>
-              {/* Module Context & Verification Proof Strip */}
-              <div className="space-y-2">
-                <p className="text-xs leading-relaxed text-[#A5AAB8]">{desc.description}</p>
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[11px] tabular-nums text-[#8F95A5]">
-                  <span>
-                    Gen <strong className="text-white">{mod.generation}</strong>
-                  </span>
-                  <span className="text-[#565C6E]">·</span>
-                  <span>
-                    OOD <strong className="text-white">{mod.oodBeforeQ15}</strong> →{' '}
-                    <strong className="text-emerald-400">{mod.oodAfterQ15}</strong> Q15
-                  </span>
-                  <span className="text-[#565C6E]">·</span>
+            <div key="tab-overview" className="wb-jepa-tab-enter space-y-3">
+              {/* Single-Line Proof Strip (Tooltip keeps full module description) */}
+              <div
+                title={desc.description}
+                className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 font-mono text-[11px] tabular-nums text-[#8F96A8]"
+              >
+                <span>
+                  OOD <strong className="text-white">{mod.oodBeforeQ15}</strong>→
+                  <strong className="text-emerald-400">{mod.oodAfterQ15}</strong>
+                </span>
+                <div className="flex items-center gap-2">
                   <span className={mod.ibpVerified ? 'text-emerald-400' : 'text-rose-400'}>
-                    IBP {mod.ibpVerified ? 'Verified' : 'Flagged'}
+                    IBP {mod.ibpVerified ? '✓' : '✕'}
                   </span>
-                  <span className="text-[#565C6E]">·</span>
+                  <span className="text-white/20">·</span>
                   <span className={mod.freivaldsPassed ? 'text-emerald-400' : 'text-rose-400'}>
-                    Freivalds {mod.freivaldsPassed ? 'Pass' : 'Fail'}
+                    Freivalds {mod.freivaldsPassed ? '✓' : '✕'}
                   </span>
                 </div>
               </div>
 
-              {/* Live 20s Canary Watch Bar with Direct Lock/Abort Controls */}
+              {/* Active Canary Watch Bar (Appears only during 20s canary window) */}
               {mod.canary?.active && (
-                <div className="rounded-lg border border-amber-500/30 bg-amber-500/[0.07] p-3.5 text-xs space-y-2.5">
-                  <div className="flex items-center justify-between font-mono text-[11px] text-amber-300">
-                    <span>Canary Verification Watch</span>
-                    <span className="tabular-nums font-semibold">{canaryRemainingSec}s remaining</span>
+                <div className="wb-jepa-card wb-jepa-card--active p-3 text-xs space-y-2">
+                  <div className="relative z-10 flex items-center justify-between font-mono text-[11px] text-amber-300">
+                    <span>
+                      Canary · <strong className="text-white">{mod.canary.parameter}</strong>{' '}
+                      <span className="text-[#9AA1B2]">
+                        ({mod.canary.previousValue}→{mod.canary.promotedValue})
+                      </span>
+                    </span>
+                    <span className="tabular-nums font-semibold">{canaryRemainingSec}s</span>
                   </div>
-                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-black/40">
+                  <div className="relative z-10 h-1.5 w-full overflow-hidden rounded-full bg-black/45">
                     <div
-                      className="h-full bg-amber-400 transition-[width] duration-500"
+                      className="h-full bg-gradient-to-r from-[#ff4d00] to-amber-400 transition-[width] duration-500"
                       style={{ width: `${canaryProgressPct}%` }}
                     />
                   </div>
-                  <p className="text-[#D8DCE6] leading-relaxed">
-                    Monitoring <code className="font-mono text-amber-200">{mod.canary.parameter}</code> (
-                    {mod.canary.previousValue} → {mod.canary.promotedValue}). Auto-reverts if real telemetry regresses.
-                  </p>
-                  <div className="flex items-center gap-2">
+                  <div className="relative z-10 flex items-center gap-2">
                     <button
                       type="button"
                       onClick={() => {
                         if (jepaModuleEvolution.forcePromoteCanary(moduleId)) {
-                          setNotice({ tone: 'ok', text: `Locked in ${mod.canary?.parameter} canary promotion.` });
+                          setNotice({ tone: 'ok', text: `Locked in ${mod.canary?.parameter}.` });
                         }
                       }}
-                      className="inline-flex items-center gap-1.5 rounded-md bg-emerald-600 px-2.5 py-1.5 text-[11px] font-semibold text-white transition-colors hover:bg-emerald-500"
+                      className="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white transition-colors hover:bg-emerald-500"
                     >
                       <Check className="h-3 w-3" />
-                      Confirm &amp; Lock In
+                      Lock In
                     </button>
                     <button
                       type="button"
                       onClick={() => {
                         if (jepaModuleEvolution.abortCanary(moduleId)) {
-                          setNotice({ tone: 'ok', text: `Aborted canary and reverted ${desc.shortLabel} cleanly.` });
+                          setNotice({ tone: 'ok', text: `Reverted ${desc.shortLabel} canary.` });
                         }
                       }}
-                      className="inline-flex items-center gap-1.5 rounded-md border border-rose-500/40 bg-rose-500/10 px-2.5 py-1.5 text-[11px] font-medium text-rose-200 transition-colors hover:bg-rose-500/20"
+                      className="inline-flex items-center gap-1 rounded-md border border-rose-500/40 bg-rose-500/10 px-2.5 py-1 text-[11px] font-medium text-rose-200 transition-colors hover:bg-rose-500/20"
                     >
                       <RotateCcw className="h-3 w-3" />
-                      Abort &amp; Revert
+                      Revert
                     </button>
                   </div>
                 </div>
               )}
 
-              {/* Primary Control Grid */}
-              <div className="grid grid-cols-2 gap-2">
+              {/* Unified Single-Row Action Bar (1 Dominant CTA + 3 Sleek Glass Actions) */}
+              <div className="grid grid-cols-[1.35fr_1fr_1fr_1fr] gap-1.5">
                 <button
                   type="button"
                   onClick={() => {
@@ -556,15 +576,16 @@ export const JepaInspectorDrawer: React.FC<JepaInspectorDrawerProps> = ({
                     setNotice({
                       tone: 'ok',
                       text: res.release
-                        ? `Evolved ${desc.shortLabel} into ${snapshot.canaryWindowSec}s Canary (${res.release.versionLabel}).`
-                        : `Evaluated ${desc.shortLabel} — operating at optimal Q15 calibration.`,
+                        ? `Evolved ${desc.shortLabel} → Canary (${res.release.versionLabel})`
+                        : `${desc.shortLabel} already optimal.`,
                     });
                   }}
-                  className="inline-flex items-center justify-center gap-2 rounded-lg bg-control px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-accent"
+                  className="wb-orange-cta inline-flex h-9 items-center justify-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold text-white whitespace-nowrap transition-transform active:scale-[0.98]"
                 >
-                  <RefreshCw className="h-3.5 w-3.5" />
-                  Evolve Now
+                  <RefreshCw className="h-3.5 w-3.5 shrink-0" />
+                  <span>Evolve</span>
                 </button>
+
                 <button
                   type="button"
                   onClick={() => {
@@ -573,437 +594,451 @@ export const JepaInspectorDrawer: React.FC<JepaInspectorDrawerProps> = ({
                     setNotice({
                       tone: 'ok',
                       text: next
-                        ? `Autonomous evolution resumed for ${desc.shortLabel}.`
-                        : `Autonomous evolution paused for ${desc.shortLabel}.`,
+                        ? `Resumed auto-evolve for ${desc.shortLabel}.`
+                        : `Paused auto-evolve for ${desc.shortLabel}.`,
                     });
                   }}
-                  className="inline-flex items-center justify-center gap-2 rounded-lg border border-white/[0.1] bg-[#111318] px-3 py-2 text-xs font-medium text-[#D6DAE4] transition-colors hover:border-white/[0.2] hover:text-white"
+                  title={isModuleAutoActive ? 'Pause module evolution' : 'Resume module evolution'}
+                  className="wb-jepa-card wb-jepa-card--interactive inline-flex h-9 items-center justify-center gap-1.5 rounded-lg px-2 text-[11.5px] font-medium text-[#D6DAE4] hover:text-white whitespace-nowrap"
                 >
-                  {mod.autoEvolveEnabled && snapshot.autoEvolveEnabled ? (
-                    <>
-                      <Pause className="h-3.5 w-3.5" />
-                      Pause Module
-                    </>
-                  ) : (
-                    <>
-                      <Play className="h-3.5 w-3.5" />
-                      Resume Module
-                    </>
-                  )}
+                  <span className="relative z-10 inline-flex items-center gap-1">
+                    {isModuleAutoActive ? (
+                      <>
+                        <Pause className="h-3 w-3 text-[#ff7a3d]" />
+                        <span>Pause</span>
+                      </>
+                    ) : (
+                      <>
+                        <Play className="h-3 w-3 text-emerald-400" />
+                        <span>Resume</span>
+                      </>
+                    )}
+                  </span>
                 </button>
+
                 <button
                   type="button"
                   disabled={!mod.previousPolicy}
                   onClick={() => {
                     const ok = jepaModuleEvolution.rollbackModuleGeneration(moduleId);
                     if (ok) {
-                      setNotice({ tone: 'ok', text: `Rolled back ${desc.shortLabel} to previous generation.` });
+                      setNotice({ tone: 'ok', text: `Rolled back ${desc.shortLabel}.` });
                     }
                   }}
-                  className="inline-flex items-center justify-center gap-2 rounded-lg border border-white/[0.1] bg-[#111318] px-3 py-2 text-xs font-medium text-[#D6DAE4] transition-colors hover:border-white/[0.2] hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+                  title="Rollback to previous generation"
+                  className="wb-jepa-card wb-jepa-card--interactive inline-flex h-9 items-center justify-center gap-1 rounded-lg px-2 text-[11.5px] font-medium text-[#D6DAE4] hover:text-white disabled:cursor-not-allowed disabled:opacity-40 whitespace-nowrap"
                 >
-                  <RotateCcw className="h-3.5 w-3.5" />
-                  Rollback Gen
+                  <span className="relative z-10 inline-flex items-center gap-1">
+                    <RotateCcw className="h-3 w-3 text-[#9AA2B5]" />
+                    <span>Undo</span>
+                  </span>
                 </button>
+
                 <button
                   type="button"
                   onClick={() => {
-                    const rel = jepaModuleEvolution.createManualBackup(`Pinned checkpoint from ${desc.shortLabel}`);
-                    setNotice({ tone: 'ok', text: `Sealed pinned backup ${rel.versionLabel}.` });
+                    const rel = jepaModuleEvolution.createManualBackup(
+                      `Pinned checkpoint from ${desc.shortLabel}`,
+                    );
+                    setNotice({ tone: 'ok', text: `Pinned backup ${rel.versionLabel}.` });
                   }}
-                  className="inline-flex items-center justify-center gap-2 rounded-lg border border-white/[0.1] bg-[#111318] px-3 py-2 text-xs font-medium text-[#D6DAE4] transition-colors hover:border-white/[0.2] hover:text-white"
+                  title="Pin encrypted local checkpoint"
+                  className="wb-jepa-card wb-jepa-card--interactive inline-flex h-9 items-center justify-center gap-1 rounded-lg px-2 text-[11.5px] font-medium text-[#D6DAE4] hover:text-white whitespace-nowrap"
                 >
-                  <Archive className="h-3.5 w-3.5" />
-                  Pin Backup
+                  <span className="relative z-10 inline-flex items-center gap-1">
+                    <Archive className="h-3 w-3 text-[#9AA2B5]" />
+                    <span>Backup</span>
+                  </span>
                 </button>
               </div>
 
-              {/* Live SVG Sparklines + Telemetry Readout */}
-              <section className="space-y-2">
+              {/* Live Telemetry Glass Card (Sparklines + 4-Stat Strip) */}
+              <section className="space-y-1.5">
                 <div className="flex items-center justify-between">
-                  <h3 className="text-xs font-semibold text-[#D6DAE4]">Live Measured Telemetry</h3>
-                  <span className="font-mono text-[10.5px] tabular-nums text-[#7E8494]">
-                    Budget load: {commitBudgetPct}%
+                  <h3 className="text-[11.5px] font-semibold text-[#D8DCE6]">Telemetry</h3>
+                  <span className="font-mono text-[10.5px] tabular-nums text-[#858B9D]">
+                    Load <strong className="text-white">{commitBudgetPct}%</strong>
                   </span>
                 </div>
 
-                <div className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-white/[0.08] bg-white/[0.06]">
-                  <TelemetrySparkline
-                    values={series.commits}
-                    threshold={desc.commitBudgetMs}
-                    unit="ms"
-                    stroke={mod.metrics.p95CommitMs > desc.commitBudgetMs ? '#ff6e30' : '#9ABFAA'}
-                    label="Commit p95"
-                    currentText={`${mod.metrics.p95CommitMs}ms`}
-                    budgetText={`budget ${desc.commitBudgetMs}ms`}
-                  />
-                  <TelemetrySparkline
-                    values={series.frameDeltas}
-                    threshold={24}
-                    unit="ms"
-                    stroke={mod.metrics.avgFrameDeltaMs > 24 ? '#ff6e30' : '#ABAFB7'}
-                    label="Frame Delta"
-                    currentText={`${mod.metrics.avgFrameDeltaMs}ms`}
-                    budgetText={`drops ${mod.metrics.droppedFrames}`}
-                  />
-                  <div className="bg-[#111318] px-3 py-2.5 font-mono text-xs tabular-nums">
-                    <div className="text-[10.5px] text-[#7E8494]">Overflow / Faults</div>
-                    <div className="mt-0.5 text-white">
-                      {mod.metrics.overflowEvents}{' '}
-                      <span className="text-[#707687]">/ {mod.metrics.errorBoundaryRecoveries} isolated</span>
-                    </div>
+                <div className="wb-jepa-card">
+                  <div className="relative z-10 grid grid-cols-2 divide-x divide-white/[0.06]">
+                    <CompactSparkline
+                      values={series.commits}
+                      threshold={desc.commitBudgetMs}
+                      stroke={mod.metrics.p95CommitMs > desc.commitBudgetMs ? '#ff6e30' : '#34D399'}
+                      label="Commit p95"
+                      currentText={`${mod.metrics.p95CommitMs}ms`}
+                      subText={`/ ${desc.commitBudgetMs}ms`}
+                    />
+                    <CompactSparkline
+                      values={series.frameDeltas}
+                      threshold={24}
+                      stroke={mod.metrics.avgFrameDeltaMs > 24 ? '#ff6e30' : '#CBD5E1'}
+                      label="Frame Δ"
+                      currentText={`${mod.metrics.avgFrameDeltaMs}ms`}
+                      subText={`${mod.metrics.droppedFrames} drops`}
+                    />
                   </div>
-                  <div className="bg-[#111318] px-3 py-2.5 font-mono text-xs tabular-nums">
-                    <div className="text-[10.5px] text-[#7E8494]">GPU Warm / Sanitizer</div>
-                    <div className="mt-0.5 text-white">
-                      {mod.metrics.gpuWarmHitRatePct}%{' '}
-                      <span className="text-[#707687]">/ {mod.metrics.sanitizerBlocks} blk</span>
+                  <div className="relative z-10 grid grid-cols-4 divide-x divide-white/[0.06] border-t border-white/[0.07] bg-[#0D0F16]/60 font-mono text-[10.5px] tabular-nums">
+                    <div className="px-2.5 py-2">
+                      <div className="text-[9.5px] text-[#7D8496]">Overflow</div>
+                      <div className="mt-0.5 font-semibold text-white">{mod.metrics.overflowEvents}</div>
+                    </div>
+                    <div className="px-2.5 py-2">
+                      <div className="text-[9.5px] text-[#7D8496]">Faults</div>
+                      <div className="mt-0.5 font-semibold text-white">{mod.metrics.errorBoundaryRecoveries}</div>
+                    </div>
+                    <div className="px-2.5 py-2">
+                      <div className="text-[9.5px] text-[#7D8496]">GPU Warm</div>
+                      <div className="mt-0.5 font-semibold text-emerald-400">{mod.metrics.gpuWarmHitRatePct}%</div>
+                    </div>
+                    <div className="px-2.5 py-2">
+                      <div className="text-[9.5px] text-[#7D8496]">Blocked</div>
+                      <div className="mt-0.5 font-semibold text-white">{mod.metrics.sanitizerBlocks}</div>
                     </div>
                   </div>
                 </div>
               </section>
 
-              {/* Live Self-Healing Stress Probe */}
-              <section className="space-y-2">
+              {/* Quick Self-Healing Probes */}
+              <section className="space-y-1.5">
                 <div className="flex items-center justify-between">
-                  <h3 className="text-xs font-semibold text-[#D6DAE4]">Self-Healing Diagnostic Probe</h3>
-                  <span className="font-mono text-[10.5px] text-[#7E8494]">Live Q15 response test</span>
+                  <h3 className="text-[11.5px] font-semibold text-[#D8DCE6]">Quick Probes</h3>
+                  <span className="font-mono text-[10.5px] text-[#7E8598]">Test self-healing</span>
                 </div>
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-3 gap-1.5">
                   <button
                     type="button"
                     onClick={() => handleRunProbe('latency_spike')}
-                    className="flex flex-col items-start gap-1 rounded-lg border border-white/[0.09] bg-[#111318] px-2.5 py-2 text-left transition-colors hover:border-amber-400/50 hover:bg-white/[0.04]"
+                    title="Inject a commit latency spike to test JEPA auto-tuning"
+                    className="wb-jepa-card wb-jepa-card--interactive px-2.5 py-2 text-left"
                   >
-                    <span className="inline-flex items-center gap-1 font-mono text-[10.5px] text-amber-300">
-                      <Zap className="h-3 w-3" />
-                      Latency
-                    </span>
-                    <span className="text-[11px] text-[#A5AAB8]">Commit spike</span>
+                    <div className="relative z-10 flex items-center gap-1.5 text-[11.5px] font-medium text-white">
+                      <Zap className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                      <span>Latency</span>
+                    </div>
+                    <div className="relative z-10 mt-0.5 truncate text-[10.5px] text-[#8E95A7]">
+                      Commit spike
+                    </div>
                   </button>
                   <button
                     type="button"
                     onClick={() => handleRunProbe('layout_overflow')}
-                    className="flex flex-col items-start gap-1 rounded-lg border border-white/[0.09] bg-[#111318] px-2.5 py-2 text-left transition-colors hover:border-cyan-400/50 hover:bg-white/[0.04]"
+                    title="Simulate layout overflow to test density compaction"
+                    className="wb-jepa-card wb-jepa-card--interactive px-2.5 py-2 text-left"
                   >
-                    <span className="inline-flex items-center gap-1 font-mono text-[10.5px] text-cyan-300">
-                      <Zap className="h-3 w-3" />
-                      UI / UX
-                    </span>
-                    <span className="text-[11px] text-[#A5AAB8]">Layout clip</span>
+                    <div className="relative z-10 flex items-center gap-1.5 text-[11.5px] font-medium text-white">
+                      <Zap className="h-3.5 w-3.5 shrink-0 text-[#ff6e30]" />
+                      <span>Layout</span>
+                    </div>
+                    <div className="relative z-10 mt-0.5 truncate text-[10.5px] text-[#8E95A7]">
+                      UI clip
+                    </div>
                   </button>
                   <button
                     type="button"
                     onClick={() => handleRunProbe('payload_threat')}
-                    className="flex flex-col items-start gap-1 rounded-lg border border-white/[0.09] bg-[#111318] px-2.5 py-2 text-left transition-colors hover:border-rose-400/50 hover:bg-white/[0.04]"
+                    title="Simulate payload burst to verify immutable sanitizer floor"
+                    className="wb-jepa-card wb-jepa-card--interactive px-2.5 py-2 text-left"
                   >
-                    <span className="inline-flex items-center gap-1 font-mono text-[10.5px] text-rose-300">
-                      <Zap className="h-3 w-3" />
-                      Security
-                    </span>
-                    <span className="text-[11px] text-[#A5AAB8]">Payload burst</span>
+                    <div className="relative z-10 flex items-center gap-1.5 text-[11.5px] font-medium text-white">
+                      <Zap className="h-3.5 w-3.5 shrink-0 text-rose-400" />
+                      <span>Security</span>
+                    </div>
+                    <div className="relative z-10 mt-0.5 truncate text-[10.5px] text-[#8E95A7]">
+                      Payload burst
+                    </div>
                   </button>
                 </div>
               </section>
 
-              {/* Recent Module Changelist */}
-              <section className="space-y-2">
+              {/* Compact Recent Changes (Max 3 Above the Fold) */}
+              <section className="space-y-1.5">
                 <div className="flex items-center justify-between">
-                  <h3 className="text-xs font-semibold text-[#D6DAE4]">Recent Module Changes</h3>
-                  <span className="font-mono text-[10.5px] tabular-nums text-[#7E8494]">
-                    Last evolved: {formatAge(mod.lastEvolvedAtMs)}
+                  <h3 className="text-[11.5px] font-semibold text-[#D8DCE6]">Recent Changes</h3>
+                  <span className="font-mono text-[10.5px] tabular-nums text-[#7E8598]">
+                    {formatAge(mod.lastEvolvedAtMs)}
                   </span>
                 </div>
+
                 {moduleHistory.length === 0 ? (
-                  <p className="rounded-lg border border-white/[0.07] bg-[#111318] px-3.5 py-3 text-xs leading-relaxed text-[#888E9F]">
-                    Module is within nominal budgets. Trigger <strong className="text-white">Evolve Now</strong> or run a diagnostic probe above to observe verified Q15 policy promotion.
-                  </p>
+                  <div className="wb-jepa-card px-3 py-2.5 text-[11.5px] text-[#8E95A7]">
+                    <span className="relative z-10">
+                      Nominal. Click <strong className="text-white">Evolve</strong> or run a probe above to see live updates.
+                    </span>
+                  </div>
                 ) : (
-                  <div className="divide-y divide-white/[0.06] rounded-lg border border-white/[0.08] bg-[#111318]">
+                  <div className="wb-jepa-card divide-y divide-white/[0.06]">
                     {moduleHistory.map(({ rel, change }, idx) => (
-                      <div key={`${rel.id}_${idx}`} className="p-3 text-xs">
-                        <div className="flex items-center justify-between font-mono text-[11px] tabular-nums">
-                          <span className="text-emphasis">{rel.versionLabel}</span>
-                          <span className="text-[#8E94A4]">{change.parameter}</span>
+                      <div
+                        key={`${rel.id}_${idx}`}
+                        title={change.reason}
+                        className="relative z-10 px-3 py-2 text-[11.5px] transition-colors hover:bg-white/[0.025]"
+                      >
+                        <div className="flex items-center justify-between gap-2 font-mono text-[11px] tabular-nums">
+                          <span className="truncate">
+                            <span className="text-[#ff7a3d]">{rel.versionLabel}</span>
+                            <span className="mx-1.5 text-white/20">·</span>
+                            <span className="text-[#C8D0E0]">{change.parameter}</span>
+                          </span>
+                          <span className="shrink-0 text-white">
+                            <span className="text-[#858B9D]">{change.beforeValue}</span>
+                            <span className="mx-1 text-[#ff6e30]">→</span>
+                            <span>{change.afterValue}</span>
+                          </span>
                         </div>
-                        <div className="mt-1 font-mono text-[11.5px] tabular-nums text-white">
-                          <span className="text-[#8E94A4]">{change.beforeValue}</span>
-                          <span className="mx-1.5 text-emphasis">→</span>
-                          <span>{change.afterValue}</span>
-                        </div>
-                        <p className="mt-1 text-[11.5px] leading-relaxed text-[#9A9FA8]">{change.reason}</p>
+                        <p className="mt-0.5 truncate text-[11px] text-[#8E95A7]">
+                          {change.reason}
+                        </p>
                       </div>
                     ))}
                   </div>
                 )}
               </section>
-            </>
+            </div>
           )}
 
+          {/* =============================================================== */}
+          {/* TAB 2: POLICY & 8D GENOME (COMPACT 2-COL SLIDERS)               */}
+          {/* =============================================================== */}
           {view === 'policy' && (
-            <>
-              {/* Interactive Bounded Policy Workbench */}
-              <section className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <h3 className="text-xs font-semibold text-[#D6DAE4]">Interactive Policy Tuner</h3>
-                    <p className="text-[11px] text-[#858B9C]">
-                      Every adjustment is IBP-clamped and sealed into the hash-chained ledger.
-                    </p>
+            <div key="tab-policy" className="wb-jepa-tab-enter space-y-3">
+              {/* Header + Reset */}
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <h3 className="text-[11.5px] font-semibold text-[#D8DCE6]">Policy Controls</h3>
+                  <span className="inline-flex items-center gap-1 font-mono text-[10px] text-emerald-400">
+                    <Lock className="h-2.5 w-2.5" />
+                    Sanitizer locked
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleResetModuleDefaults}
+                  className="font-mono text-[10.5px] text-[#8E95A7] transition-colors hover:text-white"
+                >
+                  Reset defaults
+                </button>
+              </div>
+
+              {/* 4 Compact Toggle Rows */}
+              <div className="wb-jepa-card divide-y divide-white/[0.06] text-xs">
+                <div className="relative z-10 flex items-center justify-between gap-2 px-3 py-2">
+                  <span className="text-[11.5px] text-[#D8DCE6]" title="density">
+                    Density
+                  </span>
+                  <div className="flex items-center gap-0.5 rounded-md border border-white/[0.07] bg-[#0D0F16] p-0.5 font-mono text-[10.5px]">
+                    {(['comfortable', 'compact'] as const).map((opt) => (
+                      <button
+                        key={opt}
+                        type="button"
+                        onClick={() => setDraftPolicy((p) => ({ ...p, density: opt }))}
+                        className={`rounded px-2 py-0.5 capitalize transition-colors ${
+                          draftPolicy.density === opt
+                            ? 'bg-[#ff4d00] text-white'
+                            : 'text-[#8E95A7] hover:text-white'
+                        }`}
+                      >
+                        {opt}
+                      </button>
+                    ))}
                   </div>
+                </div>
+
+                <div className="relative z-10 flex items-center justify-between gap-2 px-3 py-2">
+                  <span className="text-[11.5px] text-[#D8DCE6]" title="motionMode">
+                    Motion
+                  </span>
+                  <div className="flex items-center gap-0.5 rounded-md border border-white/[0.07] bg-[#0D0F16] p-0.5 font-mono text-[10.5px]">
+                    {(['normal', 'reduced'] as const).map((opt) => (
+                      <button
+                        key={opt}
+                        type="button"
+                        onClick={() => setDraftPolicy((p) => ({ ...p, motionMode: opt }))}
+                        className={`rounded px-2 py-0.5 capitalize transition-colors ${
+                          draftPolicy.motionMode === opt
+                            ? 'bg-[#ff4d00] text-white'
+                            : 'text-[#8E95A7] hover:text-white'
+                        }`}
+                      >
+                        {opt}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="relative z-10 flex items-center justify-between gap-2 px-3 py-2">
+                  <span className="text-[11.5px] text-[#D8DCE6]" title="collapseSecondaryPanels">
+                    Side Panels
+                  </span>
                   <button
                     type="button"
-                    onClick={handleResetModuleDefaults}
-                    className="font-mono text-[11px] text-[#8E94A4] transition-colors hover:text-white"
+                    onClick={() =>
+                      setDraftPolicy((p) => ({
+                        ...p,
+                        collapseSecondaryPanels: !p.collapseSecondaryPanels,
+                      }))
+                    }
+                    className={`rounded-md border px-2.5 py-0.5 font-mono text-[10.5px] transition-colors ${
+                      draftPolicy.collapseSecondaryPanels
+                        ? 'border-[#ff4d00]/50 bg-[#ff4d00]/15 text-[#ff8a4c]'
+                        : 'border-white/[0.1] bg-[#0D0F16] text-[#9AA1B2] hover:text-white'
+                    }`}
                   >
-                    Reset defaults
+                    {draftPolicy.collapseSecondaryPanels ? 'Auto-fold' : 'Expanded'}
                   </button>
                 </div>
 
-                <div className="divide-y divide-white/[0.06] rounded-lg border border-white/[0.08] bg-[#111318] text-xs">
-                  {/* Density segmented control */}
-                  <div className="flex items-center justify-between gap-3 px-3.5 py-2.5">
-                    <div>
-                      <div className="font-mono text-[11.5px] text-white">density</div>
-                      <div className="text-[10.5px] text-[#7E8494]">Layout spacing rhythm</div>
-                    </div>
-                    <div className="flex items-center gap-1 rounded-md bg-[#1A1D26] p-0.5 font-mono text-[11px]">
-                      {(['comfortable', 'compact'] as const).map((opt) => (
-                        <button
-                          key={opt}
-                          type="button"
-                          onClick={() => setDraftPolicy((p) => ({ ...p, density: opt }))}
-                          className={`rounded px-2.5 py-1 transition-colors ${
-                            draftPolicy.density === opt
-                              ? 'bg-control text-white'
-                              : 'text-[#9096A6] hover:text-white'
-                          }`}
-                        >
-                          {opt}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* Motion mode */}
-                  <div className="flex items-center justify-between gap-3 px-3.5 py-2.5">
-                    <div>
-                      <div className="font-mono text-[11.5px] text-white">motionMode</div>
-                      <div className="text-[10.5px] text-[#7E8494]">Compositor transitions</div>
-                    </div>
-                    <div className="flex items-center gap-1 rounded-md bg-[#1A1D26] p-0.5 font-mono text-[11px]">
-                      {(['normal', 'reduced'] as const).map((opt) => (
-                        <button
-                          key={opt}
-                          type="button"
-                          onClick={() => setDraftPolicy((p) => ({ ...p, motionMode: opt }))}
-                          className={`rounded px-2.5 py-1 transition-colors ${
-                            draftPolicy.motionMode === opt
-                              ? 'bg-control text-white'
-                              : 'text-[#9096A6] hover:text-white'
-                          }`}
-                        >
-                          {opt}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* Collapse Secondary Panels */}
-                  <div className="flex items-center justify-between gap-3 px-3.5 py-2.5">
-                    <div>
-                      <div className="font-mono text-[11.5px] text-white">collapseSecondaryPanels</div>
-                      <div className="text-[10.5px] text-[#7E8494]">Auto-fold side diagnostics</div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setDraftPolicy((p) => ({
-                          ...p,
-                          collapseSecondaryPanels: !p.collapseSecondaryPanels,
-                        }))
-                      }
-                      className={`rounded-md border px-2.5 py-1 font-mono text-[11px] transition-colors ${
-                        draftPolicy.collapseSecondaryPanels
-                          ? 'border-line-strong bg-tint text-emphasis'
-                          : 'border-white/[0.1] bg-[#1A1D26] text-[#9096A6] hover:text-white'
-                      }`}
-                    >
-                      {draftPolicy.collapseSecondaryPanels ? 'collapsed' : 'expanded'}
-                    </button>
-                  </div>
-
-                  {/* Prewarm WebGPU */}
-                  <div className="flex items-center justify-between gap-3 px-3.5 py-2.5">
-                    <div>
-                      <div className="font-mono text-[11.5px] text-white">prewarmWebGpu</div>
-                      <div className="text-[10.5px] text-[#7E8494]">Priority shader cache warmup</div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setDraftPolicy((p) => ({ ...p, prewarmWebGpu: !p.prewarmWebGpu }))
-                      }
-                      className={`rounded-md border px-2.5 py-1 font-mono text-[11px] transition-colors ${
-                        draftPolicy.prewarmWebGpu
-                          ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
-                          : 'border-white/[0.1] bg-[#1A1D26] text-[#9096A6] hover:text-white'
-                      }`}
-                    >
-                      {draftPolicy.prewarmWebGpu ? 'enabled' : 'lazy'}
-                    </button>
-                  </div>
-
-                  {/* tickThrottleMs slider */}
-                  <div className="space-y-1.5 px-3.5 py-2.5">
-                    <div className="flex items-center justify-between font-mono text-[11.5px] tabular-nums">
-                      <span className="text-white">tickThrottleMs</span>
-                      <span className="text-emphasis">
-                        {draftPolicy.tickThrottleMs}ms{' '}
-                        <span className="text-[#6E7485]">[60–400]</span>
-                      </span>
-                    </div>
-                    <input
-                      type="range"
-                      aria-label="tickThrottleMs"
-                      min={60}
-                      max={400}
-                      step={10}
-                      value={draftPolicy.tickThrottleMs}
-                      onChange={(e) =>
-                        setDraftPolicy((p) => ({ ...p, tickThrottleMs: Number(e.target.value) }))
-                      }
-                      className="h-1.5 w-full cursor-pointer accent-accent-muted"
-                    />
-                  </div>
-
-                  {/* renderWindowSize slider */}
-                  <div className="space-y-1.5 px-3.5 py-2.5">
-                    <div className="flex items-center justify-between font-mono text-[11.5px] tabular-nums">
-                      <span className="text-white">renderWindowSize</span>
-                      <span className="text-emphasis">
-                        {draftPolicy.renderWindowSize} rows{' '}
-                        <span className="text-[#6E7485]">[12–120]</span>
-                      </span>
-                    </div>
-                    <input
-                      type="range"
-                      aria-label="renderWindowSize"
-                      min={12}
-                      max={120}
-                      step={4}
-                      value={draftPolicy.renderWindowSize}
-                      onChange={(e) =>
-                        setDraftPolicy((p) => ({ ...p, renderWindowSize: Number(e.target.value) }))
-                      }
-                      className="h-1.5 w-full cursor-pointer accent-accent-muted"
-                    />
-                  </div>
-
-                  {/* streamFlushMs slider */}
-                  <div className="space-y-1.5 px-3.5 py-2.5">
-                    <div className="flex items-center justify-between font-mono text-[11.5px] tabular-nums">
-                      <span className="text-white">streamFlushMs</span>
-                      <span className="text-emphasis">
-                        {draftPolicy.streamFlushMs}ms{' '}
-                        <span className="text-[#6E7485]">[16–120]</span>
-                      </span>
-                    </div>
-                    <input
-                      type="range"
-                      aria-label="streamFlushMs"
-                      min={16}
-                      max={120}
-                      step={4}
-                      value={draftPolicy.streamFlushMs}
-                      onChange={(e) =>
-                        setDraftPolicy((p) => ({ ...p, streamFlushMs: Number(e.target.value) }))
-                      }
-                      className="h-1.5 w-full cursor-pointer accent-accent-muted"
-                    />
-                  </div>
-
-                  {/* maxPayloadChars slider */}
-                  <div className="space-y-1.5 px-3.5 py-2.5">
-                    <div className="flex items-center justify-between font-mono text-[11.5px] tabular-nums">
-                      <span className="text-white">maxPayloadChars</span>
-                      <span className="text-emphasis">
-                        {draftPolicy.maxPayloadChars.toLocaleString()}{' '}
-                        <span className="text-[#6E7485]">[2k–24k]</span>
-                      </span>
-                    </div>
-                    <input
-                      type="range"
-                      aria-label="maxPayloadChars"
-                      min={2000}
-                      max={24000}
-                      step={500}
-                      value={draftPolicy.maxPayloadChars}
-                      onChange={(e) =>
-                        setDraftPolicy((p) => ({ ...p, maxPayloadChars: Number(e.target.value) }))
-                      }
-                      className="h-1.5 w-full cursor-pointer accent-accent-muted"
-                    />
-                  </div>
-
-                  {/* Immutable Security Floor */}
-                  <div className="flex items-center justify-between px-3.5 py-2.5 font-mono text-[11.5px]">
-                    <span className="inline-flex items-center gap-1.5 text-[#9EA4B3]">
-                      <Lock className="h-3.5 w-3.5 text-emerald-400" />
-                      strictSanitizer
-                    </span>
-                    <span className="text-emerald-400">enforced (immutable floor)</span>
-                  </div>
-                </div>
-
-                {/* Apply / Discard Sticky Action Bar */}
-                {policyDirtyKeys.length > 0 && (
-                  <div className="flex items-center justify-between gap-2 rounded-lg border border-line-strong bg-tint px-3.5 py-2.5">
-                    <span className="font-mono text-[11px] text-[#F0C7B1]">
-                      {policyDirtyKeys.length} unsaved {policyDirtyKeys.length === 1 ? 'change' : 'changes'}
-                    </span>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setDraftPolicy(mod.policy)}
-                        className="rounded-md border border-white/[0.15] px-2.5 py-1 text-xs text-[#D6DAE4] hover:text-white"
-                      >
-                        Discard
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleApplyPolicyDraft}
-                        className="rounded-md bg-control px-3 py-1 text-xs font-semibold text-white hover:bg-accent"
-                      >
-                        Apply &amp; Seal
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </section>
-
-              {/* Q15 8-Dimension Neural Genome Visualizer */}
-              <section className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-xs font-semibold text-[#D6DAE4]">Q15 Neural Weight Vector (8D)</h3>
-                  <span className="font-mono text-[10.5px] tabular-nums text-[#7E8494]">
-                    Box [-16384, +16384]
+                <div className="relative z-10 flex items-center justify-between gap-2 px-3 py-2">
+                  <span className="text-[11.5px] text-[#D8DCE6]" title="prewarmWebGpu">
+                    WebGPU Warmup
                   </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setDraftPolicy((p) => ({ ...p, prewarmWebGpu: !p.prewarmWebGpu }))
+                    }
+                    className={`rounded-md border px-2.5 py-0.5 font-mono text-[10.5px] transition-colors ${
+                      draftPolicy.prewarmWebGpu
+                        ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
+                        : 'border-white/[0.1] bg-[#0D0F16] text-[#9AA1B2] hover:text-white'
+                    }`}
+                  >
+                    {draftPolicy.prewarmWebGpu ? 'Priority' : 'Lazy'}
+                  </button>
                 </div>
-                <div className="rounded-lg border border-white/[0.08] bg-[#111318] p-3.5 space-y-2">
+              </div>
+
+              {/* 2×2 Numeric Guardrail Sliders */}
+              <div className="grid grid-cols-2 gap-1.5">
+                <div className="wb-jepa-card px-3 py-2" title="tickThrottleMs [60–400]">
+                  <div className="relative z-10 flex items-center justify-between font-mono text-[10.5px] tabular-nums">
+                    <span className="text-[#9BA2B4]">Throttle</span>
+                    <span className="font-semibold text-[#ff7a3d]">{draftPolicy.tickThrottleMs}ms</span>
+                  </div>
+                  <input
+                    type="range"
+                    aria-label="tickThrottleMs"
+                    min={60}
+                    max={400}
+                    step={10}
+                    value={draftPolicy.tickThrottleMs}
+                    onChange={(e) =>
+                      setDraftPolicy((p) => ({ ...p, tickThrottleMs: Number(e.target.value) }))
+                    }
+                    className="relative z-10 mt-1.5 h-1.5 w-full cursor-pointer accent-[#ff4d00]"
+                  />
+                </div>
+
+                <div className="wb-jepa-card px-3 py-2" title="renderWindowSize [12–120]">
+                  <div className="relative z-10 flex items-center justify-between font-mono text-[10.5px] tabular-nums">
+                    <span className="text-[#9BA2B4]">Window</span>
+                    <span className="font-semibold text-[#ff7a3d]">{draftPolicy.renderWindowSize} rows</span>
+                  </div>
+                  <input
+                    type="range"
+                    aria-label="renderWindowSize"
+                    min={12}
+                    max={120}
+                    step={4}
+                    value={draftPolicy.renderWindowSize}
+                    onChange={(e) =>
+                      setDraftPolicy((p) => ({ ...p, renderWindowSize: Number(e.target.value) }))
+                    }
+                    className="relative z-10 mt-1.5 h-1.5 w-full cursor-pointer accent-[#ff4d00]"
+                  />
+                </div>
+
+                <div className="wb-jepa-card px-3 py-2" title="streamFlushMs [16–120]">
+                  <div className="relative z-10 flex items-center justify-between font-mono text-[10.5px] tabular-nums">
+                    <span className="text-[#9BA2B4]">Flush</span>
+                    <span className="font-semibold text-[#ff7a3d]">{draftPolicy.streamFlushMs}ms</span>
+                  </div>
+                  <input
+                    type="range"
+                    aria-label="streamFlushMs"
+                    min={16}
+                    max={120}
+                    step={4}
+                    value={draftPolicy.streamFlushMs}
+                    onChange={(e) =>
+                      setDraftPolicy((p) => ({ ...p, streamFlushMs: Number(e.target.value) }))
+                    }
+                    className="relative z-10 mt-1.5 h-1.5 w-full cursor-pointer accent-[#ff4d00]"
+                  />
+                </div>
+
+                <div className="wb-jepa-card px-3 py-2" title="maxPayloadChars [2k–24k]">
+                  <div className="relative z-10 flex items-center justify-between font-mono text-[10.5px] tabular-nums">
+                    <span className="text-[#9BA2B4]">Payload</span>
+                    <span className="font-semibold text-[#ff7a3d]">
+                      {(draftPolicy.maxPayloadChars / 1000).toFixed(1)}k
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    aria-label="maxPayloadChars"
+                    min={2000}
+                    max={24000}
+                    step={500}
+                    value={draftPolicy.maxPayloadChars}
+                    onChange={(e) =>
+                      setDraftPolicy((p) => ({ ...p, maxPayloadChars: Number(e.target.value) }))
+                    }
+                    className="relative z-10 mt-1.5 h-1.5 w-full cursor-pointer accent-[#ff4d00]"
+                  />
+                </div>
+              </div>
+
+              {/* Sticky Unsaved Changes Apply Bar */}
+              {policyDirtyKeys.length > 0 && (
+                <div className="wb-jepa-card wb-jepa-card--active flex items-center justify-between gap-2 px-3 py-2">
+                  <span className="relative z-10 font-mono text-[11px] text-[#ffb085]">
+                    {policyDirtyKeys.length} unsaved
+                  </span>
+                  <div className="relative z-10 flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setDraftPolicy(mod.policy)}
+                      className="rounded-md border border-white/[0.14] px-2.5 py-1 text-[11px] text-[#D6DAE4] transition-colors hover:text-white"
+                    >
+                      Discard
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleApplyPolicyDraft}
+                      className="wb-orange-cta rounded-md px-3 py-1 text-[11px] font-semibold text-white"
+                    >
+                      Apply &amp; Seal
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Compact 2-Column 8D Q15 Genome */}
+              <section className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-[11.5px] font-semibold text-[#D8DCE6]">Q15 Genome (8D)</h3>
+                  <span className="font-mono text-[10px] tabular-nums text-[#7E8598]">±16384</span>
+                </div>
+                <div className="wb-jepa-card grid grid-cols-2 gap-x-3 gap-y-2 p-3">
                   {mod.weightsQ15.map((w, idx) => {
                     const normPct = Math.min(100, Math.round((Math.abs(w) / 16384) * 100));
                     const positive = w >= 0;
                     return (
-                      <div key={idx} className="grid grid-cols-12 items-center gap-2 font-mono text-[10.5px] tabular-nums">
-                        <span className="col-span-3 truncate text-[#8E94A4]">
-                          {Q15_WEIGHT_LABELS[idx] ?? `w${idx}`}
-                        </span>
-                        <div className="col-span-6 relative flex h-2 items-center rounded-full bg-white/[0.06] overflow-hidden">
-                          <div className="absolute left-1/2 top-0 bottom-0 w-px bg-white/[0.15]" />
+                      <div key={idx} className="relative z-10 space-y-1 font-mono text-[10px] tabular-nums">
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="truncate text-[#8E95A7]">
+                            {Q15_WEIGHT_LABELS[idx] ?? `w${idx}`}
+                          </span>
+                          <span className="text-[#DCE2EE]">{w > 0 ? `+${w}` : w}</span>
+                        </div>
+                        <div className="relative flex h-1.5 items-center overflow-hidden rounded-full bg-white/[0.06]">
+                          <div className="absolute left-1/2 top-0 bottom-0 w-px bg-white/[0.16]" />
                           <div
                             className={`absolute top-0 bottom-0 rounded-full ${
-                              positive ? 'bg-accent-muted' : 'bg-cyan-400'
+                              positive ? 'bg-[#ff6e30]' : 'bg-[#94A3B8]'
                             }`}
                             style={{
                               left: positive ? '50%' : `${50 - normPct / 2}%`,
@@ -1011,75 +1046,111 @@ export const JepaInspectorDrawer: React.FC<JepaInspectorDrawerProps> = ({
                             }}
                           />
                         </div>
-                        <span className="col-span-3 text-right text-[#D6DAE4]">
-                          {w > 0 ? `+${w}` : w}
-                        </span>
                       </div>
                     );
                   })}
                 </div>
               </section>
-            </>
+            </div>
           )}
 
+          {/* =============================================================== */}
+          {/* TAB 3: FLEET (CLEAN SEGMENTED STUDIO VS SERVER VIEW)            */}
+          {/* =============================================================== */}
           {view === 'fleet' && (
-            <>
-              {/* Global Autonomy Control */}
-              <div className="flex items-center justify-between gap-3 rounded-lg border border-white/[0.08] bg-[#111318] px-3.5 py-3">
-                <div className="min-w-0">
-                  <div className="text-xs font-semibold text-white">Global Autonomous Evolution</div>
-                  <div className="text-[11px] text-[#8E94A4]">
+            <div key="tab-fleet" className="wb-jepa-tab-enter space-y-3">
+              {/* Global Auto-Evolve Bar */}
+              <div className="wb-jepa-card flex items-center justify-between gap-2 px-3 py-2.5">
+                <div className="relative z-10 min-w-0">
+                  <div className="text-xs font-semibold text-white">Auto-Evolve Fleet</div>
+                  <div className="truncate text-[10.5px] text-[#8E95A7]">
                     {snapshot.autoEvolveEnabled
-                      ? 'Continuous idle Q15 JEPA active across all 11 modules'
-                      : 'Paused globally (observation & manual backups remain active)'}
+                      ? `${snapshot.totalGenerations} gens · live Q15 optimization`
+                      : 'Paused globally · manual controls active'}
                   </div>
                 </div>
                 <button
                   type="button"
                   onClick={() => jepaModuleEvolution.setGlobalAutoEvolve(!snapshot.autoEvolveEnabled)}
-                  className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                  className={`relative z-10 shrink-0 rounded-lg px-3 py-1 text-[11.5px] font-semibold transition-colors ${
                     snapshot.autoEvolveEnabled
-                      ? 'bg-control text-white hover:bg-accent'
-                      : 'border border-white/[0.14] bg-[#181A21] text-[#D4D8E2] hover:text-white'
+                      ? 'wb-orange-cta text-white'
+                      : 'border border-white/[0.14] bg-[#161922] text-[#D4D8E2] hover:text-white'
                   }`}
                 >
                   {snapshot.autoEvolveEnabled ? 'Active' : 'Paused'}
                 </button>
               </div>
 
-              {/* Search Fleet */}
-              <div className="relative">
-                <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#6F7586]" />
-                <input
-                  type="text"
-                  value={fleetSearch}
-                  onChange={(e) => setFleetSearch(e.target.value)}
-                  placeholder="Filter 11 studio modules..."
-                  className="w-full rounded-lg border border-white/[0.1] bg-[#111318] py-2 pl-8 pr-3 text-xs text-white placeholder-[#6D7384] focus:border-accent focus:outline-none"
-                />
+              {/* Scope Switcher (Studio 11 vs Server 5) + Contextual Action */}
+              <div className="flex items-center justify-between gap-2">
+                <div className="inline-flex items-center gap-0.5 rounded-lg border border-white/[0.08] bg-[#0B0D13]/80 p-0.5 text-[11px] font-medium">
+                  <button
+                    type="button"
+                    aria-pressed={fleetScope === 'studio'}
+                    onClick={() => setFleetScope('studio')}
+                    className={`rounded-md px-2.5 py-1 transition-colors whitespace-nowrap ${
+                      fleetScope === 'studio'
+                        ? 'bg-[#1F2330] text-white'
+                        : 'text-[#8D93A3] hover:text-white'
+                    }`}
+                  >
+                    Studio ({STUDIO_MODULE_IDS.length})
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={fleetScope === 'backend'}
+                    onClick={() => setFleetScope('backend')}
+                    className={`rounded-md px-2.5 py-1 transition-colors whitespace-nowrap ${
+                      fleetScope === 'backend'
+                        ? 'bg-[#1F2330] text-white'
+                        : 'text-[#8D93A3] hover:text-white'
+                    }`}
+                  >
+                    API ({snapshot.backendTelemetry?.domains.length ?? 5})
+                  </button>
+                </div>
+
+                {fleetScope === 'studio' ? (
+                  <div className="relative flex-1 max-w-[190px]">
+                    <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3 w-3 -translate-y-1/2 text-[#6F7586]" />
+                    <input
+                      type="text"
+                      value={fleetSearch}
+                      onChange={(e) => setFleetSearch(e.target.value)}
+                      placeholder="Filter..."
+                      aria-label="Filter studio modules"
+                      className="h-7 w-full rounded-lg border border-white/[0.09] bg-[#12141C]/90 pl-7 pr-2.5 text-[11.5px] text-white placeholder-[#6D7384] focus:border-[#ff4d00]/70 focus:outline-none"
+                    />
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={serverCyclePending}
+                    onClick={() => void handleServerCycle()}
+                    className="inline-flex items-center gap-1.5 font-mono text-[11px] text-[#ff7a3d] transition-colors hover:text-[#ff9c6e] disabled:opacity-50 whitespace-nowrap"
+                  >
+                    <Cpu className={`h-3 w-3 ${serverCyclePending ? 'animate-spin' : ''}`} />
+                    <span>{serverCyclePending ? 'Checking...' : 'Evaluate API'}</span>
+                  </button>
+                )}
               </div>
 
-              {/* 11 Studio Modules */}
-              <section className="space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-xs font-semibold text-[#D6DAE4]">
-                    Studio Modules ({filteredModules.length}/{STUDIO_MODULE_IDS.length})
-                  </h3>
-                  <span className="font-mono text-[10.5px] tabular-nums text-[#7E8494]">
-                    Total {snapshot.totalGenerations} gens
-                  </span>
-                </div>
-                <div className="divide-y divide-white/[0.06] rounded-lg border border-white/[0.08] bg-[#111318]">
+              {fleetScope === 'studio' ? (
+                <div className="space-y-1.5">
                   {filteredModules.map((id) => {
                     const m = snapshot.modules[id];
                     const d = STUDIO_MODULE_REGISTRY[id];
                     const selected = id === moduleId;
-                    const loadPct = Math.min(100, Math.round((m.metrics.p95CommitMs / Math.max(1, d.commitBudgetMs)) * 100));
+                    const loadPct = Math.min(
+                      100,
+                      Math.round((m.metrics.p95CommitMs / Math.max(1, d.commitBudgetMs)) * 100),
+                    );
                     return (
                       <div
                         key={id}
-                        className={`flex items-center justify-between gap-2 px-3 py-2.5 text-xs transition-colors hover:bg-white/[0.04] ${
-                          selected ? 'bg-white/[0.06]' : ''
+                        className={`wb-jepa-card wb-jepa-card--interactive flex items-center justify-between gap-2 px-3 py-2 text-xs ${
+                          selected ? 'wb-jepa-card--active' : ''
                         }`}
                       >
                         <button
@@ -1088,24 +1159,26 @@ export const JepaInspectorDrawer: React.FC<JepaInspectorDrawerProps> = ({
                             onSelectModule(id);
                             setView('telemetry');
                           }}
-                          className="min-w-0 flex-1 text-left"
+                          className="relative z-10 min-w-0 flex-1 text-left"
                         >
-                          <div className="flex items-center gap-2">
+                          <div className="flex items-center gap-1.5">
                             <span className="truncate font-medium text-white">
                               {MODULE_DISPLAY_NAMES[id]}
                             </span>
                             {selected && (
-                              <span className="font-mono text-[10px] text-emphasis">Inspecting</span>
+                              <span className="font-mono text-[10px] text-[#ff7a3d]">Active</span>
                             )}
                           </div>
-                          <div className="mt-1 flex items-center gap-2 font-mono text-[10.5px] tabular-nums text-[#7E8494]">
-                            <span>
-                              p95 {m.metrics.p95CommitMs}ms / {d.commitBudgetMs}ms
-                            </span>
-                            <div className="h-1 w-14 overflow-hidden rounded-full bg-white/[0.08]">
+                          <div className="mt-0.5 flex items-center gap-2 font-mono text-[10px] tabular-nums text-[#858B9D]">
+                            <span>{m.metrics.p95CommitMs}/{d.commitBudgetMs}ms</span>
+                            <div className="h-1 w-12 overflow-hidden rounded-full bg-white/[0.08]">
                               <div
                                 className={`h-full ${
-                                  loadPct > 90 ? 'bg-rose-400' : loadPct > 70 ? 'bg-amber-400' : 'bg-emerald-400'
+                                  loadPct > 90
+                                    ? 'bg-rose-400'
+                                    : loadPct > 70
+                                      ? 'bg-amber-400'
+                                      : 'bg-emerald-400'
                                 }`}
                                 style={{ width: `${Math.max(4, loadPct)}%` }}
                               />
@@ -1113,18 +1186,18 @@ export const JepaInspectorDrawer: React.FC<JepaInspectorDrawerProps> = ({
                           </div>
                         </button>
 
-                        <div className="flex shrink-0 items-center gap-2">
-                          <div className="text-right font-mono text-[11px] tabular-nums">
-                            <div className="text-[#D2D6E2]">Gen {m.generation}</div>
+                        <div className="relative z-10 flex shrink-0 items-center gap-2">
+                          <div className="text-right font-mono text-[10.5px] tabular-nums">
+                            <div className="text-[#D2D6E2]">G{m.generation}</div>
                             <div
                               className={
                                 m.status === 'nominal'
                                   ? 'text-emerald-400'
                                   : m.status === 'canary' || m.status === 'adapting'
-                                  ? 'text-amber-400'
-                                  : m.status === 'contained'
-                                  ? 'text-rose-400'
-                                  : 'text-[#7A8091]'
+                                    ? 'text-amber-300'
+                                    : m.status === 'contained'
+                                      ? 'text-rose-400'
+                                      : 'text-[#7A8091]'
                               }
                             >
                               {m.status}
@@ -1137,9 +1210,9 @@ export const JepaInspectorDrawer: React.FC<JepaInspectorDrawerProps> = ({
                                 onNavigateModule(id);
                                 onClose();
                               }}
-                              aria-label={`Open ${MODULE_DISPLAY_NAMES[id]} view`}
+                              aria-label={`Open ${MODULE_DISPLAY_NAMES[id]}`}
                               title={`Open ${MODULE_DISPLAY_NAMES[id]}`}
-                              className="flex h-7 w-7 items-center justify-center rounded-md border border-white/[0.08] text-[#8E94A4] transition-colors hover:border-white/[0.2] hover:text-white"
+                              className="flex h-7 w-7 items-center justify-center rounded-md border border-white/[0.08] bg-white/[0.03] text-[#8E94A4] transition-colors hover:border-[#ff4d00]/50 hover:text-white"
                             >
                               <ArrowUpRight className="h-3.5 w-3.5" />
                             </button>
@@ -1149,77 +1222,60 @@ export const JepaInspectorDrawer: React.FC<JepaInspectorDrawerProps> = ({
                     );
                   })}
                 </div>
-              </section>
-
-              {/* 5 Backend Express API Domains */}
-              <section className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-xs font-semibold text-[#D6DAE4]">
-                    Backend Express API Domains (5)
-                  </h3>
-                  <button
-                    type="button"
-                    disabled={serverCyclePending}
-                    onClick={() => void handleServerCycle()}
-                    className="inline-flex items-center gap-1.5 font-mono text-[11px] text-emphasis transition-colors hover:text-accent disabled:opacity-50"
-                  >
-                    <Cpu className={`h-3 w-3 ${serverCyclePending ? 'animate-spin' : ''}`} />
-                    {serverCyclePending ? 'Evaluating...' : 'Evaluate Server'}
-                  </button>
+              ) : !snapshot.backendTelemetry ? (
+                <div className="wb-jepa-card px-3 py-3 text-xs text-[#8E95A7]">
+                  <span className="relative z-10">Connecting to API telemetry...</span>
                 </div>
-                {!snapshot.backendTelemetry ? (
-                  <p className="rounded-lg border border-white/[0.08] bg-[#111318] px-3 py-2.5 text-xs text-[#8E94A4]">
-                    Connecting to Express API telemetry...
-                  </p>
-                ) : (
-                  <div className="divide-y divide-white/[0.06] rounded-lg border border-white/[0.08] bg-[#111318]">
-                    {snapshot.backendTelemetry.domains.map((dom) => (
-                      <div key={dom.domainId} className="px-3 py-2.5 text-xs">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="truncate font-medium text-white">{dom.label}</span>
-                          <span className="shrink-0 font-mono text-[11px] tabular-nums text-[#D2D6E2]">
-                            Gen {dom.generation} ·{' '}
-                            <span
-                              className={
-                                dom.status === 'nominal'
-                                  ? 'text-emerald-400'
-                                  : dom.status === 'guarded'
-                                  ? 'text-amber-400'
-                                  : 'text-cyan-300'
-                              }
-                            >
-                              {dom.status}
-                            </span>
+              ) : (
+                <div className="space-y-1.5">
+                  {snapshot.backendTelemetry.domains.map((dom) => (
+                    <div key={dom.domainId} className="wb-jepa-card px-3 py-2 text-xs">
+                      <div className="relative z-10 flex items-center justify-between gap-2">
+                        <span className="truncate font-medium text-white">{dom.label}</span>
+                        <span className="shrink-0 font-mono text-[10.5px] tabular-nums text-[#D2D6E2]">
+                          G{dom.generation} ·{' '}
+                          <span
+                            className={
+                              dom.status === 'nominal'
+                                ? 'text-emerald-400'
+                                : dom.status === 'guarded'
+                                  ? 'text-amber-300'
+                                  : 'text-[#DCE2EE]'
+                            }
+                          >
+                            {dom.status}
                           </span>
-                        </div>
-                        <div className="mt-1 flex flex-wrap items-center gap-x-3 font-mono text-[10.5px] tabular-nums text-[#83899B]">
-                          <span>{dom.requestCount} req</span>
-                          <span>
-                            {dom.isStreamingSse ? `TTFB p95 ${dom.p95TtfbMs}ms` : `p95 ${dom.p95LatencyMs}ms`}
-                          </span>
-                          <span>cache {dom.tunedCacheTtlMs}ms</span>
-                          <span>429: {dom.rateLimited429Count}</span>
-                        </div>
-                        <div className="mt-1 flex items-center gap-1 text-[10.5px] text-emerald-400/85">
-                          <ShieldCheck className="h-3 w-3 shrink-0" />
-                          <span className="truncate">{dom.immutableSecurityFloor}</span>
-                        </div>
+                        </span>
                       </div>
-                    ))}
-                  </div>
-                )}
-              </section>
-            </>
+                      <div className="relative z-10 mt-0.5 flex flex-wrap items-center gap-x-2.5 font-mono text-[10px] tabular-nums text-[#83899B]">
+                        <span>{dom.requestCount} req</span>
+                        <span>
+                          {dom.isStreamingSse
+                            ? `TTFB ${dom.p95TtfbMs}ms`
+                            : `p95 ${dom.p95LatencyMs}ms`}
+                        </span>
+                        <span>TTL {dom.tunedCacheTtlMs}ms</span>
+                        <span>429: {dom.rateLimited429Count}</span>
+                      </div>
+                      <div className="relative z-10 mt-1 flex items-center gap-1 text-[10px] text-emerald-400/85">
+                        <ShieldCheck className="h-3 w-3 shrink-0" />
+                        <span className="truncate">{dom.immutableSecurityFloor}</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           )}
         </div>
 
-        {/* Sticky Footer */}
-        <div className="flex shrink-0 items-center justify-between gap-3 border-t border-white/[0.08] bg-[#101217] px-5 py-3 font-mono text-[11px] text-[#8E94A4]">
-          <span className="truncate">{snapshot.cloudSyncNote ?? 'Local vault active'}</span>
+        {/* Minimal Frosted Footer */}
+        <footer className="relative z-10 flex shrink-0 items-center justify-between gap-3 border-t border-white/[0.08] bg-[#0D0F16]/75 px-4 py-2.5 font-mono text-[10.5px] text-[#8E95A7]">
+          <span className="truncate">{snapshot.cloudSyncNote ?? 'Local vault'}</span>
           <span className={`shrink-0 ${snapshot.chainValid ? 'text-emerald-400' : 'text-rose-400'}`}>
             {snapshot.chainValid ? 'Chain Verified' : 'Chain Warning'}
           </span>
-        </div>
+        </footer>
       </aside>
     </div>
   );
