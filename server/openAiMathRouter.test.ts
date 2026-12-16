@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import type { AddressInfo } from 'node:net';
 import { after, before, describe, test } from 'node:test';
 import express from 'express';
-import { analyzeLeanFile, buildCatalog, createOpenAiMathRouter, isSafeLeanPath, parseFormalizationYaml } from './openaiMathRouter.ts';
+import { analyzeLeanFile, buildCatalog, createOpenAiMathRouter, isSafeLeanPath, parseFormalizationYaml } from './openAiMathRouter.ts';
 
 const YAML = `version: "v0.4"
 status:

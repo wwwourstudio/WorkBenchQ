@@ -26,7 +26,7 @@ import { createPaymentsRouter, createPayPalWebhookHandler } from './server/payme
 import { createPaymentsService } from './server/payments/service.ts';
 import { createDurablePayStore, createMemoryPayStore } from './server/payments/store.ts';
 import { createResearchRouter } from './server/researchRouter.ts';
-import { createOpenAiMathRouter } from './server/openaiMathRouter.ts';
+import { createOpenAiMathRouter } from './server/openAiMathRouter.ts';
 import {
   authenticateRequest,
   getFirebaseUser,
