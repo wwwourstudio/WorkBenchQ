@@ -150,8 +150,8 @@ jobs:
           import json, sys
           g = json.load(open("/tmp/lean_graph_ci.json"))
           assert g["axiom_audit_mode"] == "lean_print_axioms", g["axiom_audit_mode"]
-          assert g["unverified_count"] == 0, f"unverified={g[\"unverified_count\"]}"
-          assert g["unaudited_static_count"] == 0, f"unaudited={g[\"unaudited_static_count\"]}"
+          assert g["unverified_count"] == 0, "unverified=%s" % g["unverified_count"]
+          assert g["unaudited_static_count"] == 0, "unaudited=%s" % g["unaudited_static_count"]
           print("Lean #print axioms audit OK:", g["tier1_constructive_count"], "constructive,", g["tier1_classical_count"], "classical")
           '
 

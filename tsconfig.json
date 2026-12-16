@@ -25,5 +25,5 @@
     "forceConsistentCasingInFileNames": true,
     "noEmit": true
   },
-  "exclude": ["dist", "server/openAiMathRouter.ts", "server/openAiMathRouter.test.ts"]
+  "exclude": ["dist"]
 }
