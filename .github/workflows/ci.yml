@@ -96,9 +96,13 @@ jobs:
         with:
           node-version: 22
       - name: Install Playwright Chromium for WebGPU SwiftShader
+        # Install Playwright alone, outside the project: the script needs nothing else, and a full
+        # project install fails whenever npm can't serve one transitive package.
         run: |
-          npm install --no-save playwright
-          npx playwright install --with-deps chromium
+          mkdir -p "$RUNNER_TEMP/pw"
+          npm install --prefix "$RUNNER_TEMP/pw" --no-save --no-package-lock --no-audit --no-fund playwright
+          ln -s "$RUNNER_TEMP/pw/node_modules" node_modules
+          npx --prefix "$RUNNER_TEMP/pw" playwright install --with-deps chromium
       - name: Replay closed-loop conformance vectors through WGSL compute shaders
         run: node scripts/wgsl_conformance.mjs
 

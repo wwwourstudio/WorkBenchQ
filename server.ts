@@ -43,6 +43,7 @@ import {
   applySecurityHeaders,
   createRateLimiter,
   hasConfiguredSigningSecret,
+  initSharedSigningKey,
 } from './server/security.ts';
 import {
   createDefaultEnvelope,
@@ -52,6 +53,7 @@ import {
   DEFAULT_WEIGHTS_Q15,
   runMonteCarloStressAsync,
 } from './src/engine/stressAndChain.ts';
+import { getOrCreateServerSecret } from './server/firebaseAdmin.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -961,10 +963,18 @@ export default {};
     });
   }
 
-  if (isProduction && !hasConfiguredSigningSecret()) {
-    console.warn(
-      'WORKBENCH_SIGNING_SECRET is not set (32+ chars): sandbox billing signing is off, and passkey challenges and GitHub sign-in only work on the instance that started them and are lost on restart.',
-    );
+  // Every instance must sign with the same key, or a passkey sign-up started on one instance fails
+  // on another ("That passkey couldn't be verified"). Use WORKBENCH_SIGNING_SECRET when set,
+  // otherwise one key shared through Firestore.
+  if (isProduction || process.env.SHARED_SIGNING_KEY === 'firestore') {
+    const source = await initSharedSigningKey(() => getOrCreateServerSecret('signing-key-v1'));
+    if (source === 'ephemeral') {
+      console.warn(
+        'No shared signing key (set WORKBENCH_SIGNING_SECRET, 32+ chars, or give the server Firestore access): passkey sign-up, GitHub sign-in and billing signing only work on the instance that started them and break on restart.',
+      );
+    } else {
+      console.log(`Signing key: ${source === 'env' ? 'WORKBENCH_SIGNING_SECRET' : 'shared (Firestore serverConfig)'}.`);
+    }
   }
 
   const server = app.listen(PORT, '0.0.0.0', () => {
