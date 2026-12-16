@@ -3,21 +3,21 @@ import test from 'node:test';
 import {
   buildCircuitLeanVerificationSpec,
   type CircuitLeanProofReport,
-} from '../engine/circuitLeanVerifier.ts';
+} from '../src/engine/circuitLeanVerifier.ts';
 import {
   buildOpenQasmVerificationZip,
   type OpenQasmVerificationReportPayload,
-} from '../engine/openQasmZipExporter.ts';
-import { compileOpenQasmToQirArtifacts } from '../engine/qirCompiler.ts';
+} from '../src/engine/openQasmZipExporter.ts';
+import { compileOpenQasmToQirArtifacts } from '../src/engine/qirCompiler.ts';
 import {
   filterAndSortQuantumPresets,
   PRESET_CATEGORY_FILTERS,
   QUANTUM_CIRCUIT_PRESETS,
   runQuantumCircuitSolver,
-} from '../engine/quantumSolver.ts';
-import { parseQasmToGrid, transpileCircuitDialect } from '../engine/transpiler.ts';
-import { buildZipArchive, computeCrc32 } from '../engine/zipArchive.ts';
-import type { GateEnvelope } from '../types/workbench.ts';
+} from '../src/engine/quantumSolver.ts';
+import { parseQasmToGrid, transpileCircuitDialect } from '../src/engine/transpiler.ts';
+import { buildZipArchive, computeCrc32 } from '../src/engine/zipArchive.ts';
+import type { GateEnvelope } from '../src/types/workbench.ts';
 
 function parseStoredZipEntries(zipBytes: Uint8Array): Map<string, { crc32: number; text: string }> {
   const view = new DataView(zipBytes.buffer, zipBytes.byteOffset, zipBytes.byteLength);

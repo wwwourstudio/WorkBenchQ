@@ -432,43 +432,46 @@ theorem clampStepQ15_contraction (pred target alphaQ15 : Int)
     clampQ15_of_mem ⟨by unfold Q15_MIN Q15_MAX at *; omega, hgap.2⟩
   unfold clampStepQ15 mulQ15
   dsimp only
-  rw [hdd, haa]
-  have hdc : clampQ15 (target - pred) = target - pred := hdd
-  rw [hdc]
+  rw [hdd, haa, hdd]
   unfold Q15_MIN Q15_MAX Q15_HALF Q15_SCALE at *
-  set d := target - pred
-  have hq_nonneg : 0 ≤ d → (d * 16384 + 16384) / 32768 ≤ (d * alphaQ15 + 16384) / 32768 ∧
-      (d * alphaQ15 + 16384) / 32768 ≤ d := by
+  have hq_nonneg : 0 ≤ target - pred →
+      ((target - pred) * 16384 + 16384) / 32768 ≤ ((target - pred) * alphaQ15 + 16384) / 32768 ∧
+      ((target - pred) * alphaQ15 + 16384) / 32768 ≤ target - pred := by
     intro hd
-    have h1 : 0 ≤ d * (alphaQ15 - 16384) := Int.mul_nonneg hd (by omega)
-    have h2 : 0 ≤ d * (32767 - alphaQ15) := Int.mul_nonneg hd (by omega)
+    have h1 : 0 ≤ (target - pred) * (alphaQ15 - 16384) := Int.mul_nonneg hd (by omega)
+    have h2 : 0 ≤ (target - pred) * (32767 - alphaQ15) := Int.mul_nonneg hd (by omega)
     rw [Int.mul_sub] at h1 h2
     constructor <;> omega
-  have hq_nonpos : d ≤ 0 → d ≤ (d * alphaQ15 + 16384) / 32768 ∧
-      (d * alphaQ15 + 16384) / 32768 ≤ (d * 16384 + 16384) / 32768 := by
+  have hq_nonpos : target - pred ≤ 0 →
+      target - pred ≤ ((target - pred) * alphaQ15 + 16384) / 32768 ∧
+      ((target - pred) * alphaQ15 + 16384) / 32768 ≤ ((target - pred) * 16384 + 16384) / 32768 := by
     intro hd
-    have h1 : 0 ≤ (-d) * (alphaQ15 - 16384) := Int.mul_nonneg (by omega) (by omega)
-    have h2 : 0 ≤ (-d) * (32767 - alphaQ15) := Int.mul_nonneg (by omega) (by omega)
+    have h1 : 0 ≤ (-(target - pred)) * (alphaQ15 - 16384) := Int.mul_nonneg (by omega) (by omega)
+    have h2 : 0 ≤ (-(target - pred)) * (32767 - alphaQ15) := Int.mul_nonneg (by omega) (by omega)
     rw [Int.neg_mul, Int.mul_sub] at h1 h2
     constructor <;> omega
   constructor
   · intro hle
-    have hd : 0 ≤ d := by omega
+    have hd : 0 ≤ target - pred := by omega
     obtain ⟨hlo, hhi⟩ := hq_nonneg hd
-    set q := (d * alphaQ15 + 16384) / 32768
-    have hqc : clampQ15 q = q := clampQ15_of_mem (by unfold Q15_MIN Q15_MAX; omega)
+    have hqc : clampQ15 (((target - pred) * alphaQ15 + 16384) / 32768) =
+        ((target - pred) * alphaQ15 + 16384) / 32768 :=
+      clampQ15_of_mem (by unfold Q15_MIN Q15_MAX; omega)
     rw [hqc]
-    have hstep : clampQ15 (pred + q) = pred + q :=
+    have hstep : clampQ15 (pred + ((target - pred) * alphaQ15 + 16384) / 32768) =
+        pred + ((target - pred) * alphaQ15 + 16384) / 32768 :=
       clampQ15_of_mem (by unfold Q15_MIN Q15_MAX; omega)
     rw [hstep]
     omega
   · intro hle
-    have hd : d ≤ 0 := by omega
+    have hd : target - pred ≤ 0 := by omega
     obtain ⟨hlo, hhi⟩ := hq_nonpos hd
-    set q := (d * alphaQ15 + 16384) / 32768
-    have hqc : clampQ15 q = q := clampQ15_of_mem (by unfold Q15_MIN Q15_MAX; omega)
+    have hqc : clampQ15 (((target - pred) * alphaQ15 + 16384) / 32768) =
+        ((target - pred) * alphaQ15 + 16384) / 32768 :=
+      clampQ15_of_mem (by unfold Q15_MIN Q15_MAX; omega)
     rw [hqc]
-    have hstep : clampQ15 (pred + q) = pred + q :=
+    have hstep : clampQ15 (pred + ((target - pred) * alphaQ15 + 16384) / 32768) =
+        pred + ((target - pred) * alphaQ15 + 16384) / 32768 :=
       clampQ15_of_mem (by unfold Q15_MIN Q15_MAX; omega)
     rw [hstep]
     omega
@@ -479,13 +482,13 @@ theorem clampStepQ15_enter_half (pred target alphaQ15 : Int)
     (hp : Q15_MIN ≤ pred ∧ pred ≤ Q15_MAX)
     (ht : Q15_MIN ≤ target ∧ target ≤ Q15_MAX)
     (ha : Q15_HALF ≤ alphaQ15 ∧ alphaQ15 ≤ Q15_MAX) :
-    let s1 := clampStepQ15 pred target alphaQ15
-    let s2 := clampStepQ15 s1 target alphaQ15
+    let s1 := clampStepQ15 pred target alphaQ15;
+    let s2 := clampStepQ15 s1 target alphaQ15;
     -Q15_MAX ≤ target - s2 ∧ target - s2 ≤ Q15_MAX := by
   have hStepProgress : ∀ p : Int, (Q15_MIN ≤ p ∧ p ≤ Q15_MAX) →
-      let next := clampStepQ15 p target alphaQ15
-      (Q15_MAX < target - p → target - next ≤ (target - p) - 16383 ∧ next ≤ target) ∧
-      (target - p < -Q15_MAX → (target - p) + 16384 ≤ next - p ∧ target ≤ next) := by
+      let next := clampStepQ15 p target alphaQ15;
+      (Q15_MAX < target - p → target - next ≤ (target - p) - 16384 ∧ next ≤ target) ∧
+      (target - p < -Q15_MAX → (target - p) + 16384 ≤ target - next ∧ target ≤ next) := by
     intro p hpb
     have haa : clampQ15 alphaQ15 = alphaQ15 :=
       clampQ15_of_mem ⟨by unfold Q15_MIN Q15_HALF at *; omega, ha.2⟩
@@ -497,63 +500,72 @@ theorem clampStepQ15_enter_half (pred target alphaQ15 : Int)
     · intro hbig
       have hc : clampQ15 (target - p) = 32767 := by
         unfold clampQ15 Q15_MIN Q15_MAX
-        split <;> [omega; split <;> omega]
+        rw [if_neg (by omega), if_pos (by omega)]
       rw [hc]
       have hcc : clampQ15 32767 = 32767 := clampQ15_of_mem (by unfold Q15_MIN Q15_MAX; omega)
       rw [hcc]
       have hm : 0 ≤ 32767 * (alphaQ15 - 16384) := Int.mul_nonneg (by omega) (by omega)
       have hm2 : 0 ≤ 32767 * (32767 - alphaQ15) := Int.mul_nonneg (by omega) (by omega)
       rw [Int.mul_sub] at hm hm2
-      set q := (32767 * alphaQ15 + 16384) / 32768
-      have hqc : clampQ15 q = q := clampQ15_of_mem (by unfold Q15_MIN Q15_MAX; omega)
+      have hqc : clampQ15 ((32767 * alphaQ15 + 16384) / 32768) =
+          (32767 * alphaQ15 + 16384) / 32768 :=
+        clampQ15_of_mem (by unfold Q15_MIN Q15_MAX; omega)
       rw [hqc]
-      have hsc : clampQ15 (p + q) = p + q := clampQ15_of_mem (by unfold Q15_MIN Q15_MAX; omega)
+      have hsc : clampQ15 (p + (32767 * alphaQ15 + 16384) / 32768) =
+          p + (32767 * alphaQ15 + 16384) / 32768 :=
+        clampQ15_of_mem (by unfold Q15_MIN Q15_MAX; omega)
       rw [hsc]
       omega
     · intro hneg
       have hc : clampQ15 (target - p) = -32768 := by
         unfold clampQ15 Q15_MIN Q15_MAX
-        split <;> [omega; split <;> omega]
+        split
+        · rfl
+        · rw [if_neg (by omega)]; omega
       rw [hc]
       have hcc : clampQ15 (-32768) = -32768 := clampQ15_of_mem (by unfold Q15_MIN Q15_MAX; omega)
       rw [hcc]
       have hm : 0 ≤ 32768 * (alphaQ15 - 16384) := Int.mul_nonneg (by omega) (by omega)
       have hm2 : 0 ≤ 32768 * (32767 - alphaQ15) := Int.mul_nonneg (by omega) (by omega)
       rw [Int.mul_sub] at hm hm2
-      set q := ((-32768) * alphaQ15 + 16384) / 32768
-      have hqc : clampQ15 q = q := clampQ15_of_mem (by unfold Q15_MIN Q15_MAX; omega)
+      have hqc : clampQ15 (((-32768) * alphaQ15 + 16384) / 32768) =
+          ((-32768) * alphaQ15 + 16384) / 32768 :=
+        clampQ15_of_mem (by unfold Q15_MIN Q15_MAX; omega)
       rw [hqc]
-      have hsc : clampQ15 (p + q) = p + q := clampQ15_of_mem (by unfold Q15_MIN Q15_MAX; omega)
+      have hsc : clampQ15 (p + ((-32768) * alphaQ15 + 16384) / 32768) =
+          p + ((-32768) * alphaQ15 + 16384) / 32768 :=
+        clampQ15_of_mem (by unfold Q15_MIN Q15_MAX; omega)
       rw [hsc]
       omega
   dsimp only
-  set s1 := clampStepQ15 pred target alphaQ15
   have hs1b := clampStepQ15_bounded pred target alphaQ15
   have h1 := hStepProgress pred hp
-  have h2 := hStepProgress s1 hs1b
+  have h2 := hStepProgress (clampStepQ15 pred target alphaQ15) hs1b
   have hbtw1 := clampStepQ15_between pred target alphaQ15 hp ht ⟨by unfold Q15_HALF at *; omega, ha.2⟩
-  have hbtw2 := clampStepQ15_between s1 target alphaQ15 hs1b ht ⟨by unfold Q15_HALF at *; omega, ha.2⟩
+  have hbtw2 := clampStepQ15_between (clampStepQ15 pred target alphaQ15) target alphaQ15 hs1b ht
+    ⟨by unfold Q15_HALF at *; omega, ha.2⟩
   unfold Q15_MIN Q15_MAX at *
   by_cases hgt : 32767 < target - pred
-  · have := h1.1 hgt
-    have := h2.1
-    by_cases hgt2 : 32767 < target - s1
+  · have ha1 := h1.1 hgt
+    by_cases hgt2 : 32767 < target - clampStepQ15 pred target alphaQ15
     · have ha2 := h2.1 hgt2
-      have hb2 := hbtw2.1 ha2.2
       omega
-    · have hb2 := hbtw2.1 (by omega)
+    · have hb2 := hbtw2.1 ha1.2
       omega
   · by_cases hlt : target - pred < -32767
     · have ha1 := h1.2 hlt
-      by_cases hlt2 : target - s1 < -32767
+      by_cases hlt2 : target - clampStepQ15 pred target alphaQ15 < -32767
       · have ha2 := h2.2 hlt2
-        have hb2 := hbtw2.2 (by omega)
         omega
-      · have hb2 := hbtw2.2 (by omega)
+      · have hb2 := hbtw2.2 ha1.2
         omega
-    · have hb1 := hbtw1
-      have hb2 := hbtw2
-      omega
+    · by_cases hord : pred ≤ target
+      · have hb1 := hbtw1.1 hord
+        have hb2 := hbtw2.1 hb1.2
+        omega
+      · have hb1 := hbtw1.2 (by omega)
+        have hb2 := hbtw2.2 hb1.1
+        omega
 
 /-! ### Committee active learning via Q15 interval propagation -/
 
@@ -615,6 +627,7 @@ theorem committeeSpread_bounds_error (preds : List Int) (target : Int)
   intro p hp
   unfold committeeInterval Q15Interval.mem at ht
   unfold committeeSpreadQ15 committeeInterval
+  dsimp only at ht ⊢
   have hlo := listMinQ15_le_mem preds p hp
   have hhi := mem_le_listMaxQ15 preds p hp
   omega

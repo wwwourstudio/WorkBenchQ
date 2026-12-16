@@ -5,7 +5,7 @@ import path from 'path';
 import { getFirebaseUser, requireFirebaseUser } from './firebaseAuth.ts';
 import { applyScopedCors } from './security.ts';
 import { getPublishedWindowSigner, signSealedWindow } from './ed25519Chain.ts';
-import { jepaBatchClosedLoopCpu } from '../engine/q15.ts';
+import { jepaBatchClosedLoopCpu } from '../src/engine/q15.ts';
 
 const SHARD_MAX_DOMAINS = 1024;
 const SHARD_GENESIS_HASH = '0'.repeat(64);
@@ -37,7 +37,7 @@ export function createJepaShardRouter(
     res.status(204).end();
   });
 
-  router.get('/health', (req, res) => {
+  const handleShardHealth = (req: express.Request, res: express.Response) => {
     applyScopedCors(req, res);
     res.json({
       ok: true,
@@ -47,7 +47,9 @@ export function createJepaShardRouter(
       tracked_domains: shardDomainLru.size,
       published_window_signer_pubkey_hex: getPublishedWindowSigner().pubkeyHex,
     });
-  });
+  };
+  router.get('/health', handleShardHealth);
+  router.get('/api/jepa-shard/health', handleShardHealth);
 
   const verifiedAuth = requireFirebaseUser({ requireVerifiedEmail: true });
 

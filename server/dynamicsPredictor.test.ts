@@ -1,15 +1,15 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import type { TileFrame4D } from '../types/workbench.ts';
+import type { TileFrame4D } from '../src/types/workbench.ts';
 import {
   applyDynamicsForecast,
   createDynamicsPredictor,
   learnedPeriodTicks,
   updateDynamicsPredictor,
-} from '../engine/dynamicsPredictor.ts';
-import { advanceTilesForTick } from '../engine/hybridEngine.ts';
-import { applyResidual3, encodeResidual3 } from '../engine/q15.ts';
-import { generateUniverse } from '../engine/universeGym.ts';
+} from '../src/engine/dynamicsPredictor.ts';
+import { advanceTilesForTick } from '../src/engine/hybridEngine.ts';
+import { applyResidual3, encodeResidual3 } from '../src/engine/q15.ts';
+import { generateUniverse } from '../src/engine/universeGym.ts';
 
 function lattice(n: number): TileFrame4D[] {
   return Array.from({ length: n }, (_, i) => ({

@@ -636,6 +636,54 @@ for (const mode of BENCHMARK_MODES) {
   webgpuPipelineCache.registerKernel(BENCHMARK_KERNEL_REQUESTS[mode]);
 }
 
+export function computeFreeWillDigestCpu(
+  tiles: TileFrame4D[],
+  weightsQ15: number[],
+  envelope: GateEnvelope,
+  mode: KernelPrecisionMode,
+  count: number = tiles.length,
+): { compacted: number; suppressed: number; xorDigest: number } {
+  let compacted = 0;
+  let suppressed = 0;
+  let xorDigest = 0;
+  if (tiles.length === 0 || count <= 0) {
+    return { compacted, suppressed, xorDigest };
+  }
+  for (let i = 0; i < count; i++) {
+    const tile = tiles[i % tiles.length];
+    const w = weightsQ15.length > 0 ? (weightsQ15[i % weightsQ15.length] ?? 0) : 0;
+    let residual = 0;
+    if (mode === 'dp4a_i8x4') {
+      const wI8 = Math.max(-127, Math.min(127, w >> 7));
+      const xI8 = Math.max(-127, Math.min(127, tile.predQ15 >> 7));
+      const pred = clampQ15(tile.predQ15 + ((wI8 * xI8) >> 4), -32768, 32767);
+      residual = tile.actualQ15 - pred;
+    } else if (mode === 'subgroup_matrix_f16') {
+      const a = tile.predQ15 / 32768;
+      const b = w / 32768;
+      const pred = clampQ15(Math.round((a * b + a) * 32768), -32768, 32767);
+      residual = tile.actualQ15 - pred;
+    } else if (mode === 'jepa_latent_q15') {
+      const emaTarget = tile.predQ15 + ((tile.actualQ15 - tile.predQ15) >> 2);
+      const latentPred = tile.predQ15 + ((w * 3) >> 5);
+      residual = emaTarget - latentPred;
+    } else {
+      const lutSign = w >= 0 ? 1 : -1;
+      const lutMag = Math.abs(w) > 128 ? 1 : 0;
+      const pred = clampQ15(tile.predQ15 + lutSign * lutMag * 24, -32768, 32767);
+      residual = tile.actualQ15 - pred;
+    }
+    if (Math.abs(residual) > envelope.epsQ15) {
+      compacted += 1;
+      const clampedRes = clampQ15(residual, -envelope.maxDeltaQ15, envelope.maxDeltaQ15);
+      xorDigest = (xorDigest ^ mixU32(i >>> 0, clampedRes >>> 0)) >>> 0;
+    } else {
+      suppressed += 1;
+    }
+  }
+  return { compacted, suppressed, xorDigest };
+}
+
 export async function runFreeWillKernelBenchmark(
   tiles: TileFrame4D[],
   weightsQ15: number[],
@@ -786,40 +834,10 @@ export async function runFreeWillKernelBenchmark(
   // Deterministic mode-accurate SIMD-parity verification path (commutative lane-XOR digest)
   if (executionPath === 'typed_simd_parity') {
     computeT0 = performance.now();
-    let xorDigest = 0;
-    for (let i = 0; i < n; i++) {
-      const tile = tiles[i % tiles.length];
-      const w = weightsQ15[i % weightsQ15.length] ?? 0;
-      let residual = 0;
-      if (mode === 'dp4a_i8x4') {
-        const wI8 = Math.max(-127, Math.min(127, w >> 7));
-        const xI8 = Math.max(-127, Math.min(127, tile.predQ15 >> 7));
-        const pred = clampQ15(tile.predQ15 + ((wI8 * xI8) >> 4), -32768, 32767);
-        residual = tile.actualQ15 - pred;
-      } else if (mode === 'subgroup_matrix_f16') {
-        const a = tile.predQ15 / 32768;
-        const b = w / 32768;
-        const pred = clampQ15(Math.round((a * b + a) * 32768), -32768, 32767);
-        residual = tile.actualQ15 - pred;
-      } else if (mode === 'jepa_latent_q15') {
-        const emaTarget = tile.predQ15 + ((tile.actualQ15 - tile.predQ15) >> 2);
-        const latentPred = tile.predQ15 + ((w * 3) >> 5);
-        residual = emaTarget - latentPred;
-      } else {
-        const lutSign = w >= 0 ? 1 : -1;
-        const lutMag = Math.abs(w) > 128 ? 1 : 0;
-        const pred = clampQ15(tile.predQ15 + lutSign * lutMag * 24, -32768, 32767);
-        residual = tile.actualQ15 - pred;
-      }
-      if (Math.abs(residual) > envelope.epsQ15) {
-        compacted += 1;
-        const clampedRes = clampQ15(residual, -envelope.maxDeltaQ15, envelope.maxDeltaQ15);
-        xorDigest = (xorDigest ^ mixU32(i >>> 0, clampedRes >>> 0)) >>> 0;
-      } else {
-        suppressed += 1;
-      }
-    }
-    hash = mixU32(hash, xorDigest);
+    const cpu = computeFreeWillDigestCpu(tiles, weightsQ15, envelope, mode, n);
+    compacted = cpu.compacted;
+    suppressed = cpu.suppressed;
+    hash = mixU32(hash, cpu.xorDigest);
     computeElapsedUs = Math.max(10, Math.round((performance.now() - computeT0) * 1000));
   }
   hash = mixU32(hash, ((compacted << 8) ^ suppressed) >>> 0);

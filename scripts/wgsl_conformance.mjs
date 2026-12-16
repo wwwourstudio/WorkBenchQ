@@ -7,11 +7,13 @@
  */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..');
+
 const vectorsPath = process.env.Q15_CONFORMANCE_FILE?.trim()
   ? path.resolve(process.env.Q15_CONFORMANCE_FILE.trim())
   : path.resolve(root, 'artifacts', 'q15_conformance_v1.txt');
@@ -26,6 +28,7 @@ const subgroupWgsl = fs.readFileSync(
 );
 
 const ints = (s) => (s.trim() === '' ? [] : s.split(',').map(Number));
+
 const loopVectors = fs
   .readFileSync(vectorsPath, 'utf-8')
   .split('\n')
@@ -55,34 +58,81 @@ const loopVectors = fs
 
 assert.ok(loopVectors.length >= 8, `Expected >= 8 loop conformance vectors, got ${loopVectors.length}`);
 
+// Serve a tiny local page on 127.0.0.1 so Chromium treats it as a Secure Context
+// (`window.isSecureContext === true`), which is required for `navigator.gpu` to exist.
+const server = http.createServer((_req, res) => {
+  res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+  res.end('<!doctype html><html><head><title>WGSL Conformance</title></head><body>ok</body></html>');
+});
+await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+const { port } = server.address();
+const pageUrl = `http://127.0.0.1:${port}/`;
+
 const { chromium } = await import('playwright');
 
-const browser = await chromium.launch({
-  headless: true,
-  args: [
-    '--enable-unsafe-webgpu',
-    '--enable-unsafe-swiftshader',
-    '--use-angle=swiftshader',
-    '--use-gl=angle',
-    '--ignore-gpu-blocklist',
-    '--no-sandbox',
-  ],
-});
+const launchArgs = [
+  '--enable-unsafe-webgpu',
+  '--enable-features=Vulkan',
+  '--use-vulkan=swiftshader',
+  '--enable-unsafe-swiftshader',
+  '--use-angle=swiftshader',
+  '--ignore-gpu-blocklist',
+  '--disable-gpu-sandbox',
+  '--no-sandbox',
+];
+
+let browser;
+try {
+  // Full Chromium (`channel: 'chromium'` -> `--headless=new`) supports Vulkan SwiftShader WebGPU
+  // on Linux CI where `chromium_headless_shell` can return a null adapter.
+  browser = await chromium.launch({
+    headless: true,
+    channel: 'chromium',
+    args: launchArgs,
+  });
+} catch {
+  browser = await chromium.launch({
+    headless: true,
+    args: launchArgs,
+  });
+}
 
 try {
   const page = await browser.newPage();
+  await page.goto(pageUrl, { waitUntil: 'domcontentloaded' });
+
   const result = await page.evaluate(
     async ({ portableCode, subgroupCode, vectors }) => {
+      if (!window.isSecureContext) {
+        return { ok: false, error: 'Page is not in a secure context; WebGPU requires localhost/HTTPS' };
+      }
       if (!navigator.gpu) {
         return { ok: false, error: 'navigator.gpu is unavailable in this Chromium environment' };
       }
-      const adapter = await navigator.gpu.requestAdapter();
+      const adapter =
+        (await navigator.gpu.requestAdapter()) ??
+        (await navigator.gpu.requestAdapter({ forceFallbackAdapter: true }));
       if (!adapter) {
-        return { ok: false, error: 'requestAdapter() returned null' };
+        return { ok: false, error: 'requestAdapter() returned null (both default and fallback)' };
+      }
+
+      const requiredStorageBuffers = 10;
+      if (adapter.limits.maxStorageBuffersPerShaderStage < requiredStorageBuffers) {
+        return {
+          ok: false,
+          error: `Adapter maxStorageBuffersPerShaderStage=${adapter.limits.maxStorageBuffersPerShaderStage} < ${requiredStorageBuffers}`,
+        };
       }
 
       const runVariant = async (variantName, shaderCode, requiredFeatures) => {
-        const device = await adapter.requestDevice({ requiredFeatures });
+        const device = await adapter.requestDevice({
+          requiredFeatures,
+          requiredLimits: {
+            maxStorageBuffersPerShaderStage: requiredStorageBuffers,
+          },
+        });
+        device.pushErrorScope('validation');
+
         const module = device.createShaderModule({ code: shaderCode });
         const compilation = await module.getCompilationInfo();
         const compileErrors = compilation.messages.filter((m) => m.type === 'error');
@@ -180,6 +230,7 @@ try {
           pass.setBindGroup(0, bindGroup);
           pass.dispatchWorkgroups(Math.ceil(n / 64));
           pass.end();
+
           enc.copyBufferToBuffer(predBuf, 0, readPred, 0, n * 4);
           enc.copyBufferToBuffer(sqErrBuf, 0, readSq, 0, n * 4);
           enc.copyBufferToBuffer(accumBuf, 0, readAccum, 0, n * 4);
@@ -231,7 +282,12 @@ try {
           }
           checked += 1;
         }
+
+        const validationErr = await device.popErrorScope();
         device.destroy();
+        if (validationErr) {
+          throw new Error(`${variantName} WebGPU validation error: ${validationErr.message}`);
+        }
         return checked;
       };
 
@@ -240,6 +296,7 @@ try {
       if (adapter.features.has('subgroups')) {
         subgroupChecked = await runVariant('subgroups', subgroupCode, ['subgroups']);
       }
+
       return {
         ok: true,
         portableChecked,
@@ -258,4 +315,5 @@ try {
   );
 } finally {
   await browser.close();
+  server.close();
 }

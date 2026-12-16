@@ -6,15 +6,15 @@ import {
   compileOpenQasmToLlvmIr,
   DEFAULT_QIR_NOISE_MITIGATION,
   DEFAULT_QIR_PASS_PIPELINE,
-} from '../engine/qirCompiler.ts';
-import { runQuantumCircuitSolver } from '../engine/quantumSolver.ts';
-import { clampQ15, clampStepQ15, mulQ15 } from '../engine/q15.ts';
+} from '../src/engine/qirCompiler.ts';
+import { runQuantumCircuitSolver } from '../src/engine/quantumSolver.ts';
+import { clampQ15, clampStepQ15, mulQ15 } from '../src/engine/q15.ts';
 import {
   QUANTUM_MASTERY_DOMAIN_MAP,
   buildCapabilityQasm,
   matchQuantumMasteryCapabilities,
-} from '../engine/quantumMasteryCatalog.ts';
-import type { ModalityKind } from '../types/workbench.ts';
+} from '../src/engine/quantumMasteryCatalog.ts';
+import type { ModalityKind } from '../src/types/workbench.ts';
 
 export interface JepaChatLinkedQpu {
   providerId: string;

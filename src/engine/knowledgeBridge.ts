@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { appendLocalFileFindings } from '../services/localFileIndex.ts';
 import {
   ChatKnowledgeAttachment,
   ChatResearchCardRef,
@@ -23,7 +24,7 @@ import {
   WIKI_DOMAIN_META,
   WIKI_DOMAINS,
 } from './leanWikiEngine';
-import { getWorkbenchSessionId } from '../lib/sessionId';
+import { buildApiHeaders } from '../lib/authHeaders';
 
 const LOCAL_REPORTS_KEY = 'workbench_local_research_reports_v1';
 const LINEAGE_STORAGE_KEY = 'workbench_report_wiki_lineage_v1';
@@ -316,6 +317,28 @@ export function findPublishedPaperForReport(
   const thm = extractTheoremNameFromMarkdown(report.reportMarkdown);
   if (thm) {
     const byThm = papers.find((p) => p.theoremName === thm);
+    if (byThm) return byThm;
+  }
+  return null;
+}
+
+export function findSourceReportForPaper(
+  paper: Pick<WikiPaperDoc, 'id' | 'theoremName' | 'statementSha256'>,
+  reports: SavedResearchReport[],
+  lineage: Record<string, string>,
+): SavedResearchReport | null {
+  for (const [key, pid] of Object.entries(lineage)) {
+    if (pid !== paper.id) continue;
+    const match = reports.find((r) => r.id === key || r.interactionId === key);
+    if (match) return match;
+  }
+  const sha = paper.statementSha256?.toLowerCase();
+  if (sha && sha.length >= 16) {
+    const bySha = reports.find((r) => extractShaFromMarkdown(r.reportMarkdown) === sha);
+    if (bySha) return bySha;
+  }
+  if (paper.theoremName) {
+    const byThm = reports.find((r) => extractTheoremNameFromMarkdown(r.reportMarkdown) === paper.theoremName);
     if (byThm) return byThm;
   }
   return null;
@@ -864,12 +887,10 @@ class KnowledgeResearchController {
     this.startElapsedClock();
 
     try {
+      const headers = await buildApiHeaders();
       const res = await fetch('/api/research', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-wb-session-id': getWorkbenchSessionId(),
-        },
+        headers,
         body: JSON.stringify({
           prompt: fullPrompt,
           agent: this.state.agentModel,
@@ -931,12 +952,10 @@ class KnowledgeResearchController {
     this.startElapsedClock();
 
     try {
+      const headers = await buildApiHeaders();
       const res = await fetch('/api/research', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-wb-session-id': getWorkbenchSessionId(),
-        },
+        headers,
         body: JSON.stringify({
           prompt: promptText,
           agent: this.state.agentModel,
@@ -995,8 +1014,9 @@ class KnowledgeResearchController {
           return;
         }
         try {
+          const headers = await buildApiHeaders();
           const res = await fetch(`/api/research/${encodeURIComponent(interactionId)}`, {
-            headers: { 'x-wb-session-id': getWorkbenchSessionId() },
+            headers,
           });
           const data = (await res.json()) as Partial<ResearchInteractionSnapshot> & {
             error?: string;
@@ -1024,6 +1044,12 @@ class KnowledgeResearchController {
               return;
             }
 
+            // The user's own files are searched here, in the browser, and never sent.
+            const withFiles = await appendLocalFileFindings(normalized.reportMarkdown, originalPrompt);
+            if (withFiles !== normalized.reportMarkdown) {
+              normalized.reportMarkdown = withFiles;
+              this.emit({ session: normalized });
+            }
             const reportId = `rep_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
             const derivedTitle = deriveReportTitle(normalized.reportMarkdown, originalPrompt);
             const reportPayload: Omit<SavedResearchReport, 'ownerId' | 'updatedAtMs'> = {
@@ -1083,12 +1109,10 @@ class KnowledgeResearchController {
     });
 
     try {
+      const headers = await buildApiHeaders();
       const res = await fetch('/api/research/followup', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-wb-session-id': getWorkbenchSessionId(),
-        },
+        headers,
         body: JSON.stringify({
           question: q,
           previousInteractionId: prevId,

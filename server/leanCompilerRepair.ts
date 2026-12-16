@@ -10,7 +10,7 @@ import {
   mulQ15Big,
   Q15_HALF_BIG as Q15_HALF,
   Q15_SCALE_BIG as Q15_SCALE,
-} from '../engine/q15.ts';
+} from '../src/engine/q15.ts';
 
 export interface LeanRepairPass {
   pass: number;

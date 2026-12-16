@@ -6,20 +6,20 @@ import {
   nextQueuedMission,
   promoteMission,
   sortQueuedMissions,
-} from '../engine/missionQueueEngine.ts';
+} from '../src/engine/missionQueueEngine.ts';
 import {
   createInitialAgentArmyState,
   subscribeAgentArmyState,
   toggleAgentDivisionActive,
   updateAgentArmyState,
-} from '../engine/wikiAgentArmyEngine.ts';
-import { buildKnowledgeGraph } from '../engine/knowledgeGraphEngine.ts';
+} from '../src/engine/wikiAgentArmyEngine.ts';
+import { buildKnowledgeGraph } from '../src/engine/knowledgeGraphEngine.ts';
 import {
   createCanonicalWikiPapers,
   parseEnvelopeFromPaperWitness,
   synthesizeBenchmarkQasmFromPaper,
-} from '../engine/leanWikiEngine.ts';
-import { findSourceReportForPaper } from '../engine/knowledgeBridge.ts';
+} from '../src/engine/leanWikiEngine.ts';
+import { findSourceReportForPaper } from '../src/engine/knowledgeBridge.ts';
 
 test('promoteMission moves item up in both canonical sort order and array position', () => {
   let q = { ...EMPTY_QUEUE };

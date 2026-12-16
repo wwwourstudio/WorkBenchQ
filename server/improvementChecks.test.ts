@@ -8,36 +8,31 @@ import {
   evaluateQ15Committee,
   provedMaxResyncTicks,
   selectCommitteeActiveSamples,
-} from '../engine/q15.ts';
+} from '../src/engine/q15.ts';
 import {
   getPublishedWindowSigner,
   signSealedWindow,
   verifySealedWindowSignature,
 } from './ed25519Chain.ts';
-import { computeSealedWindowHash } from '../engine/formalMath.ts';
+import { computeSealedWindowHash } from '../src/engine/formalMath.ts';
 import {
   verifySealedReceiptChainEd25519,
   type SealedShardReceipt,
-} from '../engine/agentJepaFabric.ts';
+} from '../src/engine/agentJepaFabric.ts';
 import {
   compileOpenQasmToQirArtifacts,
   mitigateBitstringDistribution,
-} from '../engine/qirCompiler.ts';
+} from '../src/engine/qirCompiler.ts';
 import {
   compileOpenFermionHamiltonian,
   computeGatingCommitmentHex,
   computeGatingWeightsDigest,
   verifyGatingCommitmentReceipt,
-} from '../engine/neuralQuantumEngine.ts';
-import {
-  computeGatingCommitmentHex as computeSrcGatingCommitmentHex,
-  computeGatingWeightsDigest as computeSrcGatingWeightsDigest,
-  verifyGatingCommitmentReceipt as verifySrcGatingCommitmentReceipt,
 } from '../src/engine/neuralQuantumEngine.ts';
 import {
   QUANTUM_MASTERY_CAPABILITIES,
   RESEARCH_LONG_HORIZON_TARGETS,
-} from '../engine/quantumMasteryCatalog.ts';
+} from '../src/engine/quantumMasteryCatalog.ts';
 
 test('provedMaxResyncTicks certifies convergence from worst-case [-32768, 32767] gap to <= epsQ15', () => {
   for (const [eps, gain] of [
@@ -213,7 +208,7 @@ test('display_sharpening never changes mitigatedFidelityPct and ZNE avoids Math.
   assert.equal(out.some((r) => r.displayOnly === true), false);
 });
 
-test('SHA-256 GatingCommitmentReceipt verifies and rejects weight tampering in root & src engines', () => {
+test('SHA-256 GatingCommitmentReceipt verifies and rejects weight tampering', () => {
   const envelope = {
     epsQ15: 64,
     maxDeltaQ15: 256,
@@ -228,11 +223,6 @@ test('SHA-256 GatingCommitmentReceipt verifies and rejects weight tampering in r
       digest: computeGatingWeightsDigest,
       commit: computeGatingCommitmentHex,
       verify: verifyGatingCommitmentReceipt,
-    },
-    {
-      digest: computeSrcGatingWeightsDigest,
-      commit: computeSrcGatingCommitmentHex,
-      verify: verifySrcGatingCommitmentReceipt,
     },
   ]) {
     const weights = [100, -250, 16384, -4096];

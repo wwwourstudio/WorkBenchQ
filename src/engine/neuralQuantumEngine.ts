@@ -7,7 +7,7 @@ import {
   TileFrame4D,
   WgpuAdapterDiagnostics,
 } from '../types/workbench';
-import { clampQ15 } from './hybridEngine';
+import { clampQ15 } from './q15';
 import { sha256HexSync } from './formalMath';
 import { parseQasmToGrid } from './transpiler';
 

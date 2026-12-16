@@ -4,16 +4,16 @@ import {
   buildCircuitStepTrace,
   profileCircuit,
   scoreCatalogForCircuit,
-} from '../engine/quantumComputeInsights.ts';
-import { runMeshChaosDrill } from '../engine/meshChaosDrill.ts';
+} from '../src/engine/quantumComputeInsights.ts';
+import { runMeshChaosDrill } from '../src/engine/meshChaosDrill.ts';
 import {
   createInitialMeshSupercomputerState,
   createStarterOnlineClusterNodes,
-} from '../engine/meshSupercomputerEngine.ts';
-import { createInitialJepaState } from '../engine/jepaEngine.ts';
-import { runQuantumCircuitSolver } from '../engine/quantumSolver.ts';
-import { QPU_CATALOG_SYSTEMS } from '../engine/qpuCatalogAndPricing.ts';
-import { ENVELOPE_PRESETS } from '../engine/leanSpecs.ts';
+} from '../src/engine/meshSupercomputerEngine.ts';
+import { createInitialJepaState } from '../src/engine/jepaEngine.ts';
+import { runQuantumCircuitSolver } from '../src/engine/quantumSolver.ts';
+import { QPU_CATALOG_SYSTEMS } from '../src/engine/qpuCatalogAndPricing.ts';
+import { ENVELOPE_PRESETS } from '../src/engine/leanSpecs.ts';
 
 const BELL = 'OPENQASM 3.0;\nqubit[2] q;\nh q[0];\ncx q[0], q[1];';
 

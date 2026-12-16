@@ -6,9 +6,8 @@ import {
   runIterativeQuantumAmplitudeEstimation,
   runQasmRichardsonZne,
   type ParsedQasmOp,
-} from '../engine/quantumSolver.ts';
-import { computeTwoQubitDensitySummary } from '../engine/transpiler.ts';
-import { computeTwoQubitDensitySummary as computeSrcTwoQubitDensitySummary } from '../src/engine/transpiler.ts';
+} from '../src/engine/quantumSolver.ts';
+import { computeTwoQubitDensitySummary } from '../src/engine/transpiler.ts';
 
 function buildGhzQasm(n: number): string {
   const lines = ['OPENQASM 3.0;', `qubit[${n}] q;`, 'h q[0];'];
@@ -116,12 +115,10 @@ test('exact Grover search success probability matches sin^2((2k+1)*theta) for k=
 test('transpiler computeTwoQubitDensitySummary merges with quantumSolver cleanly', () => {
   const bellQasm = 'OPENQASM 3.0;\nqubit[2] q;\nh q[0];\ncx q[0], q[1];';
   const summary = computeTwoQubitDensitySummary(bellQasm);
-  const srcSummary = computeSrcTwoQubitDensitySummary(bellQasm);
 
   assert.equal(summary.purity, 1);
   assert.equal(summary.vonNeumannEntropyBits, 1);
   assert.equal(summary.concurrence, 1);
-  assert.deepEqual(summary, srcSummary);
 
   const productQasm = 'OPENQASM 3.0;\nqubit[2] q;\nh q[0];\nx q[1];';
   const prod = computeTwoQubitDensitySummary(productQasm);

@@ -2,12 +2,16 @@ import { EpistemicMode, FreivaldsResult, GateEnvelope, GramDetReport } from '../
 import {
   clampQ15,
   clampStepQ15,
+  evaluateQ15Committee,
   jepaBatchClosedLoopCpu as q15BatchClosedLoopCpu,
   mixU32,
   mulQ15,
+  provedMaxResyncTicks,
   Q15_MAX,
   Q15_MIN,
-} from '../../engine/q15';
+  quantizeQ15,
+  selectCommitteeActiveSamples,
+} from './q15';
 import {
   computeSealedWindowHash,
   defaultRiskMlpWeightsQ15,
@@ -266,6 +270,8 @@ export interface CeilingCascadeReport {
   semigroupErrorK16Q15: number;
   benfordChiSq: number;
   benfordStatus: 'natural' | 'review';
+  committeeMaxSpreadQ15?: number;
+  committeeActiveLanes?: number[];
   freivaldsResult: FreivaldsResult;
   gramReport: GramDetReport;
 }
@@ -293,6 +299,8 @@ export interface SealedShardReceipt {
   weightsQ15: number[];
   source: 'local_cpu_parity' | 'express_shard_api';
   httpStatus?: number;
+  signerPubkeyHex?: string;
+  windowSigHex?: string;
 }
 
 export interface ChaosFaultCheck {
@@ -930,6 +938,24 @@ export function runAgentJepaFlywheelRound(
   const maxStepDelta = 384;
   let ttaStepDriftSum = 0;
 
+  const activeCommittee = selectCommitteeActiveSamples(
+    batch.stateQ15.map((s, idx) => {
+      const d = idx % 8;
+      return {
+        id: idx,
+        memberPredictionsQ15: [
+          mulQ15(s, prev.predK1Q15[d]),
+          mulQ15(s, prev.onlineEncQ15[d]),
+          clampQ15(mulQ15(s, prev.predK1Q15[d]) + (prevTtaHead[d] ?? 0)),
+        ],
+      };
+    }),
+    16,
+    epsQ15,
+  );
+  const activeLaneSet = new Set<number>(activeCommittee.map((a) => a.id));
+  const committeeMaxSpreadQ15 = activeCommittee[0]?.committee.spreadQ15 ?? 0;
+
   for (let d = 0; d < 8; d++) {
     let gradPredSum = 0;
     let gradEncSum = 0;
@@ -944,9 +970,10 @@ export function runAgentJepaFlywheelRound(
       const mag = Math.abs(s);
       if (mag >= 64) {
         const signS = s >= 0 ? 1 : -1;
-        gradPredSum += (err * signS * 32768) / Math.max(512, mag);
-        gradEncSum += err * signS;
-        laneCount += 1;
+        const activeGain = activeLaneSet.has(idx) ? 2 : 1;
+        gradPredSum += ((err * signS * 32768) / Math.max(512, mag)) * activeGain;
+        gradEncSum += err * signS * activeGain;
+        laneCount += activeGain;
       }
     }
     const avgPredGrad = laneCount > 0 ? gradPredSum / laneCount : 0;
@@ -1245,6 +1272,8 @@ export function runAgentJepaFlywheelRound(
     semigroupErrorK16Q15,
     benfordChiSq: benford.chiSq,
     benfordStatus: benford.status,
+    committeeMaxSpreadQ15,
+    committeeActiveLanes: activeCommittee.map((a) => a.id),
     freivaldsResult,
     gramReport,
   };
@@ -1370,8 +1399,68 @@ export function verifySealedReceiptChain(
     if (recomputedSeal !== r.sealedWindowHash) {
       return { valid: false, checkedCount: i + 1, brokenAtNonce: r.windowNonce };
     }
+    if (r.windowSigHex !== undefined || r.signerPubkeyHex !== undefined) {
+      if (
+        typeof r.signerPubkeyHex !== 'string' ||
+        !/^[0-9a-f]{64}$/i.test(r.signerPubkeyHex) ||
+        typeof r.windowSigHex !== 'string' ||
+        !/^[0-9a-f]{128}$/i.test(r.windowSigHex)
+      ) {
+        return { valid: false, checkedCount: i + 1, brokenAtNonce: r.windowNonce };
+      }
+    }
   }
   return { valid: true, checkedCount: receipts.length, brokenAtNonce: null };
+}
+
+function hexToBytes(hex: string): Uint8Array {
+  const clean = hex.trim();
+  const out = new Uint8Array(clean.length / 2);
+  for (let i = 0; i < out.length; i++) {
+    out[i] = parseInt(clean.slice(i * 2, i * 2 + 2), 16);
+  }
+  return out;
+}
+
+export async function verifySealedReceiptChainEd25519(
+  receipts: SealedShardReceipt[],
+): Promise<{
+  valid: boolean;
+  checkedCount: number;
+  brokenAtNonce: number | null;
+  signaturesVerified: number;
+}> {
+  const base = verifySealedReceiptChain(receipts);
+  if (!base.valid) {
+    return { ...base, signaturesVerified: 0 };
+  }
+  const subtle = typeof globalThis !== 'undefined' ? globalThis.crypto?.subtle : undefined;
+  let signaturesVerified = 0;
+  for (let i = 0; i < receipts.length; i++) {
+    const r = receipts[i];
+    if (!r.windowSigHex && !r.signerPubkeyHex) continue;
+    if (!r.windowSigHex || !r.signerPubkeyHex || !subtle) {
+      return { valid: false, checkedCount: i + 1, brokenAtNonce: r.windowNonce, signaturesVerified };
+    }
+    try {
+      const pubRaw = hexToBytes(r.signerPubkeyHex);
+      const sigRaw = hexToBytes(r.windowSigHex);
+      const pubBuf = pubRaw.buffer.slice(pubRaw.byteOffset, pubRaw.byteOffset + pubRaw.byteLength) as ArrayBuffer;
+      const sigBuf = sigRaw.buffer.slice(sigRaw.byteOffset, sigRaw.byteOffset + sigRaw.byteLength) as ArrayBuffer;
+      const key = await subtle.importKey('raw', pubBuf, 'Ed25519', false, ['verify']);
+      const msg = new TextEncoder().encode(
+        `wb_window_sig_v1|${r.sealedWindowHash}|${Math.trunc(r.windowNonce)}|${r.domainHash}`,
+      );
+      const ok = await subtle.verify('Ed25519', key, sigBuf, msg);
+      if (!ok) {
+        return { valid: false, checkedCount: i + 1, brokenAtNonce: r.windowNonce, signaturesVerified };
+      }
+      signaturesVerified += 1;
+    } catch {
+      return { valid: false, checkedCount: i + 1, brokenAtNonce: r.windowNonce, signaturesVerified };
+    }
+  }
+  return { valid: true, checkedCount: receipts.length, brokenAtNonce: null, signaturesVerified };
 }
 
 export function saveFabricCheckpoint(state: AgentJepaFabricState): void {

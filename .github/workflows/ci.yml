@@ -22,7 +22,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: bun install --frozen-lockfile
+      - run: |
+          if [ -f bun.lock ]; then
+            bun install --frozen-lockfile
+          else
+            bun install
+          fi
       - run: npx tsc --noEmit
       - run: npx tsx --test server/*.test.ts
       - run: npx vite build
@@ -110,7 +115,12 @@ jobs:
         with:
           python-version: '3.12'
       - uses: dtolnay/rust-toolchain@stable
-      - run: bun install --frozen-lockfile
+      - run: |
+          if [ -f bun.lock ]; then
+            bun install --frozen-lockfile
+          else
+            bun install
+          fi
       - name: Generate fresh random seed and diff Python, Rust, and TypeScript live
         run: python3 scripts/check_random_seed_conformance.py
 

@@ -2383,7 +2383,7 @@
       "module": "Library.Core.Q15Bounds",
       "name": "clampStepQ15_enter_half",
       "non_vacuity_witness": false,
-      "statement_sha256": "3f559099b1811053f37bfdb5caac2378528fb15a354ec00a2464133327d2ae75"
+      "statement_sha256": "c304d3c1b82a429c446c0869cddd1b835f7a26516eeb0bc48121b8c641c82381"
     },
     {
       "axiom_source": "static_source_scan",
@@ -2922,7 +2922,7 @@
     "Library.Core.Q15Bounds.clampStepQ15_between": "154ce0329ff3158cdc6f0df84e6439253dc5da244e1a0dbae900202825045887",
     "Library.Core.Q15Bounds.clampStepQ15_bounded": "a5a4e8859822a2e2680f4cd6cc5a857bf2ebf2b41c663dd122c41c3028d9741f",
     "Library.Core.Q15Bounds.clampStepQ15_contraction": "f8d5bacd481b9c74f7fd3705d552f39073629115be9fa4b75b43e5235f9cc433",
-    "Library.Core.Q15Bounds.clampStepQ15_enter_half": "3f559099b1811053f37bfdb5caac2378528fb15a354ec00a2464133327d2ae75",
+    "Library.Core.Q15Bounds.clampStepQ15_enter_half": "c304d3c1b82a429c446c0869cddd1b835f7a26516eeb0bc48121b8c641c82381",
     "Library.Core.Q15Bounds.clampStepQ15_fixed_point": "032ccc37edbfebbde8f888fd3cc5d90ff24d8353b1fcc2294344ec3bd78dc823",
     "Library.Core.Q15Bounds.clampTo_bounded": "844f3782dee7290e43907bd60e9ca2c160f848f773cbc53b5d91b239ba345998",
     "Library.Core.Q15Bounds.clampedDriftAccum_bounded": "5c3f0a81d96bcf298b8cf23f8a38b4f15777a733e5cc046e1e1d78e06dd06931",

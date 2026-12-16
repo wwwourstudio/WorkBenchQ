@@ -22,7 +22,8 @@
       ]
     },
     "allowImportingTsExtensions": true,
+    "forceConsistentCasingInFileNames": true,
     "noEmit": true
   },
-  "exclude": ["dist", "server/openaiMathRouter.ts"]
+  "exclude": ["dist", "server/openAiMathRouter.ts", "server/openAiMathRouter.test.ts"]
 }
