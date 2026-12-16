@@ -339,7 +339,9 @@ export function createLiveSseAndPlannersSubsystem(
     telemetrySignals: { meshDriftPct: 4, crosstalkPct: 8, hilbertFidelityPct: 96.4 },
   });
 
-  // Seed 2 real server-verified Agent Army missions at startup so the live queue is immediately populated
+  // One example mission, compiled by the real Lean path at startup, so the queue shows what a run
+  // looks like. It is owned by 'system' and the UI labels it an example; its JEPA figures are
+  // left at 0 because no JEPA run produced them.
   const now = Date.now();
   const initialVerification = compileAndAutoRepairLean({
     leanSource: buildMissionLeanCandidate('Q15 IBP Contraction Invariant under Willow Surface Code Drift', 'q15_willow_contraction_ibp', 'quantum_control'),
@@ -358,15 +360,15 @@ export function createLiveSseAndPlannersSubsystem(
       prompt: 'Verify saturating Q15 interval bounds hold across Willow 105Q + 72Q surface-code syndrome updates.',
       theoremName: 'q15_willow_contraction_ibp',
       repairPasses: initialVerification.repairIterations,
-      attackedAssumptions: 3,
-      jepaOodBeforeQ15: 412,
-      jepaOodAfterQ15: 118,
+      attackedAssumptions: 0,
+      jepaOodBeforeQ15: 0,
+      jepaOodAfterQ15: 0,
       receiptSha256: crypto
         .createHash('sha256')
         .update(`am_willow_ibp_01:${initialVerification.repairedLeanSource}`)
         .digest('hex'),
       summary: initialVerification.verified
-        ? `Verified in ${initialVerification.repairIterations} repair pass(es); OOD dropped 412 → 118 Q15.`
+        ? `Example: verified in ${initialVerification.repairIterations} repair pass(es) when the server started.`
         : 'Queued for CEGIS Lean 4 verification.',
       createdAtMs: now - 45_000,
       updatedAtMs: now - 15_000,
