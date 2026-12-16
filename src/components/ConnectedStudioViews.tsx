@@ -37,7 +37,6 @@ import { buildApiHeaders } from '../lib/authHeaders';
 import { getWorkbenchSessionId } from '../lib/sessionId';
 import { TopBar } from './TopBar';
 import { WorkspaceToolbar } from './WorkspaceToolbar';
-import { AccountSettingsView } from './AccountSettingsView';
 import { AgentsProofStudio, type AgentsProofTab } from './AgentsProofStudio';
 import type { AuditSubTab } from './AuditStressView';
 import { importWithReload, isChunkLoadError } from '../lib/chunkReload.ts';
@@ -69,6 +68,11 @@ async function retryImport<T>(loader: () => Promise<T>): Promise<T> {
   return loader();
 }
 
+const AccountSettingsView = lazy(() =>
+  retryImport(() =>
+    import('./AccountSettingsView').then((m) => ({ default: m.AccountSettingsView })),
+  ),
+);
 const KnowledgeStudioView = lazy(() =>
   retryImport(() =>
     import('./KnowledgeStudioView').then((m) => ({ default: m.KnowledgeStudioView })),
@@ -1383,6 +1387,7 @@ export const ConnectedAccountTab: React.FC<{
   const fleetNodes = props.activeMesh ? props.meshNodes : slice.localFleetNodes;
 
   return (
+    <Suspense fallback={<div className="p-6 text-sm opacity-60">Loading account…</div>}>
     <AccountSettingsView
       firebaseUser={props.firebaseUser}
       userProfile={props.userProfile}
@@ -1425,6 +1430,7 @@ export const ConnectedAccountTab: React.FC<{
       onCancelMembership={props.onCancelMembership}
       isSandboxBilling={props.isSandboxBilling}
     />
+    </Suspense>
   );
 };
 

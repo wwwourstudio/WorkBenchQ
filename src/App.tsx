@@ -79,7 +79,6 @@ import {
   subscribeMeshOperations,
   subscribeMeshQpus,
   subscribeMeshState,
-  testFirestoreConnection,
   updateUserBillingCycle,
   updateUserDisplayName,
   updateUserTier,
@@ -181,13 +180,28 @@ import { STUDIO_MODULE_IDS } from './engine/jepaModuleRegistry';
 import { clampQ15, quantizeQ15 } from './engine/q15';
 import { proveWindow } from './engine/zeptoReceiptClient';
 import { JepaModuleShell, useJepaEvolutionSnapshot } from './components/JepaModuleShell';
-import { JepaInspectorDrawer, type JepaInspectorTab } from './components/JepaInspectorDrawer';
-import { JepaReleasesView } from './components/JepaReleasesView';
+import type { JepaInspectorTab } from './components/JepaInspectorDrawer';
 import { GlobalJepaControlStrip } from './components/GlobalJepaControlStrip';
-import { JepaCommandConsoleModal } from './components/JepaCommandConsoleModal';
 import { lazyWithReload, setChunkResumeProvider, takeChunkResumeTab } from './lib/chunkReload.ts';
 import { onKernelDiscovered, type KernelDiscovery } from './services/kernelsService.ts';
 import { getLocalLlmSettings, localLlmLabel, rewriteWithLocalLlm } from './services/localLlm.ts';
+
+const JepaReleasesView = lazyWithReload(() =>
+  import('./components/JepaReleasesView').then((m) => ({ default: m.JepaReleasesView })),
+);
+const JepaInspectorDrawer = lazyWithReload(() =>
+  import('./components/JepaInspectorDrawer').then((m) => ({ default: m.JepaInspectorDrawer })),
+);
+const JepaCommandConsoleModal = lazyWithReload(() =>
+  import('./components/JepaCommandConsoleModal').then((m) => ({ default: m.JepaCommandConsoleModal })),
+);
+
+/** True once `open` has been true: lets a lazy panel load on first open and keep its state after. */
+function useOpenedOnce(open: boolean): boolean {
+  const [opened, setOpened] = useState(open);
+  if (open && !opened) setOpened(true);
+  return opened;
+}
 
 const CommandPalette = lazyWithReload(() =>
   import('./components/CommandPalette').then((m) => ({ default: m.CommandPalette })),
@@ -411,6 +425,8 @@ export default function App() {
   const [jepaDrawerModuleId, setJepaDrawerModuleId] = useState<StudioModuleId>('chat');
   const [jepaDrawerInitialTab, setJepaDrawerInitialTab] = useState<JepaInspectorTab>('telemetry');
   const [jepaConsoleOpen, setJepaConsoleOpen] = useState(false);
+  const jepaConsoleMounted = useOpenedOnce(jepaConsoleOpen);
+  const jepaDrawerMounted = useOpenedOnce(jepaDrawerOpen);
   const [requestedVendorFilter, setRequestedVendorFilter] = useState<{ vendor: string; seq: number } | null>(null);
   const [openListQpuSeq, setOpenListQpuSeq] = useState(0);
   const [auditTabRequest, setAuditTabRequest] = useState<{ tab: AuditSubTab; seq: number } | null>(
@@ -491,9 +507,6 @@ export default function App() {
       const verifiedUid = user?.uid && isVerifiedAccount(user) ? user.uid : null;
       void jepaModuleEvolution.attachVerifiedUser(verifiedUid);
       void jepaFunctionBus.hydrateFromCloudMemory(verifiedUid);
-      if (verifiedUid) {
-        void testFirestoreConnection();
-      }
       if (!user) {
         loadedCollectionsRef.current = {
           uid: null,
@@ -4014,10 +4027,12 @@ export default function App() {
                     onOpenInspector={openJepaInspector}
                     onOpenReleases={() => handleSelectTab('releases')}
                   >
-                    <JepaReleasesView
-                      onInspectModule={openJepaInspector}
-                      onNavigateModule={handleNavigateModule}
-                    />
+                    <Suspense fallback={<div className="p-6 text-sm opacity-60">Loading releases…</div>}>
+                      <JepaReleasesView
+                        onInspectModule={openJepaInspector}
+                        onNavigateModule={handleNavigateModule}
+                      />
+                    </Suspense>
                   </JepaModuleShell>
                 )}
               </ConnectedAgentsProofStudio>
@@ -4143,12 +4158,18 @@ export default function App() {
         />
       )}
 
+      {jepaConsoleMounted && (
+        <Suspense fallback={null}>
       <JepaCommandConsoleModal
         open={jepaConsoleOpen}
         onClose={() => setJepaConsoleOpen(false)}
         onShowToast={showToast}
       />
+        </Suspense>
+      )}
 
+      {jepaDrawerMounted && (
+        <Suspense fallback={null}>
       <JepaInspectorDrawer
         open={jepaDrawerOpen}
         moduleId={jepaDrawerModuleId}
@@ -4162,6 +4183,8 @@ export default function App() {
         onClose={() => setJepaDrawerOpen(false)}
         onOpenReleases={() => handleSelectTab('releases')}
       />
+        </Suspense>
+      )}
     </div>
   );
 }

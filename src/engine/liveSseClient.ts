@@ -10,7 +10,7 @@
  * (`/api/evolution/freewill`), and deterministic 8x8 Q15 MPC plans (`POST /api/jepa/plan`).
  */
 import { useSyncExternalStore } from 'react';
-import { buildApiHeaders } from '../lib/authHeaders';
+import { buildApiHeaders, isSignedIn } from '../lib/authHeaders';
 import type { JepaMpcPlanResult } from './jepaMpcPlanner';
 import type { GateEnvelope, MonteCarloAuditResult, WikiDomainId } from '../types/workbench';
 
@@ -375,14 +375,18 @@ class LiveSseClientManager {
     if (typeof fetch === 'undefined') return this.snap.cryptoReadiness;
     try {
       const headers = await buildApiHeaders();
+      const signedIn = await isSignedIn();
       const [healthRes, shardHealthRes, zeptoRes, manifestRes] = await Promise.all([
         fetch('/api/health').catch(() => null),
         fetch('/api/jepa-shard/health').catch(() => null),
         fetch('/api/zepto/status').catch(() => null),
-        fetch('/api/manifest-lock', {
-          method: 'GET',
-          headers,
-        }).catch(() => null),
+        // The manifest lock needs an account; signed-out visitors skip it instead of getting a 401.
+        signedIn
+          ? fetch('/api/manifest-lock', {
+              method: 'GET',
+              headers,
+            }).catch(() => null)
+          : Promise.resolve(null),
       ]);
 
       const health = healthRes?.ok ? ((await healthRes.json().catch(() => null)) as Record<string, unknown> | null) : null;
@@ -722,6 +726,7 @@ class LiveSseClientManager {
   } | null> {
     if (typeof fetch === 'undefined') return null;
     try {
+      if (!(await isSignedIn())) return null;
       const headers = await buildApiHeaders();
       const lockRes = await fetch('/api/manifest-lock', { headers }).catch(() => null);
       if (lockRes?.ok) {

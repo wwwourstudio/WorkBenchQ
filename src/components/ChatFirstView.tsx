@@ -1,4 +1,6 @@
-import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazyWithReload } from '../lib/chunkReload.ts';
+
 import { LocalModelAnswer, LocalModelToggle } from './chat/LocalModelChatBits';
 import {
   Activity,
@@ -81,10 +83,13 @@ import {
   MAX_ATTACHED_FILES,
   readLocalFilesForChat,
 } from '../types/chatAttachments';
-import { ChatWorkspacePickerModal } from './ChatWorkspacePickerModal';
 import { RotatingSearchSuggestions } from './RotatingSearchSuggestions';
 import { buildApiHeaders } from '../lib/authHeaders';
 import { buildJepaPreBrief } from '../engine/jepaPreBriefEngine';
+
+const ChatWorkspacePickerModal = lazyWithReload(() =>
+  import('./ChatWorkspacePickerModal').then((m) => ({ default: m.ChatWorkspacePickerModal })),
+);
 
 export interface ParsedWorkBenchAction {
   type:
@@ -1523,6 +1528,8 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
   const [attachMenuOpen, setAttachMenuOpen] = useState(false);
   const [settingsPopoverOpen, setSettingsPopoverOpen] = useState(false);
   const [workspacePickerOpen, setWorkspacePickerOpen] = useState(false);
+  const [workspacePickerMounted, setWorkspacePickerMounted] = useState(false);
+  if (workspacePickerOpen && !workspacePickerMounted) setWorkspacePickerMounted(true);
   const [workspacePickerTab, setWorkspacePickerTab] = useState<'upload' | 'github'>('github');
   const [attachedFiles, setAttachedFiles] = useState<ChatRunnableFileAttachment[]>([]);
   const [composerDragOver, setComposerDragOver] = useState(false);
@@ -3344,6 +3351,8 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
       </div>
 
       {/* Responsive GitHub OAuth & File Upload Picker Modal / Bottom Sheet */}
+      {workspacePickerMounted && (
+        <Suspense fallback={null}>
       <ChatWorkspacePickerModal
         open={workspacePickerOpen}
         initialTab={workspacePickerTab}
@@ -3353,6 +3362,8 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
         onRemoveFile={handleRemoveRunnableFile}
         onRunFilesNow={handleRunFilesImmediately}
       />
+        </Suspense>
+      )}
     </div>
   );
 };

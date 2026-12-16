@@ -693,6 +693,11 @@ async function startServer() {
     res.json(willowPayload);
   });
 
+  const monteCarloCache = new Map<
+    string,
+    Awaited<ReturnType<typeof runMonteCarloStressAsync>>['result']
+  >();
+
   // Certified Heavy-Tail 200,000 Monte Carlo Q15 Drift Audit + Lean 4 NonVacuityAudit Verification
   app.post('/api/audit/monte-carlo-200k', chatRateLimiter, verifiedAuth, async (req, res) => {
     try {
@@ -729,9 +734,20 @@ async function startServer() {
         weightsQ15.push(DEFAULT_WEIGHTS_Q15[weightsQ15.length] ?? 8192);
       }
 
-      const t0 = Date.now();
-      const { result } = await runMonteCarloStressAsync(trials, seed, envelope, weightsQ15, generation);
-      result.durationMs = Math.max(1, Date.now() - t0);
+      // The audit is a pure function of its inputs, so identical requests reuse the last result.
+      const mcKey = JSON.stringify([trials, seed, generation, envelope, weightsQ15]);
+      let result = monteCarloCache.get(mcKey);
+      if (result) {
+        monteCarloCache.delete(mcKey);
+        monteCarloCache.set(mcKey, result);
+        result = structuredClone(result);
+      } else {
+        const t0 = Date.now();
+        result = (await runMonteCarloStressAsync(trials, seed, envelope, weightsQ15, generation)).result;
+        result.durationMs = Math.max(1, Date.now() - t0);
+        monteCarloCache.set(mcKey, structuredClone(result));
+        if (monteCarloCache.size > 32) monteCarloCache.delete(monteCarloCache.keys().next().value!);
+      }
 
       // Verify Lean 4 NonVacuityAudit.lean on disk + manifest.lock.json SHA-256 + 0 sorry + 8/8 witnesses
       const nonVacuityReport = verifyLeanNonVacuityWitnesses(envelope);

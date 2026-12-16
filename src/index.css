@@ -2754,3 +2754,39 @@
   body.wbq-print-receipt .wbq-receipt { background: #fff !important; border-color: #bbb !important; }
   body.wbq-print-receipt .wbq-receipt * { color: #111 !important; border-color: #bbb !important; }
 }
+
+/* Perf: these gradient borders are invisible (opacity 0) until hover/focus/active, so their
+   infinite background animation only runs while they can be seen. */
+.wb-idea-card::before,
+.wb-pricing-glass::before,
+.wb-pricing-pack::before,
+.wb-jepa-card::before {
+  animation-play-state: paused;
+}
+.wb-idea-card:hover:not(:disabled)::before,
+.wb-idea-card:focus-visible:not(:disabled)::before,
+.wb-pricing-glass:hover::before,
+.wb-pricing-glass:focus-within::before,
+.wb-pricing-glass--featured::before,
+.wb-pricing-pack:hover:not(:disabled)::before,
+.wb-jepa-card:hover:not(:disabled)::before,
+.wb-jepa-card:focus-within::before,
+.wb-jepa-card--active::before {
+  animation-play-state: running;
+}
+
+/* Respect reduced-motion for the always-on border flows. */
+@media (prefers-reduced-motion: reduce) {
+  .wb-qpu-card::before,
+  .wb-idea-card::before,
+  .wb-guide-glass--expanded::before,
+  .wb-workspaces-tile--active::before,
+  .wb-orange-cta,
+  .wb-lightbox-surface::before,
+  .wb-frontier-glass::before,
+  .wb-pricing-glass::before,
+  .wb-pricing-pack::before,
+  .wb-jepa-card::before {
+    animation: none;
+  }
+}
