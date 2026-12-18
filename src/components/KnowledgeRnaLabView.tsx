@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Beaker,
   Check,
+  Code2,
   Compass,
   Copy,
   Download,
@@ -10,6 +11,7 @@ import {
   Save,
   ShieldCheck,
   Sparkles,
+  Swords,
   Trash2,
 } from 'lucide-react';
 import {
@@ -49,6 +51,8 @@ import {
   translate,
   UTR_PRESETS,
 } from '../engine/rnaDesignEngine';
+import { jepaFunctionBus } from '../engine/jepaFunctionBus';
+import { liveSseClient } from '../engine/liveSseClient';
 
 export type RnaInputMode = 'protein' | 'rna';
 
@@ -279,6 +283,58 @@ export const KnowledgeRnaLabView: React.FC<KnowledgeRnaLabViewProps> = ({
     onShowToast(`Saved "${entry.name}" to the local design vault`);
   };
 
+  const [dispatchingArmy, setDispatchingArmy] = useState(false);
+
+  const handleQueueRnaQir = () => {
+    const label = designName.trim() || 'RNA Folding VQE';
+    const gcAngle = (gcContent(cds) * Math.PI).toFixed(4);
+    const caiAngle = (cai * Math.PI * 0.5).toFixed(4);
+    const qasmSource = [
+      `// WorkBenchQ Synthetic RNA Lab -> Batch QIR+Quil Folding Ansatz`,
+      `// Construct: ${label} (${construct.lengthNt} nt, CAI ${cai.toFixed(3)}, GC ${(gcContent(cds) * 100).toFixed(1)}%)`,
+      `OPENQASM 3.0;`,
+      `include "stdgates.inc";`,
+      `qubit[6] q;`,
+      `bit[6] c;`,
+      `h q[0]; h q[1]; h q[2]; h q[3]; h q[4]; h q[5];`,
+      `rz(${gcAngle}) q[0]; rz(${caiAngle}) q[1]; rz(${gcAngle}) q[2];`,
+      `cx q[0], q[1]; cx q[1], q[2]; cx q[2], q[3]; cx q[3], q[4]; cx q[4], q[5];`,
+      `ry(${caiAngle}) q[3]; ry(${gcAngle}) q[4]; ry(${caiAngle}) q[5];`,
+      `c = measure q;`,
+    ].join('\n');
+    jepaFunctionBus.enqueueBatchSubcircuits([
+      {
+        id: `rna_qir_${Date.now().toString(36)}`,
+        label: `RNA: ${label.slice(0, 36)}`,
+        source: 'rna_lab',
+        qasmSource,
+        modality: 'superconducting_50q',
+        createdAtMs: Date.now(),
+      },
+    ]);
+    onShowToast(`Queued "${label}" VQE folding circuit in Batch QIR+Quil Compiler`);
+  };
+
+  const handleVerifyRnaInAgentArmy = async () => {
+    if (dispatchingArmy) return;
+    setDispatchingArmy(true);
+    try {
+      const label = designName.trim() || 'Synthetic RNA construct';
+      const mission = await liveSseClient.createServerAgentMission({
+        title: `RNA Q15 Folding Bound: ${label.slice(0, 64)}`,
+        domain: 'materials_lattice',
+        autoRun: true,
+      });
+      onShowToast(
+        mission
+          ? `Agent Army ${mission.status} "${mission.theoremName}" (${mission.repairPasses} Lean pass)`
+          : 'Unable to dispatch Agent Army mission.',
+      );
+    } finally {
+      setDispatchingArmy(false);
+    }
+  };
+
   const riskCount = construct.warnings.filter((w) => w.level !== 'info').length;
   const proteinTooShort = protein.length < 8;
 
@@ -302,10 +358,28 @@ export const KnowledgeRnaLabView: React.FC<KnowledgeRnaLabViewProps> = ({
             </span>
           </>
         }
-        title="Synthetic RNA Lab"
-        subtitle="Design mRNA constructs from protein or nucleotide sequences, inspect secondary folding, and certify verified specs into the Wiki."
+        title="RNA Lab"
+        subtitle="Design mRNA constructs, inspect folding, and certify verified specs."
         actions={
           <>
+            <button
+              type="button"
+              onClick={handleQueueRnaQir}
+              disabled={proteinTooShort}
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-white/[0.11] bg-[#0D0F16]/85 px-3 text-xs font-medium text-[#D6DAE6] whitespace-nowrap transition-colors hover:border-emerald-400/50 hover:text-white disabled:opacity-45"
+            >
+              <Code2 className="h-3.5 w-3.5 text-emerald-400" />
+              <span>Queue QIR+Quil</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleVerifyRnaInAgentArmy()}
+              disabled={proteinTooShort || dispatchingArmy}
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-white/[0.11] bg-[#0D0F16]/85 px-3 text-xs font-medium text-[#D6DAE6] whitespace-nowrap transition-colors hover:border-[#ff4d00]/45 hover:text-white disabled:opacity-45"
+            >
+              <Swords className="h-3.5 w-3.5 text-[#ff6e30]" />
+              <span>{dispatchingArmy ? 'Verifying…' : 'Agent Lean Proof'}</span>
+            </button>
             <button
               type="button"
               onClick={handleSaveDesign}

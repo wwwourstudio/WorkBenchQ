@@ -2,7 +2,6 @@ import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useStat
 import { buildApiHeaders, isSignedIn } from '../lib/authHeaders';
 import {
   ArrowRight,
-  BookOpen,
   Check,
   ChevronDown,
   ChevronUp,
@@ -14,9 +13,7 @@ import {
   FileArchive,
   FileCheck2,
   Globe,
-  HelpCircle,
   MessageSquare,
-  Network,
   Play,
   Plug,
   Plus,
@@ -110,7 +107,6 @@ const BlochSphereModal = lazyWithReload(() =>
 );
 
 const DEFAULT_Q15_WEIGHTS = [320, -140, 210, 95];
-const GUIDE_DISMISSED_KEY = 'wb_compiler_guide_dismissed_v1';
 
 type CompilerWorkspace = 'circuit' | 'batch' | 'hardware' | 'qec';
 type ComposerTool = 'place' | 'erase';
@@ -305,13 +301,6 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
       }
     });
   }, []);
-  const [guideOpen, setGuideOpen] = useState<boolean>(() => {
-    try {
-      return window.localStorage.getItem(GUIDE_DISMISSED_KEY) === 'open';
-    } catch {
-      return false;
-    }
-  });
   const [passesExpanded, setPassesExpanded] = useState(true);
 
   // Composer Grid, History & Selection state
@@ -412,15 +401,6 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
   useEffect(() => {
     lastQasmRef.current = qasmSource;
   }, [qasmSource]);
-
-  const toggleGuide = (next: boolean) => {
-    setGuideOpen(next);
-    try {
-      window.localStorage.setItem(GUIDE_DISMISSED_KEY, next ? 'open' : 'closed');
-    } catch {
-      // Ignore storage failures
-    }
-  };
 
   const commitQasmChange = useCallback(
     (nextQasm: string) => {
@@ -1015,39 +995,48 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
   const composerCols = Math.min(24, Math.max(8, gridData.maxCols + 1 + extraCols));
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       {/* ===================================================================== */}
-      {/* BOLD EDITORIAL HERO HEADER & STAGE TABS                               */}
+      {/* MARKETPLACE-UNIFIED COMPILER HERO                                     */}
       {/* ===================================================================== */}
       <QuantumHeroHeader
         accent="copper"
         meta={
           <>
-            <span className="inline-flex items-center gap-1.5 font-mono text-white">
-              <span className="h-1.5 w-1.5 rounded-full bg-[#ff4d00]" aria-hidden="true" />
+            <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-medium text-emerald-300">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" aria-hidden="true" />
               {activePresetName}
             </span>
             <span aria-hidden="true" className="text-white/20">·</span>
-            <span className="font-mono text-[#D6DAE6]">
-              {solverResult.numQubits}Q · {solverResult.gateCount} ops · d={solverResult.depth}
+            <span className="font-mono text-[11px] text-[#A2AFC8]">
+              {dialect.toUpperCase()} · {qirArtifact.byteLength}B .bc
             </span>
             <span aria-hidden="true" className="text-white/20">·</span>
-            <span className="font-mono text-[#DCE2EE]">{qirArtifact.optimization.estimatedLatencyNs} ns</span>
-            <span aria-hidden="true" className="text-white/20">·</span>
-            <span className="font-mono text-emerald-400">
-              {qirArtifact.mitigation.mitigatedFidelityPct}% fidelity
+            <span className="font-mono text-[11px] text-[#DCE2EE]">
+              {syncedNodes.length > 0
+                ? `${syncedNodes.length} QPUs · ${pooledQubits}Q synced`
+                : `Mesh ${tileCount}T · ${regime} · JEPA ${compilerPolicy.motionMode}`}
             </span>
           </>
         }
-        title="Compiler & QIR Studio"
-        subtitle="Compose OpenQASM 3.0, lower to LLVM QIR, and dispatch noise-aware circuits to live QPUs."
+        title="Compiler"
+        subtitle="Compose OpenQASM 3.0, lower to LLVM QIR, and dispatch to calibrated QPUs."
         actions={
           <>
             <button
               type="button"
+              onClick={() => setQasmExportModalOpen(true)}
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#181B23]/90 px-3 text-xs font-medium text-[#E4E6EC] whitespace-nowrap transition-colors hover:border-[#FF4D00]/45 hover:bg-[#202430] hover:text-white"
+            >
+              <Code2 className="h-3.5 w-3.5 text-[#FF7A3D]" />
+              <span>QASM 3.0</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => handleExportOpenQasmZip()}
               title="Download OpenQASM 3.0 circuit and verification report as a ZIP archive"
-              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-emerald-400/35 bg-emerald-500/10 px-3 text-xs font-medium text-emerald-200 whitespace-nowrap transition-colors hover:border-emerald-300/70 hover:bg-emerald-500/20 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400"
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#181B23]/90 px-3 text-xs font-medium text-[#E4E6EC] whitespace-nowrap transition-colors hover:border-emerald-400/50 hover:bg-[#202430] hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400"
             >
               {exportedZipLabel ? (
                 <Check className="h-3.5 w-3.5 text-emerald-400" />
@@ -1062,16 +1051,16 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
                 type="button"
                 onClick={() => void handleSubmitQpuJob()}
                 disabled={submittingJob}
-                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-[#ff4d00] px-4 text-xs font-semibold text-white whitespace-nowrap shadow-[0_8px_24px_-10px_rgba(255,77,0,0.7)] transition-colors hover:bg-[#ff621f] disabled:opacity-50"
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#ff4d00] px-4 text-xs font-semibold text-white whitespace-nowrap shadow-[0_8px_24px_-8px_rgba(255,77,0,0.65)] transition-colors hover:bg-[#ff621f] disabled:opacity-50"
               >
                 <Send className="h-3.5 w-3.5" />
-                <span>{submittingJob ? 'Submitting...' : `Submit ${dialect.toUpperCase()}`}</span>
+                <span>{submittingJob ? 'Submitting…' : `Submit ${dialect.toUpperCase()}`}</span>
               </button>
             ) : (
               <button
                 type="button"
                 onClick={handleRunAndPin}
-                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-[#ff4d00] px-4 text-xs font-semibold text-white whitespace-nowrap shadow-[0_8px_24px_-10px_rgba(255,77,0,0.7)] transition-colors hover:bg-[#ff621f]"
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#ff4d00] px-4 text-xs font-semibold text-white whitespace-nowrap shadow-[0_8px_24px_-8px_rgba(255,77,0,0.65)] transition-colors hover:bg-[#ff621f]"
               >
                 {pinnedFeedback ? <Check className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
                 <span>{pinnedFeedback ? 'Pinned to 4D' : 'Run & Pin'}</span>
@@ -1080,217 +1069,150 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
           </>
         }
         footer={
-          <>
-            <nav
+          <div className="grid w-full grid-cols-2 gap-3 sm:grid-cols-4">
+            <div className="min-w-0">
+              <div className="font-mono text-[10px] uppercase tracking-wider text-[#7C89A6]">
+                Active Circuit
+              </div>
+              <div className="mt-0.5 font-mono text-sm font-semibold tabular-nums text-white">
+                {solverResult.numQubits}Q{' '}
+                <span className="text-xs font-normal text-[#8E9BB6]">
+                  · {solverResult.gateCount} ops · d={solverResult.depth}
+                </span>
+              </div>
+            </div>
+            <div className="min-w-0">
+              <div className="font-mono text-[10px] uppercase tracking-wider text-[#7C89A6]">
+                Estimated Latency
+              </div>
+              <div className="mt-0.5 font-mono text-sm font-semibold tabular-nums text-white">
+                {qirArtifact.optimization.estimatedLatencyNs} ns{' '}
+                <span className="text-xs font-normal text-[#C8D0E0]">
+                  {qirArtifact.optimization.latencyReductionPct > 0
+                    ? `· −${qirArtifact.optimization.latencyReductionPct}%`
+                    : `· ${transpiled.nativeGates} native`}
+                </span>
+              </div>
+            </div>
+            <div className="min-w-0">
+              <div className="font-mono text-[10px] uppercase tracking-wider text-[#7C89A6]">
+                Mitigated Fidelity
+              </div>
+              <div className="mt-0.5 font-mono text-sm font-semibold tabular-nums text-emerald-300">
+                {qirArtifact.mitigation.mitigatedFidelityPct}%{' '}
+                <span className="text-xs font-normal text-[#8E9BB6]">
+                  {qirNoiseGateEnabled ? `(+${qirArtifact.mitigation.fidelityGainPct}% DD/ZNE)` : '(raw)'}
+                </span>
+              </div>
+            </div>
+            <div className="min-w-0">
+              <div className="font-mono text-[10px] uppercase tracking-wider text-[#7C89A6]">
+                Top Hardware Fit
+              </div>
+              <div className="mt-0.5 truncate font-mono text-sm font-semibold tabular-nums text-white">
+                {topHardwareFit ? (
+                  <>
+                    {topHardwareFit.system.name.split(' ').slice(0, 2).join(' ')}{' '}
+                    <span className="text-xs font-normal text-[#8E9BB6]">
+                      · {(topHardwareFit.score.successProbability * 100).toFixed(0)}%
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    {MODALITY_SHORT_LABELS[modality]}{' '}
+                    <span className="text-xs font-normal text-[#8E9BB6]">· {shots} shots</span>
+                  </>
+                )}
+              </div>
+            </div>
+          </div>
+        }
+        extra={
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div
+              role="tablist"
               aria-label="Compiler workspaces"
-              className="inline-flex max-w-full items-center gap-1 overflow-x-auto rounded-lg border border-white/[0.08] bg-[#0D0F14]/85 p-1"
+              className="no-scrollbar inline-flex max-w-full items-center gap-1 overflow-x-auto rounded-[10px] border border-white/[0.08] bg-[#0E1016]/90 p-0.5"
             >
               {(
                 [
-                  { id: 'circuit', step: '01', label: 'Design & Compile' },
+                  { id: 'circuit', label: 'Circuit' },
                   {
                     id: 'batch',
-                    step: '02',
-                    label:
-                      pendingBatchCount > 0
-                        ? `Batch QIR + Quil (${pendingBatchCount})`
-                        : 'Batch QIR + Quil',
+                    label: pendingBatchCount > 0 ? `Batch (${pendingBatchCount})` : 'Batch',
                   },
-                  { id: 'hardware', step: '03', label: 'Target & Queue' },
-                  { id: 'qec', step: '04', label: 'Error & Benchmarks' },
+                  { id: 'hardware', label: 'Queue' },
+                  { id: 'qec', label: 'Benchmarks' },
                 ] as const
               ).map((tab) => (
                 <button
                   key={tab.id}
                   type="button"
+                  role="tab"
+                  aria-selected={workspace === tab.id}
                   onClick={() => setWorkspace(tab.id)}
-                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors ${
+                  className={`inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md px-3 text-xs font-medium whitespace-nowrap transition-colors ${
                     workspace === tab.id
-                      ? 'bg-white/[0.12] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
-                      : 'text-[#9BA1B0] hover:text-white'
+                      ? 'bg-[#ff4d00] text-white'
+                      : 'text-[#8E93A4] hover:bg-[#1E222D] hover:text-white'
                   }`}
                 >
-                  <span
-                    className={`font-mono text-[10px] ${
-                      workspace === tab.id ? 'text-[#ff6e30]' : 'opacity-65'
-                    }`}
-                  >
-                    {tab.step}
-                  </span>
                   <span>{tab.label}</span>
                 </button>
               ))}
-            </nav>
+            </div>
 
-            <span className="hidden font-mono text-xs tabular-nums text-[#8E95A6] sm:inline">
-              {syncedNodes.length > 0
-                ? `${syncedNodes.length} QPUs · ${pooledQubits}Q synced`
-                : `Mesh ${tileCount}T · ${regime} · JEPA ${compilerPolicy.motionMode}`}
-            </span>
-          </>
+            <div className="hidden items-center gap-1.5 md:flex">
+              <button
+                type="button"
+                onClick={() => {
+                  setWorkspace('circuit');
+                  setSelectedOpKey(null);
+                  commitQasmChange(BELL_PAIR_QASM);
+                  setReadoutTab('qubits');
+                  setDebugStep(2);
+                  setDebugPlaying(false);
+                }}
+                className="inline-flex h-7 items-center gap-1.5 rounded-md border border-white/[0.1] bg-[#181B23]/90 px-2.5 text-[11px] font-medium text-[#D6D9E2] whitespace-nowrap transition-colors hover:border-[#ff4d00]/45 hover:bg-[#202430] hover:text-white"
+              >
+                <Wand2 className="h-3 w-3 text-[#ff6e30]" />
+                <span>2Q Bell</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setWorkspace('circuit');
+                  onAutoConfigureReggeVqe?.();
+                  onToggleQirNoiseGate?.(true);
+                  onChangeQirMitigationMode?.('dd_zne');
+                  setDialect('qir');
+                  setPassesExpanded(true);
+                }}
+                className="inline-flex h-7 items-center gap-1.5 rounded-md border border-white/[0.1] bg-[#181B23]/90 px-2.5 text-[11px] font-medium text-[#D6D9E2] whitespace-nowrap transition-colors hover:border-[#ff4d00]/45 hover:bg-[#202430] hover:text-white"
+              >
+                <Cpu className="h-3 w-3 text-amber-300" />
+                <span>VQE H₂ + QIR</span>
+              </button>
+            </div>
+          </div>
         }
       />
 
       {/* ===================================================================== */}
-      {/* COMPACT GLASSMORPHIC EXPANDABLE GUIDE (ORANGE BLURS + ANIMATED BORDER) */}
-      {/* ===================================================================== */}
-      <section
-        aria-label="Compiler workflow guide"
-        className={`wb-guide-glass ${guideOpen ? 'wb-guide-glass--expanded' : ''}`}
-      >
-        <div aria-hidden="true" className="wb-guide-blur-a" />
-        <div aria-hidden="true" className="wb-guide-blur-b" />
-
-        <button
-          type="button"
-          onClick={() => toggleGuide(!guideOpen)}
-          aria-expanded={guideOpen}
-          className="relative z-10 flex w-full items-center justify-between gap-3 px-4 py-2.5 text-left transition-colors hover:bg-white/[0.02]"
-        >
-          <div className="flex min-w-0 items-center gap-2.5">
-            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-[#ff4d00]/35 bg-[#ff4d00]/15 text-[#ff6e30]">
-              <BookOpen className="h-3.5 w-3.5" />
-            </span>
-            <span className="truncate font-display text-xs font-semibold text-white sm:text-[13px]">
-              How to use Compiler &amp; QIR
-            </span>
-            <span className="hidden truncate font-mono text-[11px] text-[#8E95A6] md:inline">
-              · 4-step workflow &amp; quick recipes
-            </span>
-          </div>
-
-          <span className="inline-flex shrink-0 items-center gap-1.5 font-mono text-[11px] text-[#B6BCCB]">
-            <span className="hidden sm:inline">{guideOpen ? 'Collapse' : 'Expand'}</span>
-            <ChevronDown
-              className={`h-3.5 w-3.5 text-[#ff6e30] transition-transform duration-200 ${
-                guideOpen ? 'rotate-180' : ''
-              }`}
-            />
-          </span>
-        </button>
-
-        <div className={`wb-guide-collapse relative z-10 ${guideOpen ? 'wb-guide-collapse--open' : ''}`}>
-          <div>
-            <div className="space-y-3 border-t border-white/[0.08] px-4 pb-3.5 pt-3">
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-4">
-                <button
-                  type="button"
-                  onClick={() => setWorkspace('circuit')}
-                  className="group flex items-start gap-2.5 rounded-lg border border-white/[0.07] bg-[#0B0D13]/75 px-3 py-2 text-left transition-colors hover:border-[#ff4d00]/40 hover:bg-[#191C24]"
-                >
-                  <span className="font-mono text-[11px] font-semibold text-[#ff6e30] tabular-nums">01</span>
-                  <div className="min-w-0">
-                    <div className="text-xs font-semibold text-white">Compose</div>
-                    <div className="truncate text-[11px] text-[#8E95A6]">Click grid slots to place or tune gates.</div>
-                  </div>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setWorkspace('circuit');
-                    setDialect('qir');
-                    setPassesExpanded(true);
-                  }}
-                  className="group flex items-start gap-2.5 rounded-lg border border-white/[0.07] bg-[#0D0F14]/80 px-3 py-2 text-left transition-colors hover:border-[#ff4d00]/40 hover:bg-[#191C24]"
-                >
-                  <span className="font-mono text-[11px] font-semibold text-amber-300 tabular-nums">02</span>
-                  <div className="min-w-0">
-                    <div className="text-xs font-semibold text-white">Compile QIR</div>
-                    <div className="truncate text-[11px] text-[#8E95A6]">Switch dialects &amp; tune noise passes.</div>
-                  </div>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setWorkspace('hardware')}
-                  className="group flex items-start gap-2.5 rounded-lg border border-white/[0.07] bg-[#0B0D13]/75 px-3 py-2 text-left transition-colors hover:border-emerald-400/40 hover:bg-[#191C24]"
-                >
-                  <span className="font-mono text-[11px] font-semibold text-emerald-400 tabular-nums">03</span>
-                  <div className="min-w-0">
-                    <div className="text-xs font-semibold text-white">Route &amp; Queue</div>
-                    <div className="truncate text-[11px] text-[#8E95A6]">Score QPU fit, drift &amp; submit jobs.</div>
-                  </div>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setWorkspace('qec')}
-                  className="group flex items-start gap-2.5 rounded-lg border border-white/[0.07] bg-[#0B0D13]/75 px-3 py-2 text-left transition-colors hover:border-white/25 hover:bg-[#191C24]"
-                >
-                  <span className="font-mono text-[11px] font-semibold text-[#D4D4DC] tabular-nums">04</span>
-                  <div className="min-w-0">
-                    <div className="text-xs font-semibold text-white">Verify &amp; Pin</div>
-                    <div className="truncate text-[11px] text-[#8E95A6]">Check QEC distance &amp; pin to 4D mesh.</div>
-                  </div>
-                </button>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="mr-1 font-mono text-[10.5px] text-[#7D8496]">Recipes:</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setWorkspace('circuit');
-                    setSelectedOpKey(null);
-                    commitQasmChange(BELL_PAIR_QASM);
-                    setReadoutTab('qubits');
-                    setDebugStep(2);
-                    setDebugPlaying(false);
-                  }}
-                  className="inline-flex items-center gap-1.5 rounded-md border border-white/[0.1] bg-[#0B0D13]/85 px-2.5 py-1 text-[11.5px] font-medium text-[#E4E4EA] whitespace-nowrap transition-colors hover:border-[#ff4d00]/55 hover:text-white"
-                >
-                  <Wand2 className="h-3 w-3 text-[#ff6e30]" />
-                  <span>2Q Bell Pair</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setWorkspace('circuit');
-                    onAutoConfigureReggeVqe?.();
-                    onToggleQirNoiseGate?.(true);
-                    onChangeQirMitigationMode?.('dd_zne');
-                    setDialect('qir');
-                    setPassesExpanded(true);
-                  }}
-                  className="inline-flex items-center gap-1.5 rounded-md border border-white/[0.1] bg-[#0D0F14]/85 px-2.5 py-1 text-[11.5px] font-medium text-[#E4E4EA] whitespace-nowrap transition-colors hover:border-[#ff4d00]/50 hover:text-white"
-                >
-                  <Cpu className="h-3 w-3 text-amber-300" />
-                  <span>VQE H2 + QIR</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setWorkspace('hardware');
-                    if (!crosstalkActive) onToggleCrosstalk();
-                  }}
-                  className="inline-flex items-center gap-1.5 rounded-md border border-white/[0.1] bg-[#0D0F14]/85 px-2.5 py-1 text-[11.5px] font-medium text-[#E4E4EA] whitespace-nowrap transition-colors hover:border-emerald-400/50 hover:text-white"
-                >
-                  <Network className="h-3 w-3 text-emerald-400" />
-                  <span>Crosstalk Route</span>
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* ===================================================================== */}
-      {/* WORKSPACE 01: DESIGN & COMPILE                                        */}
+      {/* WORKSPACE 01: DESIGN & COMPILE (MARKETPLACE 8+4 MASTER SPLIT)         */}
       {/* ===================================================================== */}
       {workspace === 'circuit' && (
-        <div className="space-y-5">
+        <div className="grid grid-cols-1 gap-4 sm:gap-5 xl:grid-cols-12">
+          <div className="min-w-0 space-y-4 xl:col-span-8">
           {/* Interactive Circuit Schematic Composer */}
-          <section className="overflow-hidden rounded-xl border border-white/[0.08] bg-[#13151A] shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]">
+          <section className="wb-market-card">
             {/* Compact Header + Single-Row Control Bar */}
-            <div className="flex flex-col gap-2.5 border-b border-white/[0.07] bg-[#161820] px-4 py-3 xl:flex-row xl:items-center xl:justify-between">
+            <div className="flex flex-col gap-2.5 border-b border-white/[0.08] bg-[#101218]/80 px-4 py-3 xl:flex-row xl:items-center xl:justify-between">
               <div className="flex min-w-0 items-center gap-2.5">
                 <h2 className="font-display text-sm font-semibold tracking-tight text-white sm:text-[15px]">
                   Circuit Composer
                 </h2>
-                <span className="rounded-md border border-white/[0.08] bg-[#0B0D13] px-2 py-0.5 font-mono text-[10.5px] text-[#9BA1B0] tabular-nums">
+                <span className="font-mono text-[11px] text-[#8E9BB6] tabular-nums">
                   {gridData.numQubits}Q · {gridData.ops.length} gates · {composerCols} steps
                 </span>
               </div>
@@ -1444,13 +1366,13 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
             </div>
 
             {/* Algorithm Category Filter Strip */}
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] bg-[#0F1117] px-4 py-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#1E2B45] bg-[#0A0F1C]/80 px-4 py-2">
               <div
                 role="group"
                 aria-label="Filter quantum circuit presets by algorithm type"
                 className="flex max-w-full items-center gap-1 overflow-x-auto [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
               >
-                <span className="mr-1 shrink-0 font-mono text-[10.5px] uppercase tracking-wider text-[#7D8496]">
+                <span className="mr-1 shrink-0 font-mono text-[10.5px] uppercase tracking-wider text-[#7C89A6]">
                   Algorithm:
                 </span>
                 {PRESET_CATEGORY_FILTERS.map((cat) => {
@@ -1464,14 +1386,14 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
                       onClick={() => handleSelectPresetCategory(cat.id)}
                       className={`inline-flex shrink-0 items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ff4d00] ${
                         active
-                          ? 'border-[#ff4d00]/60 bg-[#ff4d00]/15 text-white'
-                          : 'border-white/[0.08] bg-[#161922] text-[#9BA1B0] hover:border-white/20 hover:text-white'
+                          ? 'border-[#ff4d00] bg-[#ff4d00] text-white'
+                          : 'border-white/[0.08] bg-[#181B23]/85 text-[#9BA1B0] hover:border-white/[0.18] hover:text-white'
                       }`}
                     >
                       <span>{cat.label}</span>
                       <span
                         className={`font-mono text-[10px] tabular-nums ${
-                          active ? 'text-[#ff8f5c]' : 'text-[#687082]'
+                          active ? 'text-white/85' : 'text-[#6D7B98]'
                         }`}
                       >
                         {count}
@@ -1482,7 +1404,7 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
               </div>
 
               {activePreset && (
-                <p className="hidden truncate font-mono text-[11px] text-[#8E95A6] xl:block">
+                <p className="hidden truncate font-mono text-[11px] text-[#8E9BB6] xl:block">
                   {activePreset.category} · {activePreset.description}
                 </p>
               )}
@@ -1688,7 +1610,7 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
                   title="Circuit Composer"
                   subtitle={`${gridData.numQubits}Q · ${gridData.ops.length} gates · ${composerCols} steps`}
                   previewHeightClass="h-[240px]"
-                  className="rounded-xl border border-white/[0.08] bg-[#080A0F]"
+                  className="rounded-xl border border-white/[0.08] bg-[#0D0F14]"
                 >
                   <div className="h-full overflow-auto p-3 sm:p-3.5 font-mono text-[11px] tabular-nums shadow-[inset_0_2px_16px_rgba(0,0,0,0.55)]">
                 <div
@@ -1873,19 +1795,16 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
             </div>
           </section>
 
-          {/* Code & QIR Pipeline (7 cols) + Live Readout & Hardware Fit (5 cols) */}
-          <div className="grid grid-cols-1 gap-4 sm:gap-5 xl:grid-cols-12">
-            {/* Left 7 Cols: Source Code, Multi-Dialect Transpiler & QIR Pass Controls */}
-            <div className="xl:col-span-7">
-              <MobileAccordion
-                title="Source Code & QIR Passes"
-                summary={`${dialect.toUpperCase()} · ${qirArtifact.mitigation.mitigatedFidelityPct}% fidelity`}
-                defaultOpen={false}
-                desktopExpanded
-              >
-                <section className="rounded-xl border border-white/[0.08] bg-[#13151A] p-3.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] sm:p-5">
+          {/* Source Code, Multi-Dialect Transpiler & QIR Pass Controls */}
+          <MobileAccordion
+            title="Source Code & QIR Passes"
+            summary={`${dialect.toUpperCase()} · ${qirArtifact.mitigation.mitigatedFidelityPct}% fidelity`}
+            defaultOpen={false}
+            desktopExpanded
+          >
+            <section className="wb-market-card p-3.5 sm:p-5">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="inline-flex max-w-full items-center gap-0.5 overflow-x-auto rounded-lg border border-white/[0.08] bg-[#0D0F14] p-0.5 font-mono text-[11px] [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                <div className="inline-flex max-w-full items-center gap-0.5 overflow-x-auto rounded-[10px] border border-white/[0.08] bg-[#0E1016]/90 p-0.5 font-mono text-[11px] [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                   {DIALECT_OPTIONS.map((d) => (
                     <button
                       key={d.id}
@@ -1893,8 +1812,8 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
                       onClick={() => setDialect(d.id)}
                       className={`shrink-0 rounded-md px-2.5 py-1 whitespace-nowrap transition-colors ${
                         dialect === d.id
-                          ? 'bg-white/[0.13] text-white font-semibold'
-                          : 'text-[#8E95A6] hover:text-white'
+                          ? 'bg-[#ff4d00] text-white font-semibold'
+                          : 'text-[#8E93A4] hover:bg-[#1E222D] hover:text-white'
                       }`}
                     >
                       {d.label}
@@ -2349,17 +2268,21 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
               </div>
                 </section>
               </MobileAccordion>
-            </div>
+          </div>
 
-            {/* Right 5 Cols: Readout, Qubit Bloch Inspector, Hardware Fit & Downstream Handoff */}
-            <div className="xl:col-span-5">
-              <MobileAccordion
-                title="State & Readout"
-                summary={`⟨Z⟩ = ${solverResult.expectationZ.toFixed(3)} · ${shots} shots`}
-                defaultOpen={true}
-                desktopExpanded
-              >
-                <section className="flex flex-col justify-between rounded-xl border border-white/[0.08] bg-[#13151A] p-3.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] sm:p-5">
+          {/* Right 4 Cols: Sticky Marketplace-Style Readout, Bloch & Hardware Fit Sidebar */}
+          <aside className="min-w-0 xl:col-span-4 xl:sticky xl:top-20 xl:self-start">
+            <MobileAccordion
+              title="State & Readout"
+              summary={`⟨Z⟩ = ${solverResult.expectationZ.toFixed(3)} · ${shots} shots`}
+              defaultOpen={true}
+              desktopExpanded
+            >
+              <section className="wb-cart-glass relative flex flex-col justify-between rounded-2xl p-4 sm:p-5">
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-x-6 top-0 z-10 h-[1.5px] rounded-full bg-gradient-to-r from-transparent via-[#ff6e30]/75 to-transparent"
+                />
               <div>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h2 className="font-display text-sm font-semibold text-white sm:text-[15px]">
@@ -2367,12 +2290,12 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
                   </h2>
                   <span className="font-mono text-xs text-emerald-400 tabular-nums">
                     ⟨Z⟩ = {solverResult.expectationZ.toFixed(3)}{' '}
-                    <span className="text-[#7D8496]">({solverResult.expectationQ15} Q15)</span>
+                    <span className="text-[#7C89A6]">({solverResult.expectationQ15})</span>
                   </span>
                 </div>
 
                 <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-                  <div className="inline-flex max-w-full items-center gap-0.5 overflow-x-auto rounded-lg border border-white/[0.08] bg-[#0A0C12] p-0.5 font-mono text-[11px] [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                  <div className="inline-flex max-w-full items-center gap-0.5 overflow-x-auto rounded-[10px] border border-white/[0.08] bg-[#0E1016]/90 p-0.5 font-mono text-[11px] [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                     {(
                       [
                         { id: 'shots', label: 'Bitstrings' },
@@ -2387,8 +2310,8 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
                         onClick={() => setReadoutTab(t.id)}
                         className={`shrink-0 rounded-md px-2.5 py-1 whitespace-nowrap transition-colors ${
                           readoutTab === t.id
-                            ? 'bg-white/[0.13] text-white font-semibold'
-                            : 'text-[#8E95A6] hover:text-white'
+                            ? 'bg-[#ff4d00] text-white font-semibold'
+                            : 'text-[#8E93A4] hover:bg-[#1E222D] hover:text-white'
                         }`}
                       >
                         {t.label}
@@ -2396,7 +2319,7 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
                     ))}
                   </div>
 
-                  <div className="inline-flex items-center gap-0.5 rounded-lg border border-white/[0.08] bg-[#0A0C12] p-0.5 font-mono text-[11px] tabular-nums">
+                  <div className="inline-flex items-center gap-0.5 rounded-[10px] border border-white/[0.08] bg-[#0E1016]/90 p-0.5 font-mono text-[11px] tabular-nums">
                     {[256, 1024, 4096].map((s) => (
                       <button
                         key={s}
@@ -2404,8 +2327,8 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
                         onClick={() => onChangeShots(s)}
                         className={`rounded-md px-2 py-1 transition-colors ${
                           shots === s
-                            ? 'bg-white text-[#0A0C12] font-semibold'
-                            : 'text-[#8E95A6] hover:text-white'
+                            ? 'bg-[#222632] text-white font-semibold'
+                            : 'text-[#8E93A4] hover:text-white'
                         }`}
                       >
                         {s}
@@ -2636,10 +2559,9 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
                   </div>
                 )}
               </div>
-                </section>
-              </MobileAccordion>
-            </div>
-          </div>
+              </section>
+            </MobileAccordion>
+          </aside>
         </div>
       )}
 
@@ -2647,20 +2569,20 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
       {/* WORKSPACE 02: HARDWARE TOPOLOGY, CATALOG FIT & LIVE QPU QUEUE         */}
       {/* ===================================================================== */}
       {workspace === 'hardware' && (
-        <div className="space-y-5">
-          <section className="rounded-xl border border-white/[0.08] bg-[#13151A] p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] sm:p-5">
+        <div className="space-y-4">
+          <section className="wb-market-card p-4 sm:p-5">
             <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
               <div>
                 <h2 className="font-display text-sm font-semibold text-white sm:text-[15px]">
                   Target Topology &amp; Noise-Aware Router
                 </h2>
-                <p className="mt-0.5 text-xs text-[#8E95A6]">
+                <p className="mt-0.5 text-xs text-[#8E9BB6]">
                   Live coupler routing around T1/T2 drift and crosstalk patches.
                 </p>
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
-                <div className="flex max-w-full items-center gap-0.5 overflow-x-auto rounded-lg bg-white/[0.04] p-0.5 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                <div className="flex max-w-full items-center gap-0.5 overflow-x-auto rounded-[10px] border border-white/[0.08] bg-[#0E1016]/90 p-0.5 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                   {(Object.keys(MODALITY_SHORT_LABELS) as ModalityKind[]).map((m) => (
                     <button
                       key={m}
@@ -2668,8 +2590,8 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
                       onClick={() => onChangeModality(m)}
                       className={`shrink-0 rounded-md px-2.5 py-1.5 sm:py-1 text-xs font-medium whitespace-nowrap transition-colors ${
                         modality === m
-                          ? 'bg-control text-white'
-                          : 'text-[#8E8E98] hover:text-white'
+                          ? 'bg-[#ff4d00] text-white'
+                          : 'text-[#8E93A4] hover:bg-[#1E222D] hover:text-white'
                       }`}
                     >
                       {MODALITY_SHORT_LABELS[m]}
@@ -2682,8 +2604,8 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
                   onClick={onOpenQpuConnect}
                   className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors ${
                     qpuConnection.connected
-                      ? 'border-emerald-500/40 bg-emerald-950/30 text-emerald-300'
-                      : 'border-white/[0.12] bg-[#0D0F14] text-white hover:border-accent'
+                      ? 'border-emerald-500/40 bg-emerald-950/35 text-emerald-300'
+                      : 'border-white/[0.1] bg-[#181B23]/90 text-white hover:border-[#ff4d00]/55'
                   }`}
                 >
                   <Plug className="h-3.5 w-3.5" />
@@ -2864,7 +2786,7 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
             defaultOpen={false}
             desktopExpanded
           >
-          <section className="rounded-xl border border-white/[0.08] bg-[#13151A] p-3.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] sm:p-5">
+          <section className="wb-market-card p-3.5 sm:p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
                 <h3 className="font-display text-sm font-semibold text-white">
@@ -2953,7 +2875,7 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
             desktopExpanded
           >
           <section
-            className={`wb-telemetry-card rounded-xl border border-white/[0.08] bg-[#13151A] p-3.5 sm:p-5 ${
+            className={`wb-market-card wb-telemetry-card p-3.5 sm:p-5 ${
               submittingJob || dispatchingFleet
                 ? 'wb-telemetry-card--pinging'
                 : hasActiveJobs
@@ -3095,19 +3017,19 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
       {/* WORKSPACE 03: QEC THRESHOLD CLIFF & LIVE A/B BENCHMARKS               */}
       {/* ===================================================================== */}
       {workspace === 'qec' && (
-        <div className="space-y-5">
-          <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-            <section className="rounded-xl border border-white/[0.08] bg-[#13151A] p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] sm:p-5 lg:col-span-6">
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 gap-4 sm:gap-5 lg:grid-cols-12">
+            <section className="wb-market-card p-4 sm:p-5 lg:col-span-6">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h2 className="font-display text-sm font-semibold text-white sm:text-[15px]">
                     QEC Threshold Cliff &amp; T-Factory
                   </h2>
-                  <p className="mt-0.5 font-mono text-[11px] text-[#8E95A6] tabular-nums">
+                  <p className="mt-0.5 font-mono text-[11px] text-[#8E9BB6] tabular-nums">
                     Cycle deadline {qecMetrics.cycleDeadlineNs} ns · p_th {(qecMetrics.thresholdPth * 100).toFixed(2)}%
                   </p>
                 </div>
-                <div className="inline-flex items-center gap-0.5 rounded-lg border border-white/[0.08] bg-[#0D0F14] p-0.5 font-mono text-xs">
+                <div className="inline-flex items-center gap-0.5 rounded-[10px] border border-white/[0.08] bg-[#0E1016]/90 p-0.5 font-mono text-xs">
                   {([3, 5, 7] as const).map((d) => (
                     <button
                       key={d}
@@ -3115,8 +3037,8 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
                       onClick={() => setCodeDistance(d)}
                       className={`rounded-md px-2.5 py-1 transition-colors ${
                         codeDistance === d
-                          ? 'bg-white/[0.14] text-white font-semibold'
-                          : 'text-[#8E95A6] hover:text-white'
+                          ? 'bg-[#ff4d00] text-white font-semibold'
+                          : 'text-[#8E93A4] hover:bg-[#1E222D] hover:text-white'
                       }`}
                     >
                       d={d}
@@ -3148,35 +3070,40 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
                 />
               </div>
 
-              <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-3 font-mono text-[11px] tabular-nums">
-                {qecMetrics.curves.map((c) => (
-                  <button
-                    key={c.distance}
-                    type="button"
-                    onClick={() => setCodeDistance(c.distance)}
-                    className={`rounded-lg border p-3 text-left transition-colors ${
-                      c.distance === codeDistance
-                        ? 'border-[#ff4d00]/50 bg-[#ff4d00]/10'
-                        : 'border-white/[0.07] bg-[#0D0F14] hover:border-white/20'
-                    }`}
-                  >
-                    <div className="font-semibold text-white">d={c.distance}</div>
-                    <div className="mt-1 text-[#DCE2EE]">
-                      p_L = {c.logicalErrPl.toExponential(2)}
-                    </div>
-                    <div className="text-[#8E95A6]">{c.physicalQubitsPerLogical} phys/L</div>
-                  </button>
-                ))}
+              <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3 font-mono text-[11px] tabular-nums">
+                {qecMetrics.curves.map((c) => {
+                  const isSel = c.distance === codeDistance;
+                  return (
+                    <button
+                      key={c.distance}
+                      type="button"
+                      onClick={() => setCodeDistance(c.distance)}
+                      className={`wb-qpu-card rounded-xl border p-3.5 text-left ${
+                        isSel ? 'wb-qpu-card--selected' : ''
+                      }`}
+                    >
+                      <span className="wb-qpu-blur-a" aria-hidden="true" />
+                      <span className="wb-qpu-blur-b" aria-hidden="true" />
+                      <div className="relative z-10 font-semibold text-white">d={c.distance}</div>
+                      <div className="relative z-10 mt-1 text-[#DCE2EE]">
+                        p_L = {c.logicalErrPl.toExponential(2)}
+                      </div>
+                      <div className="relative z-10 text-[#8E93A4]">
+                        {c.physicalQubitsPerLogical} phys/L
+                      </div>
+                    </button>
+                  );
+                })}
               </div>
 
-              <div className="mt-4 grid grid-cols-1 gap-3 border-t border-white/[0.06] pt-4 sm:grid-cols-2 font-mono text-xs tabular-nums">
+              <div className="mt-4 grid grid-cols-1 gap-3 border-t border-white/[0.08] pt-4 sm:grid-cols-2 font-mono text-xs tabular-nums">
                 <div>
-                  <div className="text-[11px] text-[#8E95A6]">Decoder Latency</div>
+                  <div className="text-[11px] text-[#8E9BB6]">Decoder Latency</div>
                   <div className="mt-1 text-white">
                     Speculative:{' '}
                     <span className="text-emerald-400">{qecMetrics.speculativeNetLatencyNs} ns</span>
                   </div>
-                  <div className="text-[#8E95A6]">
+                  <div className="text-[#8E9BB6]">
                     MWPM:{' '}
                     <span className={qecMetrics.backlogDiverging ? 'text-rose-400' : 'text-white'}>
                       {qecMetrics.standardDecoderLatencyNs} ns
@@ -3185,7 +3112,7 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
                   </div>
                 </div>
                 <div>
-                  <div className="text-[11px] text-[#8E95A6]">Magic-State T-Factory</div>
+                  <div className="text-[11px] text-[#8E9BB6]">Magic-State T-Factory</div>
                   <div className="mt-1 text-white">
                     Buffer Ready: {qecMetrics.magicStateBufferPct}%
                   </div>
@@ -3196,7 +3123,7 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
               </div>
             </section>
 
-            <section className="rounded-xl border border-white/[0.08] bg-[#13151A] p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] sm:p-5 lg:col-span-6">
+            <section className="wb-market-card p-4 sm:p-5 lg:col-span-6">
               <div>
                 <h2 className="font-display text-sm font-semibold text-white sm:text-[15px]">
                   Live A/B Benchmark Arena
@@ -3296,7 +3223,7 @@ export const CompilerQpuView: React.FC<CompilerQpuViewProps> = ({
           </div>
 
           {/* Resource Footprint & Formal Soundness Summary */}
-          <div className="grid grid-cols-2 gap-4 rounded-xl border border-white/[0.08] bg-[#13151A] p-4 font-mono text-[11px] tabular-nums md:grid-cols-5">
+          <div className="wb-market-card grid grid-cols-2 gap-4 p-4 font-mono text-[11px] tabular-nums md:grid-cols-5">
             <div>
               <div className="text-[#8E8E98]">SimSelect Engine</div>
               <div className="mt-0.5 text-white">{inlineNeural.simSelect.recommendedLabel}</div>

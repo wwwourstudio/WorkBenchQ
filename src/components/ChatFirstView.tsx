@@ -2,6 +2,12 @@ import React, { Suspense, memo, useCallback, useDeferredValue, useEffect, useMem
 import { lazyWithReload } from '../lib/chunkReload.ts';
 
 import { LocalModelAnswer, LocalModelToggle } from './chat/LocalModelChatBits';
+import { ChatInlineExecutionCard } from './chat/ChatInlineExecutionCard';
+import {
+  ChatArtifactSplitPane,
+  extractChatArtifact,
+  type ChatArtifactPayload,
+} from './chat/ChatArtifactSplitPane';
 import {
   Activity,
   AlertTriangle,
@@ -23,6 +29,8 @@ import {
   Loader2,
   Menu,
   MessageSquare,
+  PanelRightClose,
+  PanelRightOpen,
   Pencil,
   Play,
   Plus,
@@ -69,6 +77,7 @@ import {
   TIER_DEFINITIONS,
   TOKEN_FEE_SCHEDULE,
 } from '../config/tiers';
+import { hilbertJepaController } from '../engine/hilbertJepaController';
 import { shallowEqualObject, useSimSelector } from '../store/simulationStore';
 import {
   parseChatResearchRef,
@@ -1014,6 +1023,7 @@ interface ChatMessageRowProps {
     markdown: string;
     reportId?: string;
   }) => Promise<void>;
+  onOpenArtifactPane?: (artifact: ChatArtifactPayload) => void;
 }
 
 /** While a reply streams, close a half-received ``` block so it renders as code, not raw backticks. */
@@ -1041,6 +1051,7 @@ const ChatMessageRow: React.FC<ChatMessageRowProps> = memo(
     onRunInlineResearch,
     onOpenKnowledgeStudio,
     onFormalizeToWiki,
+    onOpenArtifactPane,
   }) => {
     const [formalizing, setFormalizing] = useState(false);
 
@@ -1204,6 +1215,17 @@ const ChatMessageRow: React.FC<ChatMessageRowProps> = memo(
                 <span>Thinking, planning, and solving…</span>
               </div>
             ) : null}
+
+            {/* Inline Executable OpenQASM / Lean 4 Widget directly inside completed replies */}
+            {!streaming && !msg.error && cleanMarkdown && (
+              <ChatInlineExecutionCard
+                markdown={cleanMarkdown}
+                artifactId={msg.id}
+                onLoadQasmToComposer={onLoadQasmToComposer}
+                onNavigateTab={(tab) => onNavigateTab(tab as NavTab)}
+                onOpenArtifactPane={onOpenArtifactPane}
+              />
+            )}
 
             {msg.verifiedRuns && msg.verifiedRuns.length > 0 && (
               <div className="mt-3 space-y-2 border-t border-white/[0.07] pt-3">
@@ -1542,6 +1564,29 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
   const [showAllWorkspaces, setShowAllWorkspaces] = useState(false);
   const [showAllMemory, setShowAllMemory] = useState(false);
   const [showScrollToBottom, setShowScrollToBottom] = useState(false);
+  const [activeArtifact, setActiveArtifact] = useState<ChatArtifactPayload | null>(null);
+
+  const latestThreadArtifact = useMemo(() => {
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const m = messages[i];
+      if (m.role !== 'assistant' || m.error || !m.content) continue;
+      const found = extractChatArtifact(m.content, m.id);
+      if (found) return found;
+    }
+    return null;
+  }, [messages]);
+
+  useEffect(() => {
+    setActiveArtifact(null);
+  }, [activeThreadId]);
+
+  const handleOpenArtifactPane = useCallback((artifact: ChatArtifactPayload) => {
+    setActiveArtifact(artifact);
+  }, []);
+
+  const handleCloseArtifactPane = useCallback(() => {
+    setActiveArtifact(null);
+  }, []);
 
   // Inline rename states (header conversation title, sidebar conversation row, saved workspace row)
   const [editingHeaderTitle, setEditingHeaderTitle] = useState(false);
@@ -2084,15 +2129,16 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
   // Shared sidebar body used by both desktop rail and mobile slide-over drawer
   const renderRailContent = (isMobileDrawer: boolean) => (
     <>
-      <div className="flex items-center gap-2 p-3.5">
+      <div className="flex items-center gap-1.5 border-b border-white/[0.08] p-2.5">
         <button
           type="button"
           onClick={() => {
             if (streaming) onStopStreaming();
+            setActiveArtifact(null);
             onNewThread();
             if (isMobileDrawer) setMobileDrawerOpen(false);
           }}
-          className="flex min-h-[40px] sm:min-h-0 flex-1 items-center gap-2 rounded-lg border border-white/[0.09] bg-[#181B24] px-3 py-2 text-xs font-medium text-white transition-colors duration-150 hover:border-[#ff4d00]/45 hover:bg-[#1F232F]"
+          className="flex h-8 flex-1 items-center justify-center gap-1.5 rounded-[9px] border border-white/[0.08] bg-[#181B23] px-2.5 text-[11.5px] font-medium text-white transition-colors duration-150 hover:border-[#ff4d00]/45 hover:bg-[#1E222D]"
         >
           <Plus className="h-3.5 w-3.5 text-emphasis" />
           <span>New chat</span>
@@ -2102,29 +2148,29 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
             type="button"
             onClick={() => setMobileDrawerOpen(false)}
             aria-label="Close threads drawer"
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-white/[0.1] bg-[#191B22] text-[#9A9AA6] hover:text-white"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[9px] border border-white/[0.08] bg-[#181B23] text-[#8E93A4] hover:text-white"
           >
-            <X className="h-4 w-4" />
+            <X className="h-3.5 w-3.5" />
           </button>
         )}
       </div>
 
-      <div className="flex-1 overflow-y-auto px-3 pb-3">
-        <div className="mb-2 flex items-center justify-between px-1.5">
-          <span className="text-[11px] font-medium text-[#7D8291]">
-            Conversations ({threads.length})
+      <div className="flex-1 overflow-y-auto px-2.5 py-2.5">
+        <div className="mb-1.5 flex items-center justify-between px-1.5">
+          <span className="font-mono text-[10px] uppercase tracking-[0.06em] text-[#7E8494]">
+            Threads · {threads.length}
           </span>
         </div>
 
         {threads.length > 3 && (
-          <div className="relative mb-2 px-0.5">
-            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#6B6B76]" />
+          <div className="relative mb-2">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#6B7080]" />
             <input
               type="text"
               value={threadQuery}
               onChange={(e) => setThreadQuery(e.target.value)}
               placeholder="Filter threads..."
-              className="w-full rounded-lg border border-white/[0.08] bg-[#0B0C10] py-1.5 pl-8 pr-2.5 text-[11.5px] text-white placeholder-[#5C6070] focus:border-accent focus:outline-none"
+              className="h-8 w-full rounded-[8px] border border-white/[0.08] bg-[#0E1016] pl-8 pr-2.5 text-[11.5px] text-white placeholder-[#5C6070] focus:border-[#ff4d00]/60 focus:outline-none"
             />
           </div>
         )}
@@ -2256,14 +2302,14 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
         )}
 
         {/* Saved Quantum Workspaces */}
-        <div className="mt-4 border-t border-white/[0.06] pt-3.5">
-          <div className="mb-2 flex items-center justify-between px-1.5 text-[11px] font-medium text-[#7D8291]">
-            <span>Saved Workspaces</span>
+        <div className="mt-3.5 border-t border-white/[0.08] pt-3">
+          <div className="mb-1.5 flex items-center justify-between px-1.5 font-mono text-[10px] uppercase tracking-[0.06em] text-[#7E8494]">
+            <span>Workspaces</span>
             {workspaces.length > 0 && (
-              <span className="font-mono text-[10.5px] tabular-nums">{workspaces.length}</span>
+              <span className="tabular-nums">{workspaces.length}</span>
             )}
           </div>
-          <div className="flex gap-1.5 px-0.5">
+          <div className="flex gap-1.5">
             <input
               type="text"
               value={wsName}
@@ -2275,13 +2321,13 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
                 }
               }}
               placeholder="Snapshot name..."
-              className="min-w-0 flex-1 rounded-lg border border-white/[0.08] bg-[#0B0B0F] px-2.5 py-2 text-[11.5px] text-white placeholder-[#52525B] focus:border-accent focus:outline-none"
+              className="h-8 min-w-0 flex-1 rounded-[8px] border border-white/[0.08] bg-[#0E1016] px-2.5 text-[11.5px] text-white placeholder-[#5C6070] focus:border-[#ff4d00]/60 focus:outline-none"
             />
             <button
               type="button"
               disabled={savingWs}
               onClick={() => void handleSaveWs()}
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-white/[0.09] bg-[#111116] text-[#D4D4DC] hover:border-white/25 hover:text-white"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] border border-white/[0.08] bg-[#181B23] text-[#D4D6DF] transition-colors hover:border-white/20 hover:text-white"
               title="Save active OpenQASM & GateEnvelope"
               aria-label="Save workspace snapshot"
             >
@@ -2548,7 +2594,7 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
       {citePickerOpen && (
         <div
           ref={citePopoverRef}
-          className={`absolute left-0 z-30 ${popoverPos} w-full max-w-[420px] rounded-xl border border-white/[0.12] bg-[#151720] p-3 shadow-[0_24px_60px_-16px_rgba(0,0,0,0.88)]`}
+          className={`absolute left-0 z-30 ${popoverPos} w-full max-w-[420px] rounded-xl border border-white/[0.1] bg-[#13151A] p-3 shadow-[0_24px_60px_-16px_rgba(0,0,0,0.88)]`}
         >
           <div className="flex items-center justify-between gap-2 pb-2">
             <span className="text-xs font-semibold text-white">
@@ -2571,7 +2617,7 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
               value={citeQuery}
               onChange={(e) => setCiteQuery(e.target.value)}
               placeholder="Filter theorems, papers, or saved reports…"
-              className="min-h-[36px] w-full rounded-lg border border-white/[0.09] bg-[#0D0F14] py-1.5 pl-8 pr-2.5 text-xs text-white placeholder-[#767B8A] focus:border-accent/60 focus:outline-none"
+              className="min-h-[34px] w-full rounded-lg border border-white/[0.08] bg-[#0E1016] py-1.5 pl-8 pr-2.5 text-xs text-white placeholder-[#767B8A] focus:border-accent/60 focus:outline-none"
             />
           </div>
           <div className="mt-2 max-h-[220px] space-y-1 overflow-y-auto">
@@ -2589,7 +2635,7 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
                     key={`${item.kind}_${item.id}`}
                     type="button"
                     onClick={() => toggleKnowledgeAttachment(item)}
-                    className={`flex min-h-[42px] w-full items-start justify-between gap-2 rounded-lg border px-2.5 py-2 text-left transition-colors ${
+                    className={`flex min-h-[40px] w-full items-start justify-between gap-2 rounded-lg border px-2.5 py-2 text-left transition-colors ${
                       selected
                         ? 'border-line-strong bg-tint text-white'
                         : 'border-transparent hover:border-white/[0.08] hover:bg-white/[0.03] text-[#D8DCE6]'
@@ -2634,7 +2680,7 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
       {attachMenuOpen && (
         <div
           ref={attachMenuRef}
-          className={`absolute left-0 z-30 ${popoverPos} w-64 rounded-xl border border-white/[0.12] bg-[#151720] p-1.5 shadow-[0_24px_60px_-16px_rgba(0,0,0,0.88)]`}
+          className={`absolute left-0 z-30 ${popoverPos} w-64 rounded-xl border border-white/[0.1] bg-[#13151A] p-1.5 shadow-[0_24px_60px_-16px_rgba(0,0,0,0.88)]`}
         >
           <button
             type="button"
@@ -2642,7 +2688,7 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
               setAttachMenuOpen(false);
               quickFileInputRef.current?.click();
             }}
-            className="flex min-h-[42px] w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-medium text-[#E4E7F0] transition-colors hover:bg-white/[0.06] hover:text-white"
+            className="flex min-h-[40px] w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-medium text-[#E4E7F0] transition-colors hover:bg-white/[0.06] hover:text-white"
           >
             <Upload className="h-4 w-4 shrink-0 text-emphasis" />
             <div className="min-w-0">
@@ -2657,7 +2703,7 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
               setWorkspacePickerTab('github');
               setWorkspacePickerOpen(true);
             }}
-            className="flex min-h-[42px] w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-medium text-[#E4E7F0] transition-colors hover:bg-white/[0.06] hover:text-white"
+            className="flex min-h-[40px] w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-medium text-[#E4E7F0] transition-colors hover:bg-white/[0.06] hover:text-white"
           >
             <Github className="h-4 w-4 shrink-0 text-white" />
             <div className="min-w-0">
@@ -2672,7 +2718,7 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
                 setAttachMenuOpen(false);
                 setCitePickerOpen(true);
               }}
-              className="flex min-h-[42px] w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-medium text-[#E4E7F0] transition-colors hover:bg-white/[0.06] hover:text-white"
+              className="flex min-h-[40px] w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-medium text-[#E4E7F0] transition-colors hover:bg-white/[0.06] hover:text-white"
             >
               <BookOpen className="h-4 w-4 shrink-0 text-emerald-400" />
               <div className="min-w-0">
@@ -2692,10 +2738,10 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
       {settingsPopoverOpen && (
         <div
           ref={settingsPopoverRef}
-          className={`absolute right-0 z-30 ${popoverPos} max-h-[min(70vh,520px)] w-[296px] max-w-[calc(100vw-2rem)] overflow-y-auto rounded-xl border border-white/[0.12] bg-[#151720] p-3.5 shadow-[0_24px_60px_-16px_rgba(0,0,0,0.88)]`}
+          className={`absolute right-0 z-30 ${popoverPos} max-h-[min(70vh,520px)] w-[296px] max-w-[calc(100vw-2rem)] overflow-y-auto rounded-xl border border-white/[0.1] bg-[#13151A] p-3.5 shadow-[0_24px_60px_-16px_rgba(0,0,0,0.88)]`}
         >
           <div className="text-[11px] font-medium text-[#8C919F]">Reasoning depth</div>
-          <div className="mt-2 grid grid-cols-3 gap-1 rounded-lg border border-white/[0.08] bg-[#0D0F15] p-0.5">
+          <div className="mt-2 grid grid-cols-3 gap-1 rounded-lg border border-white/[0.08] bg-[#0E1016] p-0.5">
             {DEPTH_OPTIONS.map((m) => (
               <button
                 key={m.id}
@@ -2956,9 +3002,9 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
           className="block max-h-[144px] w-full resize-none overflow-hidden bg-transparent px-1 py-0.5 text-[15px] leading-relaxed text-white placeholder-[#7C8292] focus:outline-none"
         />
 
-        {/* Sleek Single-Row Bottom Action Bar — Zero Horizontal Overflow on Any Viewport */}
-        <div className="mt-2 flex items-center justify-between gap-1.5 sm:mt-2.5 sm:gap-2">
-          <div className="flex min-w-0 items-center gap-1 sm:gap-1.5">
+        {/* Sleek Icon-First Single-Row Bottom Action Bar */}
+        <div className="mt-2 flex items-center justify-between gap-1.5 sm:mt-2 sm:gap-2">
+          <div className="flex min-w-0 items-center gap-1">
             {/* Unified + Menu (Upload files, Connect GitHub repo, Cite Wiki & Research) */}
             <button
               type="button"
@@ -2969,29 +3015,59 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
               }}
               aria-label="Attach files, GitHub repo, or citations"
               title="Upload files, connect GitHub, or cite Wiki"
-              className={`flex h-10 w-10 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-lg border transition-colors ${
+              className={`flex h-8 w-8 sm:h-7 sm:w-7 shrink-0 items-center justify-center rounded-[8px] border transition-colors ${
                 attachMenuOpen || attachedFiles.length > 0 || attachedKnowledge.length > 0
                   ? 'border-[#ff4d00]/55 bg-[#ff4d00]/16 text-emphasis'
-                  : 'border-white/[0.11] bg-[#111319]/80 text-[#B4BCD0] hover:border-white/25 hover:text-white'
+                  : 'border-white/[0.08] bg-[#0E1016] text-[#9BA1B0] hover:border-white/20 hover:text-white'
               }`}
             >
-              <Plus className="h-4 w-4" />
+              <Plus className="h-3.5 w-3.5" />
             </button>
+
+            {/* Quick Cite Wiki icon button */}
+            {onChangeAttachedKnowledge && (
+              <button
+                type="button"
+                onClick={() => {
+                  setAttachMenuOpen(false);
+                  setSettingsPopoverOpen(false);
+                  setCitePickerOpen((v) => !v);
+                }}
+                aria-label="Cite Verified Wiki & Research"
+                title={
+                  attachedKnowledge.length > 0
+                    ? `Citations (${attachedKnowledge.length}/4)`
+                    : 'Cite Verified Wiki & Research'
+                }
+                className={`relative flex h-8 w-8 sm:h-7 sm:w-7 shrink-0 items-center justify-center rounded-[8px] border transition-colors ${
+                  citePickerOpen || attachedKnowledge.length > 0
+                    ? 'border-emerald-500/45 bg-emerald-500/12 text-emerald-300'
+                    : 'border-white/[0.08] bg-[#0E1016] text-[#9BA1B0] hover:border-white/20 hover:text-white'
+                }`}
+              >
+                <BookOpen className="h-3.5 w-3.5" />
+                {attachedKnowledge.length > 0 && (
+                  <span className="absolute -right-1 -top-1 flex h-3.5 min-w-[14px] items-center justify-center rounded-full bg-emerald-500 px-0.5 font-mono text-[8.5px] font-bold text-[#0E1016]">
+                    {attachedKnowledge.length}
+                  </span>
+                )}
+              </button>
+            )}
 
             {/* Clean Chat | Research Switch */}
             {onRunInlineResearch && (
               <div
-                className="inline-flex h-9 sm:h-8 shrink-0 items-center rounded-lg border border-white/[0.1] bg-[#0D0F14]/85 p-0.5 text-[11.5px]"
+                className="inline-flex h-8 sm:h-7 shrink-0 items-center rounded-[8px] border border-white/[0.08] bg-[#0E1016] p-0.5 text-[11px]"
                 role="group"
                 aria-label="Composer mode"
               >
                 <button
                   type="button"
                   onClick={() => setComposerMode('chat')}
-                  className={`flex h-full items-center gap-1 rounded-md px-2.5 font-medium whitespace-nowrap transition-colors ${
+                  className={`flex h-full items-center gap-1 rounded-[6px] px-2 font-medium whitespace-nowrap transition-colors ${
                     composerMode === 'chat'
-                      ? 'bg-[#1F232E] text-white shadow-sm'
-                      : 'text-[#8E96AB] hover:text-white'
+                      ? 'bg-[#1D212B] text-white'
+                      : 'text-[#8E93A4] hover:text-white'
                   }`}
                 >
                   <span>Chat</span>
@@ -2999,10 +3075,10 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setComposerMode('research')}
-                  className={`flex h-full items-center gap-1 rounded-md px-2.5 font-medium whitespace-nowrap transition-colors ${
+                  className={`flex h-full items-center gap-1 rounded-[6px] px-2 font-medium whitespace-nowrap transition-colors ${
                     composerMode === 'research'
-                      ? 'bg-[#ff4d00] text-white shadow-[0_0_14px_-4px_rgba(255,77,0,0.65)]'
-                      : 'text-[#8E96AB] hover:text-white'
+                      ? 'bg-[#ff4d00] text-white'
+                      : 'text-[#8E93A4] hover:text-white'
                   }`}
                 >
                   <Compass className="h-3 w-3 hidden sm:inline" />
@@ -3012,7 +3088,7 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
             )}
           </div>
 
-          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+          <div className="flex shrink-0 items-center gap-1.5">
             {/* Compact Depth & Context Settings Trigger */}
             {composerMode === 'chat' && (
               <button
@@ -3022,15 +3098,16 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
                   setCitePickerOpen(false);
                   setSettingsPopoverOpen((v) => !v);
                 }}
+                title={`Reasoning depth: ${activeDepthOption.shortLabel} · Live context`}
                 aria-label="Configure reasoning depth and workspace context"
-                className={`flex h-10 sm:h-8 shrink-0 items-center gap-1 rounded-lg border px-2.5 text-[11.5px] font-medium whitespace-nowrap transition-colors ${
+                className={`flex h-8 sm:h-7 shrink-0 items-center gap-1 rounded-[8px] border px-2 text-[11px] font-medium whitespace-nowrap transition-colors ${
                   settingsPopoverOpen
                     ? 'border-[#ff4d00]/55 bg-[#ff4d00]/16 text-white'
-                    : 'border-white/[0.11] bg-[#111319]/80 text-[#B4BCD0] hover:border-white/25 hover:text-white'
+                    : 'border-white/[0.08] bg-[#0E1016] text-[#9BA1B0] hover:border-white/20 hover:text-white'
                 }`}
               >
                 <Sliders className="h-3 w-3 shrink-0 text-emphasis" />
-                <span>{activeDepthOption.shortLabel}</span>
+                <span className="hidden sm:inline">{activeDepthOption.shortLabel}</span>
                 <ChevronDown className="h-3 w-3 opacity-70" />
               </button>
             )}
@@ -3041,9 +3118,9 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
                 onClick={onStopStreaming}
                 aria-label="Stop generating"
                 title="Stop generating"
-                className="flex h-10 w-10 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-xl border border-white/20 bg-white text-[#080B14] shadow-[0_6px_18px_-6px_rgba(255,255,255,0.45)] transition-colors hover:bg-[#E4E8F2]"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[9px] border border-white/20 bg-white text-[#080B14] transition-colors hover:bg-[#E4E8F2]"
               >
-                <Square className="h-3.5 w-3.5 fill-current" />
+                <Square className="h-3 w-3 fill-current" />
               </button>
             ) : (
               <button
@@ -3052,12 +3129,12 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
                 onClick={() => void submitPrompt()}
                 aria-label={composerMode === 'research' ? 'Run inline Deep Research' : 'Send message'}
                 title={composerMode === 'research' ? 'Run inline Deep Research' : 'Send message'}
-                className="flex h-10 w-10 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-xl bg-[#ff4d00] text-white shadow-[0_6px_20px_-6px_rgba(255,77,0,0.72)] transition-colors duration-150 hover:bg-[#ff621f] disabled:bg-white/[0.08] disabled:text-[#6B6B76] disabled:shadow-none"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[9px] bg-[#ff4d00] text-white transition-colors duration-150 hover:bg-[#ff621f] disabled:bg-white/[0.08] disabled:text-[#6B6B76]"
               >
                 {composerMode === 'research' ? (
-                  <Sparkles className="h-4 w-4" />
+                  <Sparkles className="h-3.5 w-3.5" />
                 ) : (
-                  <ArrowUp className="h-4 w-4" />
+                  <ArrowUp className="h-3.5 w-3.5" />
                 )}
               </button>
             )}
@@ -3126,14 +3203,14 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
       {/* Main Studio Chat Canvas */}
       <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
         {/* Clean Minimal Chat Sub-Header */}
-        <div className="flex min-h-[44px] items-center justify-between gap-2 border-b border-white/[0.08] bg-[#12141B]/95 px-3 py-1.5 sm:px-5 sm:py-2">
+        <div className="flex min-h-[38px] items-center justify-between gap-2 border-b border-white/[0.08] bg-[#13151A]/95 px-3 py-1 sm:px-5">
           <div className="flex min-w-0 items-center gap-2">
             {userProfile || threads.length > 0 ? (
               <>
                 <button
                   type="button"
                   onClick={() => setMobileDrawerOpen(true)}
-                  className="flex h-9 items-center gap-1.5 rounded-lg border border-white/[0.09] bg-[#181B24] px-2.5 text-xs font-medium text-[#D4D4DC] transition-colors hover:border-white/20 hover:text-white lg:hidden"
+                  className="flex h-8 items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#181B23] px-2.5 text-xs font-medium text-[#D4D6DF] transition-colors hover:border-white/20 hover:text-white lg:hidden"
                   aria-label="Open conversations and workspaces"
                 >
                   <Menu className="h-3.5 w-3.5" />
@@ -3142,7 +3219,7 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setSidebarOpen((s) => !s)}
-                  className="hidden lg:flex h-8 items-center gap-2 rounded-lg px-2 text-xs text-[#8E8E98] transition-colors hover:bg-white/[0.05] hover:text-white"
+                  className="hidden lg:flex h-7 items-center gap-1.5 rounded-lg px-2 text-xs text-[#8E93A4] transition-colors hover:bg-white/[0.05] hover:text-white"
                   title="Toggle threads panel"
                   aria-label="Toggle sidebar"
                 >
@@ -3151,8 +3228,8 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
                 </button>
               </>
             ) : (
-              <span className="truncate text-xs font-medium text-[#9A9AA6]">
-                WorkBenchQ Chat
+              <span className="truncate text-xs font-medium text-[#8E93A4]">
+                Chat
               </span>
             )}
 
@@ -3226,25 +3303,55 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
             )}
           </div>
 
-          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+          <div className="flex shrink-0 items-center gap-1.5">
+            {(activeArtifact || latestThreadArtifact) && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (activeArtifact) {
+                    setActiveArtifact(null);
+                  } else if (latestThreadArtifact) {
+                    setActiveArtifact(latestThreadArtifact);
+                  }
+                }}
+                title={activeArtifact ? 'Close Artifact Preview' : 'Open live Artifact Preview'}
+                aria-label={activeArtifact ? 'Close Artifact Preview' : 'Open live Artifact Preview'}
+                className={`flex h-7 items-center gap-1.5 rounded-[8px] border px-2 text-[11px] font-medium transition-colors ${
+                  activeArtifact
+                    ? 'border-[#ff4d00]/55 bg-[#ff4d00]/16 text-white'
+                    : 'border-white/[0.08] bg-[#181B23] text-[#9BA1B0] hover:border-white/20 hover:text-white'
+                }`}
+              >
+                {activeArtifact ? (
+                  <PanelRightClose className="h-3.5 w-3.5 text-[#ff7a3d]" />
+                ) : (
+                  <PanelRightOpen className="h-3.5 w-3.5 text-[#ff7a3d]" />
+                )}
+                <span className="hidden sm:inline">Preview</span>
+              </button>
+            )}
+
             {hasMessages && (
               <button
                 type="button"
                 onClick={() => {
                   if (streaming) onStopStreaming();
+                  setActiveArtifact(null);
                   onNewThread();
                 }}
-                className="flex h-9 lg:h-8 items-center gap-1.5 rounded-lg border border-white/[0.09] bg-[#181B24] px-2.5 text-xs font-medium text-[#D4D8E4] whitespace-nowrap transition-colors hover:border-[#ff4d00]/45 hover:bg-[#1F232F] hover:text-white"
+                title="New conversation"
+                aria-label="New conversation"
+                className="flex h-7 items-center gap-1 rounded-[8px] border border-white/[0.08] bg-[#181B23] px-2 text-[11px] font-medium text-[#D4D6DF] whitespace-nowrap transition-colors hover:border-[#ff4d00]/45 hover:bg-[#1E222D] hover:text-white"
               >
                 <Plus className="h-3.5 w-3.5 text-emphasis" />
-                <span>New</span>
+                <span className="hidden sm:inline">New</span>
               </button>
             )}
 
             <button
               type="button"
               onClick={onOpenCommandPalette}
-              className="hidden sm:flex h-8 items-center gap-1 rounded-lg border border-white/[0.08] bg-[#14161D] px-2.5 font-mono text-[11px] text-[#8E93A4] transition-colors hover:border-white/20 hover:text-white"
+              className="hidden sm:flex h-7 items-center gap-1 rounded-[8px] border border-white/[0.08] bg-[#181B23] px-2 font-mono text-[10.5px] text-[#8E93A4] transition-colors hover:border-white/20 hover:text-white"
               title="Command Palette (Cmd/Ctrl+K)"
             >
               <Command className="h-3 w-3" />
@@ -3254,20 +3361,15 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
         </div>
 
         {!hasMessages ? (
-          <div className="flex flex-1 flex-col overflow-y-auto px-3 py-5 sm:px-6 sm:py-10">
-            <div className="mx-auto my-auto w-full max-w-4xl">
-              <h1 className="text-center font-display text-[24px] font-semibold leading-[1.14] tracking-[-0.03em] text-white sm:text-[38px] [text-wrap:balance]">
-                What problem should we solve?
+          <div className="flex flex-1 flex-col overflow-y-auto px-3 py-4 sm:px-6 sm:py-8">
+            <div className="mx-auto my-auto w-full max-w-3xl">
+              <h1 className="text-center font-display text-[20px] font-semibold leading-[1.15] tracking-[-0.03em] text-white sm:text-[32px] [text-wrap:balance]">
+                What should we solve?
               </h1>
-              <p className="hidden sm:block mt-2 text-center text-[14.5px] text-[#9297A8]">
-                {hasConnectedQpu && userProfile
-                  ? 'JEPA Quantum Mesh Super-Agent across your connected QPUs.'
-                  : 'JEPA Quantum Mesh Super-Agent with Lean 4 formal verification.'}
-              </p>
 
-              <div className="mt-4 sm:mt-7">{renderUnifiedComposer('hero')}</div>
+              <div className="mt-3 sm:mt-5">{renderUnifiedComposer('hero')}</div>
 
-              {/* Rotating Research Suggestions: related topics for signed-in users, randomized prompts for visitors */}
+              {/* Compact Rotating Starter Suggestions */}
               <RotatingSearchSuggestions
                 userProfile={userProfile}
                 hasConnectedQpu={hasConnectedQpu}
@@ -3281,95 +3383,179 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
                 composerHasText={input.trim().length > 0}
                 onSelectPrompt={(prompt) => void submitPrompt(prompt)}
               />
+
+              {/* Single-Line Compact 1-Click Orchestration Strip */}
+              {input.trim().length === 0 && (
+                <div className="mt-3 flex flex-wrap items-center justify-center gap-1.5">
+                  {[
+                    {
+                      id: 'wf_willow_batch',
+                      title: 'Willow 105Q+72Q → Batch QIR',
+                      label: 'Willow → QIR',
+                      steps: [
+                        {
+                          id: 'wf_w1',
+                          command: 'deploy_google_willow_mesh' as const,
+                          label: 'Deploy Willow 105Q + 72Q',
+                          detail: 'Activate below-threshold fleet',
+                        },
+                        {
+                          id: 'wf_w2',
+                          command: 'export_willow_batch_qasm' as const,
+                          label: 'Queue Batch QIR+Quil',
+                          detail: 'Export scripts to compiler',
+                        },
+                      ],
+                    },
+                    {
+                      id: 'wf_mpc_heal',
+                      title: '8×8 MPC Auto-Heal → Lean Proof',
+                      label: 'MPC Auto-Heal',
+                      steps: [
+                        {
+                          id: 'wf_m1',
+                          command: 'run_closed_loop_self_heal' as const,
+                          label: 'MPC Auto-Heal Mesh',
+                          detail: '8×8 Q15 closed-loop stabilization',
+                        },
+                        {
+                          id: 'wf_m2',
+                          command: 'certify_200k_lean_audit' as const,
+                          label: 'Certify 200k & Lean 4',
+                          detail: 'Verify non-vacuity witnesses',
+                        },
+                      ],
+                    },
+                    {
+                      id: 'wf_stitch_qir',
+                      title: '4D Lattice Stitch → QIR + Quil',
+                      label: '4D Stitch',
+                      steps: [
+                        {
+                          id: 'wf_s1',
+                          command: 'bridge_stitched_to_mesh_and_batch' as const,
+                          label: 'Bridge 4D Cuts → Batch',
+                          detail: 'Stitch lattice to compiler queue',
+                        },
+                      ],
+                    },
+                  ].map((wf) => (
+                    <button
+                      key={wf.id}
+                      type="button"
+                      title={wf.title}
+                      onClick={() => {
+                        void hilbertJepaController.executeCommandChain(wf.title, wf.steps, 'manual');
+                      }}
+                      className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#13151A]/90 px-2.5 text-[11px] font-medium text-[#9BA1B0] transition-colors hover:border-[#ff4d00]/45 hover:bg-[#1A1D26] hover:text-white"
+                    >
+                      <Play className="h-2.5 w-2.5 shrink-0 text-[#FF7A3D]" aria-hidden="true" />
+                      <span>{wf.label}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         ) : (
-          <>
-            <div
-              ref={scrollRef}
-              onScroll={handleScrollMessages}
-              className="relative flex-1 overflow-y-auto px-2.5 py-3 sm:px-6 sm:py-6"
-            >
-              <div className="mx-auto w-full max-w-5xl space-y-3 sm:space-y-6">
-                {messages.map((msg, idx) => {
-                  let precedingUserPrompt: string | null = null;
-                  if (msg.role === 'assistant') {
-                    for (let j = idx - 1; j >= 0; j--) {
-                      if (messages[j].role === 'user') {
-                        precedingUserPrompt = messages[j].content;
-                        break;
+          <div className="flex min-h-0 flex-1 overflow-hidden">
+            <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
+              <div
+                ref={scrollRef}
+                onScroll={handleScrollMessages}
+                className="relative flex-1 overflow-y-auto px-2.5 py-3 sm:px-6 sm:py-5"
+              >
+                <div className="mx-auto w-full max-w-5xl space-y-3 sm:space-y-5">
+                  {messages.map((msg, idx) => {
+                    let precedingUserPrompt: string | null = null;
+                    if (msg.role === 'assistant') {
+                      for (let j = idx - 1; j >= 0; j--) {
+                        if (messages[j].role === 'user') {
+                          precedingUserPrompt = messages[j].content;
+                          break;
+                        }
                       }
                     }
-                  }
-                  return (
-                    <ChatMessageRow
-                      key={msg.id}
-                      msg={msg}
-                      isLatestMessage={idx === messages.length - 1}
-                      precedingUserPrompt={precedingUserPrompt}
-                      isCopied={copiedId === msg.id}
-                      streaming={streaming}
-                      hasSignedInProfile={Boolean(userProfile)}
-                      hasConnectedQpu={hasConnectedQpu}
-                      onCopy={handleCopyMessage}
-                      onRetryPrompt={(prompt) => void submitPrompt(prompt)}
-                      onRunAttackPrompt={handleRunAttackPrompt}
-                      onEditUserPrompt={handleEditUserPrompt}
-                      onOpenQpuConnect={onOpenQpuConnect}
-                      onNavigateTab={onNavigateTab}
-                      onLoadQasmToComposer={onLoadQasmToComposer}
-                      onRunInlineResearch={onRunInlineResearch}
-                      onOpenKnowledgeStudio={onOpenKnowledgeStudio}
-                      onFormalizeToWiki={onFormalizeToWiki}
-                    />
-                  );
-                })}
+                    return (
+                      <ChatMessageRow
+                        key={msg.id}
+                        msg={msg}
+                        isLatestMessage={idx === messages.length - 1}
+                        precedingUserPrompt={precedingUserPrompt}
+                        isCopied={copiedId === msg.id}
+                        streaming={streaming}
+                        hasSignedInProfile={Boolean(userProfile)}
+                        hasConnectedQpu={hasConnectedQpu}
+                        onCopy={handleCopyMessage}
+                        onRetryPrompt={(prompt) => void submitPrompt(prompt)}
+                        onRunAttackPrompt={handleRunAttackPrompt}
+                        onEditUserPrompt={handleEditUserPrompt}
+                        onOpenQpuConnect={onOpenQpuConnect}
+                        onNavigateTab={onNavigateTab}
+                        onLoadQasmToComposer={onLoadQasmToComposer}
+                        onRunInlineResearch={onRunInlineResearch}
+                        onOpenKnowledgeStudio={onOpenKnowledgeStudio}
+                        onFormalizeToWiki={onFormalizeToWiki}
+                        onOpenArtifactPane={handleOpenArtifactPane}
+                      />
+                    );
+                  })}
 
-                {/* Contextual Follow-up Suggested Prompts beneath last completed reply */}
-                {showFollowupRow && followupPrompts.length > 0 && (
-                  <div className="pt-0.5" aria-label="Suggested next questions">
-                    <div className="mb-2 flex items-center gap-1.5 text-[11px] font-medium text-[#8C919F]">
-                      <Sparkles className="h-3 w-3 text-emphasis" aria-hidden="true" />
-                      Ask next
+                  {/* Contextual Follow-up Suggested Prompts beneath last completed reply */}
+                  {showFollowupRow && followupPrompts.length > 0 && (
+                    <div className="pt-0.5" aria-label="Suggested next questions">
+                      <div className="mb-2 flex items-center gap-1.5 text-[11px] font-medium text-[#8C919F]">
+                        <Sparkles className="h-3 w-3 text-emphasis" aria-hidden="true" />
+                        Ask next
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        {followupPrompts.map((suggestion, i) => (
+                          <button
+                            key={suggestion}
+                            type="button"
+                            onClick={() => void submitPrompt(suggestion)}
+                            style={{ animationDelay: `${120 + i * 70}ms` }}
+                            className="wb-rise-in wb-idea-card group flex min-h-[36px] items-center gap-2 rounded-xl border border-white/[0.08] bg-[#13151A]/95 px-3 py-1.5 text-left text-[12px] text-[#D4D8E5] transition-colors hover:border-[#ff4d00]/50 hover:bg-[#191C24] hover:text-white"
+                          >
+                            <span>{suggestion}</span>
+                            <ArrowUp className="wb-idea-arrow h-3.5 w-3.5 shrink-0 rotate-45 text-emphasis opacity-55" aria-hidden="true" />
+                          </button>
+                        ))}
+                      </div>
                     </div>
-                    <div className="flex flex-wrap gap-2">
-                      {followupPrompts.map((suggestion, i) => (
-                        <button
-                          key={suggestion}
-                          type="button"
-                          onClick={() => void submitPrompt(suggestion)}
-                          style={{ animationDelay: `${120 + i * 70}ms` }}
-                          className="wb-rise-in wb-idea-card group flex min-h-[38px] items-center gap-2 rounded-xl border border-white/[0.08] bg-[#13151A]/95 px-3.5 py-2 text-left text-[12.5px] text-[#D4D8E5] transition-colors hover:border-[#ff4d00]/50 hover:bg-[#191C24] hover:text-white"
-                        >
-                          <span>{suggestion}</span>
-                          <ArrowUp className="wb-idea-arrow h-3.5 w-3.5 shrink-0 rotate-45 text-emphasis opacity-55" aria-hidden="true" />
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
+                  )}
+                </div>
+              </div>
+
+              {/* Floating Jump-to-Latest Button when Scrolled Up */}
+              {showScrollToBottom && (
+                <div className="pointer-events-none absolute inset-x-0 bottom-[112px] sm:bottom-[142px] z-20 flex justify-center px-4">
+                  <button
+                    type="button"
+                    onClick={scrollToLatest}
+                    className="pointer-events-auto flex min-h-[34px] sm:min-h-0 items-center gap-1.5 rounded-full border border-white/[0.12] bg-[#13151A]/95 px-3 py-1.5 text-xs font-medium text-white shadow-[0_12px_28px_-8px_rgba(0,0,0,0.85)] transition-colors hover:border-[#ff4d00]/60 hover:bg-[#1B1E28]"
+                  >
+                    <ArrowDown className="h-3.5 w-3.5 text-emphasis" />
+                    <span>Jump to latest</span>
+                  </button>
+                </div>
+              )}
+
+              {/* Bottom Docked Compact Unified Composer */}
+              <div className="border-t border-white/[0.08] bg-[#0E1016]/96 px-2.5 py-2 sm:px-6 sm:py-2.5">
+                <div className="mx-auto w-full max-w-5xl">{renderUnifiedComposer('docked')}</div>
               </div>
             </div>
 
-            {/* Floating Jump-to-Latest Button when Scrolled Up */}
-            {showScrollToBottom && (
-              <div className="pointer-events-none absolute inset-x-0 bottom-[118px] sm:bottom-[152px] z-20 flex justify-center px-4">
-                <button
-                  type="button"
-                  onClick={scrollToLatest}
-                  className="pointer-events-auto flex min-h-[36px] sm:min-h-0 items-center gap-1.5 rounded-full border border-white/[0.14] bg-[#14161D]/95 px-3.5 py-1.5 text-xs font-medium text-white shadow-[0_12px_28px_-8px_rgba(0,0,0,0.85)] transition-colors hover:border-[#ff4d00]/60 hover:bg-[#1C1F2B]"
-                >
-                  <ArrowDown className="h-3.5 w-3.5 text-emphasis" />
-                  <span>Jump to latest</span>
-                </button>
-              </div>
+            {activeArtifact && (
+              <ChatArtifactSplitPane
+                artifact={activeArtifact}
+                onClose={handleCloseArtifactPane}
+                onLoadQasmToComposer={onLoadQasmToComposer}
+                onNavigateTab={(tab) => onNavigateTab(tab as NavTab)}
+              />
             )}
-
-            {/* Bottom Docked Compact Unified Composer (no nested backdrop-blur around .wb-chat-box) */}
-            <div className="border-t border-white/[0.08] bg-[#0E1016]/96 px-2.5 py-2.5 sm:px-6 sm:py-3">
-              <div className="mx-auto w-full max-w-5xl">{renderUnifiedComposer('docked')}</div>
-            </div>
-          </>
+          </div>
         )}
       </div>
 

@@ -2042,6 +2042,9 @@ class JepaModuleEvolutionController {
       return { ok: true, changesCount: 0, suppressedSilent: true };
     }
     try {
+      if (!(await isSignedIn())) {
+        return { ok: false, changesCount: 0, error: 'Sign in required to persist server evolution cycle.' };
+      }
       const prevCount = this.backendTelemetry?.recentChanges.length ?? 0;
       const res = await fetch('/api/evolution/cycle', {
         method: 'POST',

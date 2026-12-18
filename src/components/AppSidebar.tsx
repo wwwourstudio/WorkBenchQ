@@ -284,7 +284,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
       <aside
         aria-label="Workspace navigation"
         onMouseLeave={() => setActiveTooltip(null)}
-        className={`hidden md:flex sticky top-[58px] z-40 h-[calc(100vh-58px)] shrink-0 flex-col justify-between border-r border-white/[0.08] bg-[#13151A]/95 py-2.5 backdrop-blur-md transition-[width] duration-150 ${
+        className={`hidden md:flex sticky top-12 z-40 h-[calc(100vh-48px)] shrink-0 flex-col justify-between border-r border-white/[0.08] bg-[#13151A]/95 py-2.5 backdrop-blur-md transition-[width] duration-150 ${
           expanded ? 'w-[232px] px-2.5' : 'w-14 items-center px-2'
         }`}
       >
@@ -576,17 +576,17 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
         </div>
       </aside>
 
-      {/* Mobile 4-tab scroll-reactive dark glassmorphic floating dock */}
+      {/* Mobile 4-tab compact smoked-glass dock matching WorkBenchQ studio geometry (14px outer / 10px inner) */}
       <div
-        className={`fixed inset-x-3 bottom-[max(0.6rem,env(safe-area-inset-bottom))] z-40 md:hidden transition-[transform,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform ${
+        className={`fixed inset-x-3 bottom-[max(0.5rem,env(safe-area-inset-bottom))] z-40 mx-auto max-w-[440px] md:hidden transition-[transform,opacity] duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform ${
           dockHidden && !moreSheetOpen
-            ? 'translate-y-[calc(100%+28px)] opacity-0 pointer-events-none'
+            ? 'translate-y-[calc(100%+24px)] opacity-0 pointer-events-none'
             : 'translate-y-0 opacity-100'
         }`}
       >
         <nav
           aria-label="Mobile workspace navigation"
-          className="wb-mobile-dock relative grid h-[56px] grid-cols-4 items-center gap-1 overflow-hidden rounded-[22px] p-1"
+          className="wb-mobile-dock relative grid h-[52px] grid-cols-4 items-center gap-1 overflow-hidden rounded-[14px] p-1"
         >
           {(
             [
@@ -668,35 +668,33 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                 aria-label={tab.label}
                 aria-current={tab.isActive && tab.id !== 'more' ? 'page' : undefined}
                 aria-expanded={tab.id === 'more' ? moreSheetOpen : undefined}
-                className={`relative flex h-full min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-[18px] px-1 transition-[transform,color,background-color] duration-200 active:scale-[0.95] ${
+                className={`relative flex h-full min-h-[44px] flex-col items-center justify-center gap-[3px] rounded-[10px] px-1 transition-[transform,color,background-color] duration-150 active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-accent ${
                   tab.isActive
-                    ? 'wb-mobile-dock-tab--active text-white'
-                    : 'text-[#9399AB] hover:text-white'
+                    ? 'wb-mobile-dock-tab--active text-[#F4F5F7]'
+                    : 'text-[#878D9E] hover:bg-white/[0.04] hover:text-[#E4E5E9]'
                 }`}
               >
-                {tab.isActive && (
-                  <span
-                    aria-hidden="true"
-                    className="absolute top-0 h-[2.5px] w-7 rounded-b-full bg-gradient-to-r from-[#ff4d00] via-[#ff9d6e] to-[#ff4d00] shadow-[0_0_12px_rgba(255,77,0,0.9)]"
-                  />
-                )}
                 {tab.spinning ? (
-                  <Loader2 className="h-[19px] w-[19px] animate-spin text-[#ff6e30]" />
+                  <Loader2 className="h-[17px] w-[17px] animate-spin text-emphasis" />
                 ) : (
                   <Icon
-                    className={`h-[19px] w-[19px] transition-transform duration-200 ${
-                      tab.isActive ? 'scale-105 text-[#ff6e30]' : ''
+                    className={`h-[17px] w-[17px] transition-colors duration-150 ${
+                      tab.isActive ? 'text-emphasis' : ''
                     }`}
                   />
                 )}
                 <span
-                  className={`flex items-center gap-1 whitespace-nowrap text-[10.5px] leading-none tracking-tight ${
-                    tab.isActive ? 'font-semibold text-white' : 'font-medium'
+                  className={`flex items-center gap-1 whitespace-nowrap text-[10px] leading-none tracking-[0.01em] ${
+                    tab.isActive ? 'font-semibold text-[#F4F5F7]' : 'font-medium'
                   }`}
                 >
                   <span>{tab.label}</span>
                   {tab.cue ? (
-                    <span className="font-mono text-[9.5px] tabular-nums text-[#ff8652]">
+                    <span
+                      className={`font-mono text-[9.5px] tabular-nums ${
+                        tab.isActive ? 'text-emphasis' : 'text-[#878D9E]'
+                      }`}
+                    >
                       {tab.cue}
                     </span>
                   ) : null}
@@ -707,7 +705,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
         </nav>
       </div>
 
-      {/* Full-height Glassmorphic Workspaces Overlay — compact, above-the-fold, zero clipping */}
+      {/* Full-height Frosted Glassmorphic Workspaces Menu — compact, high-contrast, 100% above the fold */}
       {moreSheetOpen &&
         typeof document !== 'undefined' &&
         createPortal(
@@ -716,53 +714,49 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
             role="dialog"
             aria-modal="true"
             aria-label="Workspaces"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setMoreSheetOpen(false);
+            }}
           >
-            <div className="wb-workspaces-glass flex h-dvh w-full flex-col justify-between text-[#F4F5F7] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]">
-              {/* Atmospheric ambient orange radial blurs */}
+            <div className="wb-workspaces-glass mx-auto flex h-dvh w-full max-w-[480px] flex-col text-[#F4F5F7] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]">
+              {/* Subtle ambient glassmorphic orbs */}
               <div className="wb-workspaces-blur-a" aria-hidden="true" />
               <div className="wb-workspaces-blur-b" aria-hidden="true" />
               <div
                 aria-hidden="true"
-                className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-[#ff4d00]/65 to-transparent"
+                className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-[#ff4d00]/50 to-transparent"
               />
 
               {/* Compact Header */}
-              <header className="relative z-10 flex shrink-0 items-center justify-between gap-3 border-b border-white/[0.08] px-4 py-2.5">
-                <div className="flex min-w-0 items-center gap-2.5">
-                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#ff4d00]/45 bg-gradient-to-br from-[#ff4d00]/25 to-[#ff4d00]/5 text-[#ff6e30] shadow-[0_0_20px_-6px_rgba(255,77,0,0.65)]">
-                    <LayoutGrid className="h-4 w-4" />
+              <header className="relative z-10 flex h-[50px] shrink-0 items-center justify-between gap-3 border-b border-white/[0.08] px-3.5">
+                <div className="flex min-w-0 items-center gap-2">
+                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-white/[0.1] bg-[#181B23]/90 text-emphasis">
+                    <LayoutGrid className="h-3.5 w-3.5" />
                   </span>
-                  <div className="min-w-0">
-                    <h2 className="truncate font-display text-[16px] font-semibold tracking-tight text-white">
-                      Workspaces
-                    </h2>
-                    <p className="truncate font-mono text-[10.5px] text-[#9EA4B4]">
-                      11 modules · instant switch
-                    </p>
-                  </div>
+                  <h2 className="truncate font-display text-[14.5px] font-semibold tracking-tight text-white">
+                    Workspaces
+                  </h2>
                 </div>
                 <button
                   type="button"
                   onClick={() => setMoreSheetOpen(false)}
                   aria-label="Close Workspaces"
-                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-white/[0.12] bg-white/[0.06] text-[#D4D6DF] transition-colors hover:border-[#ff4d00]/50 hover:text-white active:scale-[0.96]"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] border border-white/[0.1] bg-[#181B23]/85 text-[#C8CCD8] transition-colors hover:border-white/[0.2] hover:text-white active:scale-[0.96]"
                 >
-                  <X className="h-5 w-5" />
+                  <X className="h-4 w-4" />
                 </button>
               </header>
 
-              {/* Organized Above-the-Fold Module Matrix */}
-              <div className="relative z-10 flex min-h-0 flex-1 flex-col justify-evenly gap-2 overflow-y-auto overscroll-contain px-3.5 py-2.5">
+              {/* Compact Above-the-Fold Module Matrix (fits cleanly without scrolling on all phones) */}
+              <div className="relative z-10 flex min-h-0 flex-1 flex-col justify-center gap-3 overflow-y-auto overscroll-contain px-3.5 py-2.5">
                 {RAIL_GROUPS.map((group) => {
                   const isThreeCol = group.items.length === 3;
                   return (
                     <section key={group.name} aria-label={group.name} className="space-y-1.5">
-                      <div className="flex items-center justify-between px-0.5">
-                        <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[#949AA9]">
-                          {group.name}
-                        </span>
+                      <div className="px-0.5 text-[10.5px] font-medium tracking-[0.04em] text-[#8E93A4]">
+                        {group.name}
                       </div>
-                      <div className={`grid gap-2 ${isThreeCol ? 'grid-cols-3' : 'grid-cols-2'}`}>
+                      <div className={`grid gap-1.5 ${isThreeCol ? 'grid-cols-3' : 'grid-cols-2'}`}>
                         {group.items.map((item) => {
                           const Icon = item.icon;
                           const active =
@@ -776,7 +770,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                               : item.id === 'qpus' &&
                                   typeof syncedQpuCount === 'number' &&
                                   syncedQpuCount > 0
-                                ? `${syncedQpuCount} live`
+                                ? `${syncedQpuCount}`
                                 : item.id === 'releases' &&
                                     typeof releaseCount === 'number' &&
                                     releaseCount > 0
@@ -793,36 +787,38 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                               }}
                               aria-current={active ? 'page' : undefined}
                               className={`wb-workspaces-tile ${
-                                active ? 'wb-workspaces-tile--active text-white' : 'text-[#D8DBE5] hover:text-white'
+                                active
+                                  ? 'wb-workspaces-tile--active text-white'
+                                  : 'text-[#DCE0EA] hover:border-white/[0.2] hover:text-white'
                               } ${
                                 isThreeCol
-                                  ? 'flex min-h-[60px] flex-col items-center justify-center gap-1 rounded-2xl px-2 py-2 text-center'
-                                  : 'flex min-h-[46px] items-center gap-2.5 rounded-2xl px-3 py-1.5 text-left'
+                                  ? 'flex h-[50px] flex-col items-center justify-center gap-1 rounded-[11px] px-2 text-center'
+                                  : 'flex h-[42px] items-center gap-2 rounded-[10px] px-3 text-left'
                               }`}
                             >
                               <Icon
-                                className={`h-[18px] w-[18px] shrink-0 ${
-                                  active ? 'text-[#ff6e30]' : 'text-[#9DA4B6]'
+                                className={`h-[16px] w-[16px] shrink-0 ${
+                                  active ? 'text-[#ff6e30]' : 'text-[#8E93A4]'
                                 }`}
                               />
-                              <div className="min-w-0">
-                                <div
-                                  className={`truncate leading-tight ${
+                              <div className="flex min-w-0 items-center gap-1">
+                                <span
+                                  className={`truncate leading-none ${
                                     isThreeCol
-                                      ? 'text-[11.5px] font-semibold'
-                                      : 'text-[12.5px] font-semibold'
+                                      ? 'text-[11px] font-semibold'
+                                      : 'text-[12px] font-medium'
                                   }`}
                                 >
                                   {item.shortLabel}
-                                </div>
+                                </span>
                                 {countText && (
-                                  <div
-                                    className={`mt-0.5 truncate font-mono text-[10px] tabular-nums ${
+                                  <span
+                                    className={`shrink-0 font-mono text-[9.5px] tabular-nums ${
                                       active ? 'text-[#ffb490]' : 'text-[#ff7b42]'
                                     }`}
                                   >
                                     {countText}
-                                  </div>
+                                  </span>
                                 )}
                               </div>
                             </button>
@@ -833,15 +829,15 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                   );
                 })}
 
-                {/* Compact Hardware & System Strip */}
+                {/* Compact System Controls */}
                 <section
-                  aria-label="Hardware and system controls"
-                  className="space-y-1.5 border-t border-white/[0.08] pt-2"
+                  aria-label="Quick actions"
+                  className="space-y-1.5 border-t border-white/[0.08] pt-2.5"
                 >
-                  <div className="px-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[#949AA9]">
-                    Hardware &amp; System
+                  <div className="px-0.5 text-[10.5px] font-medium tracking-[0.04em] text-[#8E93A4]">
+                    Quick Actions
                   </div>
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-2 gap-1.5">
                     {onOpenMeshSync && (
                       <button
                         type="button"
@@ -849,10 +845,10 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                           setMoreSheetOpen(false);
                           onOpenMeshSync();
                         }}
-                        className="wb-workspaces-tile flex min-h-[44px] items-center gap-2 rounded-xl px-3 text-[12px] font-medium text-[#E0E3EC]"
+                        className="wb-workspaces-tile wb-workspaces-tile--utility flex h-[38px] items-center gap-2 rounded-[10px] px-3 text-[11.5px] font-medium text-[#D6D9E2] hover:border-white/[0.2] hover:text-white"
                       >
-                        <Network className="h-4 w-4 shrink-0 text-[#ff6e30]" />
-                        <span className="truncate">Mesh</span>
+                        <Network className="h-3.5 w-3.5 shrink-0 text-[#ff6e30]" />
+                        <span className="truncate">Mesh Sync</span>
                       </button>
                     )}
                     {onOpenQpuConnect && (
@@ -862,10 +858,10 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                           setMoreSheetOpen(false);
                           onOpenQpuConnect();
                         }}
-                        className="wb-workspaces-tile flex min-h-[44px] items-center gap-2 rounded-xl px-3 text-[12px] font-medium text-[#E0E3EC]"
+                        className="wb-workspaces-tile wb-workspaces-tile--utility flex h-[38px] items-center gap-2 rounded-[10px] px-3 text-[11.5px] font-medium text-[#D6D9E2] hover:border-white/[0.2] hover:text-white"
                       >
-                        <Plug className="h-4 w-4 shrink-0 text-[#ff6e30]" />
-                        <span className="truncate">Connect</span>
+                        <Plug className="h-3.5 w-3.5 shrink-0 text-[#ff6e30]" />
+                        <span className="truncate">Link QPU</span>
                       </button>
                     )}
                     {onOpenCommandPalette && (
@@ -875,9 +871,9 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                           setMoreSheetOpen(false);
                           onOpenCommandPalette();
                         }}
-                        className="wb-workspaces-tile flex min-h-[44px] items-center gap-2 rounded-xl px-3 text-[12px] font-medium text-[#E0E3EC]"
+                        className="wb-workspaces-tile wb-workspaces-tile--utility flex h-[38px] items-center gap-2 rounded-[10px] px-3 text-[11.5px] font-medium text-[#D6D9E2] hover:border-white/[0.2] hover:text-white"
                       >
-                        <Command className="h-4 w-4 shrink-0 text-[#9DA4B6]" />
+                        <Command className="h-3.5 w-3.5 shrink-0 text-[#8E93A4]" />
                         <span className="truncate">Commands</span>
                       </button>
                     )}
@@ -888,33 +884,33 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                           setMoreSheetOpen(false);
                           onOpenJepaInspector();
                         }}
-                        className="wb-workspaces-tile flex min-h-[44px] items-center gap-2 rounded-xl px-3 text-[12px] font-medium text-[#E0E3EC]"
+                        className="wb-workspaces-tile wb-workspaces-tile--utility flex h-[38px] items-center gap-2 rounded-[10px] px-3 text-[11.5px] font-medium text-[#D6D9E2] hover:border-white/[0.2] hover:text-white"
                       >
-                        <Cpu className="h-4 w-4 shrink-0 text-emerald-400" />
-                        <span className="truncate">Status</span>
+                        <Cpu className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                        <span className="truncate">JEPA Status</span>
                       </button>
                     )}
                   </div>
                 </section>
               </div>
 
-              {/* Pinned Account / Auth Footer */}
-              <footer className="relative z-10 shrink-0 border-t border-white/[0.08] bg-black/30 px-3.5 py-2.5 backdrop-blur-md">
+              {/* Compact Pinned Account / Auth Footer */}
+              <footer className="relative z-10 shrink-0 border-t border-white/[0.08] bg-[#101218]/85 px-3.5 py-2.5">
                 {isSignedIn ? (
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-2 gap-1.5">
                     <button
                       type="button"
                       onClick={() => {
                         setMoreSheetOpen(false);
                         onSelectTab('account');
                       }}
-                      className={`wb-workspaces-tile flex min-h-[44px] items-center justify-center gap-2 rounded-xl px-3 text-[12.5px] font-semibold ${
+                      className={`wb-workspaces-tile flex h-[40px] items-center justify-center gap-1.5 rounded-[10px] px-3 text-[12px] font-semibold ${
                         activeTab === 'account'
                           ? 'wb-workspaces-tile--active text-white'
                           : 'text-[#E4E6EE]'
                       }`}
                     >
-                      <Settings className="h-4 w-4 shrink-0 text-[#ff6e30]" />
+                      <Settings className="h-3.5 w-3.5 shrink-0 text-[#ff6e30]" />
                       <span className="truncate">Account</span>
                     </button>
                     <button
@@ -923,9 +919,9 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                         setMoreSheetOpen(false);
                         onSignOut();
                       }}
-                      className="wb-workspaces-tile flex min-h-[44px] items-center justify-center gap-2 rounded-xl px-3 text-[12.5px] font-semibold text-rose-300"
+                      className="wb-workspaces-tile flex h-[40px] items-center justify-center gap-1.5 rounded-[10px] px-3 text-[12px] font-semibold text-rose-300"
                     >
-                      <LogOut className="h-4 w-4 shrink-0" />
+                      <LogOut className="h-3.5 w-3.5 shrink-0" />
                       <span className="truncate">Logout</span>
                     </button>
                   </div>
@@ -936,10 +932,10 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                       setMoreSheetOpen(false);
                       onOpenAuth();
                     }}
-                    className="wb-orange-cta flex min-h-[46px] w-full items-center justify-center gap-2 rounded-2xl px-4 text-[13px] font-semibold text-white transition-transform active:scale-[0.98]"
+                    className="wb-orange-cta flex h-[42px] w-full items-center justify-center gap-2 rounded-[11px] px-4 text-[12.5px] font-semibold text-white transition-transform active:scale-[0.98]"
                   >
-                    <LogIn className="h-4 w-4" />
-                    <span>Login</span>
+                    <LogIn className="h-3.5 w-3.5" />
+                    <span>Sign in</span>
                   </button>
                 )}
               </footer>

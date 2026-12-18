@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import {
   Archive,
   ArrowUpRight,
@@ -31,14 +31,20 @@ import {
   decodeFrameCodesForDisplay,
   hilbertJepaController,
 } from '../engine/hilbertJepaController';
+import { jepaFunctionBus } from '../engine/jepaFunctionBus';
+import { liveSseClient, useLiveSseClient } from '../engine/liveSseClient';
 import {
   MODULE_DISPLAY_NAMES,
   STUDIO_MODULE_IDS,
   STUDIO_MODULE_REGISTRY,
 } from '../engine/jepaModuleRegistry';
 import { buildApiHeaders } from '../lib/authHeaders';
+import { auth } from '../lib/firebase';
+import { isVerifiedAccount } from '../lib/accountTrust';
 import { useJepaEvolutionSnapshot } from './JepaModuleShell';
 import { useHilbertJepaSnapshot } from './useHilbertJepa';
+import { jepaWatchdog } from '../engine/jepaWatchdog';
+import { experimentDossierStore } from '../engine/experimentDossierStore';
 
 export type JepaInspectorTab = 'telemetry' | 'hilbert' | 'chains' | 'policy' | 'fleet';
 type SimplifiedTab = 'hilbert' | 'controls' | 'fleet';
@@ -58,6 +64,7 @@ interface JepaInspectorDrawerProps {
   onOpenCommandConsole?: () => void;
   onClose: () => void;
   onOpenReleases: () => void;
+  onOpenDossiers?: () => void;
 }
 
 function formatAge(ms: number | null): string {
@@ -78,9 +85,26 @@ export const JepaInspectorDrawer: React.FC<JepaInspectorDrawerProps> = ({
   onOpenCommandConsole,
   onClose,
   onOpenReleases,
+  onOpenDossiers,
 }) => {
   const snapshot = useJepaEvolutionSnapshot();
   const hilbert = useHilbertJepaSnapshot();
+  const sse = useLiveSseClient();
+  const busSnap = useSyncExternalStore(
+    jepaFunctionBus.subscribe,
+    jepaFunctionBus.getSnapshot,
+    jepaFunctionBus.getSnapshot,
+  );
+  const watchdog = useSyncExternalStore(
+    jepaWatchdog.subscribe,
+    jepaWatchdog.getSnapshot,
+    jepaWatchdog.getSnapshot,
+  );
+  const dossierSnap = useSyncExternalStore(
+    experimentDossierStore.subscribe,
+    experimentDossierStore.getSnapshot,
+    experimentDossierStore.getSnapshot,
+  );
   const [tab, setTab] = useState<SimplifiedTab>(() => mapInitialTab(initialView));
   const [fleetScope, setFleetScope] = useState<'studio' | 'backend'>('studio');
   const [notice, setNotice] = useState<{ tone: 'ok' | 'err'; text: string } | null>(null);
@@ -88,9 +112,67 @@ export const JepaInspectorDrawer: React.FC<JepaInspectorDrawerProps> = ({
   const [serverCyclePending, setServerCyclePending] = useState(false);
   const [sealingZk, setSealingZk] = useState(false);
   const [syncingFreeWill, setSyncingFreeWill] = useState(false);
+  const [planningMpc, setPlanningMpc] = useState(false);
+  const [syncingCloudMemory, setSyncingCloudMemory] = useState(false);
+  const [refreshingCrypto, setRefreshingCrypto] = useState(false);
+  const [capturingDossier, setCapturingDossier] = useState(false);
+  const [resolvingAlertId, setResolvingAlertId] = useState<string | null>(null);
   const [policyExpanded, setPolicyExpanded] = useState(false);
   const [undoExpanded, setUndoExpanded] = useState(false);
   const [nowTickMs, setNowTickMs] = useState(() => Date.now());
+
+  const activeMpcPlan = busSnap.lastMpcPlan ?? sse.latestServerMpcPlan;
+  const liveQpuNodes = sse.qpuFleetTelemetry?.nodes ?? [];
+  const liveQpuCount =
+    sse.qpuFleetTelemetry?.liveNodeCount ?? liveQpuNodes.filter((n) => n.dataSource === 'live').length;
+  const modeledQpuCount =
+    sse.qpuFleetTelemetry?.modeledNodeCount ?? Math.max(0, liveQpuNodes.length - liveQpuCount);
+
+  const handleRunMpcPlan = async () => {
+    if (planningMpc) return;
+    setPlanningMpc(true);
+    try {
+      const plan = await jepaFunctionBus.runDeterministicMpcPlan();
+      setNotice({
+        tone: 'ok',
+        text: `MPC 8×8 selected ${plan.bestCandidate.label} (−${plan.bestCandidate.energyDropPct}% energy · IBP ${plan.bestCandidate.ibpVerified ? 'OK' : 'clamped'}).`,
+      });
+    } finally {
+      setPlanningMpc(false);
+    }
+  };
+
+  const handleSyncCloudMemory = async () => {
+    if (syncingCloudMemory) return;
+    setSyncingCloudMemory(true);
+    try {
+      const verifiedUid =
+        auth.currentUser && isVerifiedAccount(auth.currentUser) ? auth.currentUser.uid : null;
+      const ok = await jepaFunctionBus.persistActionMemoryToCloud(verifiedUid);
+      setNotice({
+        tone: ok ? 'ok' : 'err',
+        text: ok
+          ? 'Synced 8×8 Q15 coupling matrix & action priors to Firestore.'
+          : 'Sign in with a verified account to sync JEPA memory to Firestore.',
+      });
+    } finally {
+      setSyncingCloudMemory(false);
+    }
+  };
+
+  const handleRefreshProofHealth = async () => {
+    if (refreshingCrypto) return;
+    setRefreshingCrypto(true);
+    try {
+      await Promise.all([
+        liveSseClient.refreshCryptoReadiness(),
+        liveSseClient.refreshQpuTelemetry(),
+      ]);
+      setNotice({ tone: 'ok', text: 'Re-verified Ed25519, Groth16, manifest lock, and QPU feeds.' });
+    } finally {
+      setRefreshingCrypto(false);
+    }
+  };
 
   useEffect(() => {
     if (open) {
@@ -595,6 +677,187 @@ export const JepaInspectorDrawer: React.FC<JepaInspectorDrawerProps> = ({
                 </p>
               )}
 
+              {/* Compact 8x8 Q15 MPC Planner & Firestore Cloud Memory */}
+              <section className="wb-jepa-card p-3 space-y-2.5">
+                <div className="relative z-10 flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 text-xs font-semibold text-white">
+                      <Sparkles className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
+                      <span className="truncate">8×8 Q15 MPC Planner</span>
+                    </div>
+                    <div className="mt-0.5 font-mono text-[10px] tabular-nums text-[#8E95A7]">
+                      {activeMpcPlan
+                        ? `${activeMpcPlan.bestCandidate.shortLabel} · −${activeMpcPlan.bestCandidate.energyDropPct}% energy · IBP ${activeMpcPlan.ibpVerified ? 'verified' : 'clamped'}`
+                        : 'Deterministic horizon H=6 · zero LLM calls'}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={planningMpc}
+                    onClick={() => void handleRunMpcPlan()}
+                    className="shrink-0 rounded-md border border-emerald-400/35 bg-emerald-500/12 px-2.5 py-1 font-mono text-[10.5px] font-medium text-emerald-300 transition-colors hover:bg-emerald-500/20 hover:text-white disabled:opacity-50"
+                  >
+                    {planningMpc ? 'Planning…' : 'Plan MPC'}
+                  </button>
+                </div>
+
+                {activeMpcPlan && (
+                  <div className="relative z-10 flex items-center justify-between gap-2 rounded-lg border border-white/[0.07] bg-black/30 px-2.5 py-1.5 text-[11px]">
+                    <span className="min-w-0 truncate text-[#DCE2EE]">
+                      Best: <strong className="text-white">{activeMpcPlan.bestCandidate.label}</strong>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void hilbertJepaController.executeCommandChain(
+                          `MPC: ${activeMpcPlan.bestCandidate.label}`,
+                          [
+                            {
+                              id: `mpc_exec_${Date.now()}`,
+                              command: 'run_closed_loop_self_heal',
+                              label: activeMpcPlan.bestCandidate.label,
+                              detail: activeMpcPlan.bestCandidate.rationale,
+                            },
+                          ],
+                          'manual',
+                        );
+                        setNotice({ tone: 'ok', text: `Dispatched ${activeMpcPlan.bestCandidate.label}.` });
+                      }}
+                      className="shrink-0 font-mono text-[10.5px] font-semibold text-[#FF7A3D] hover:text-[#ff9c6e]"
+                    >
+                      Execute ↗
+                    </button>
+                  </div>
+                )}
+
+                <div className="relative z-10 flex items-center justify-between gap-2 border-t border-white/[0.07] pt-2 font-mono text-[10px] text-[#8E95A7]">
+                  <span className="truncate">
+                    Memory:{' '}
+                    <strong className={busSnap.cloudMemoryStatus === 'synced' ? 'text-emerald-300' : 'text-[#D4D8E2]'}>
+                      {busSnap.cloudMemoryStatus === 'synced'
+                        ? `Firestore synced (${formatAge(busSnap.lastCloudSyncMs)})`
+                        : busSnap.cloudMemoryStatus === 'syncing'
+                          ? 'Syncing…'
+                          : 'Local Q15 vault'}
+                    </strong>
+                  </span>
+                  <button
+                    type="button"
+                    disabled={syncingCloudMemory}
+                    onClick={() => void handleSyncCloudMemory()}
+                    className="shrink-0 text-[#C8D0E0] hover:text-white disabled:opacity-50"
+                  >
+                    {syncingCloudMemory ? 'Syncing…' : 'Sync Cloud'}
+                  </button>
+                </div>
+              </section>
+
+              {/* Autonomous Watchdog & Unified Experiment Dossier */}
+              <section className="wb-jepa-card p-3 space-y-2.5">
+                <div className="relative z-10 flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 text-xs font-semibold text-white">
+                      <ShieldCheck
+                        className={`h-3.5 w-3.5 shrink-0 ${
+                          watchdog.activeCount > 0 ? 'text-amber-400' : 'text-emerald-400'
+                        }`}
+                      />
+                      <span className="truncate">
+                        Autonomous Watchdog
+                        {watchdog.activeCount > 0 ? ` (${watchdog.activeCount} active)` : ' · Nominal'}
+                      </span>
+                    </div>
+                    <div className="mt-0.5 font-mono text-[10px] tabular-nums text-[#8E95A7]">
+                      {watchdog.autoHealsExecuted} auto-heals · {dossierSnap.dossiers.length} signed dossiers
+                    </div>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={capturingDossier}
+                      onClick={async () => {
+                        setCapturingDossier(true);
+                        try {
+                          const rec = await experimentDossierStore.captureCurrentDossier({
+                            sourceStudio: moduleId,
+                          });
+                          setNotice({
+                            tone: 'ok',
+                            text: rec.cloudSynced
+                              ? `Captured dossier "${rec.title}" & synced to Firestore.`
+                              : `Captured dossier "${rec.title}" to local vault.`,
+                          });
+                        } finally {
+                          setCapturingDossier(false);
+                        }
+                      }}
+                      className="rounded-md border border-[#2C3A5A] bg-[#162038] px-2 py-1 font-mono text-[10px] font-medium text-[#DCE5F8] hover:border-[#ff4d00]/55 hover:text-white disabled:opacity-50"
+                    >
+                      {capturingDossier ? 'Saving…' : 'Save Dossier'}
+                    </button>
+                    {onOpenDossiers && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onClose();
+                          onOpenDossiers();
+                        }}
+                        className="font-mono text-[10px] text-[#FF7A3D] hover:text-[#ff9c6e]"
+                      >
+                        Open ↗
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {watchdog.alerts.filter((a) => !a.resolved).length > 0 && (
+                  <div className="relative z-10 space-y-1.5 border-t border-white/[0.07] pt-2">
+                    {watchdog.alerts
+                      .filter((a) => !a.resolved)
+                      .slice(0, 3)
+                      .map((alert) => (
+                        <div
+                          key={alert.id}
+                          className={`flex items-start justify-between gap-2 rounded-lg border px-2.5 py-2 text-[11px] ${
+                            alert.severity === 'critical'
+                              ? 'border-rose-500/35 bg-rose-500/[0.08] text-rose-100'
+                              : alert.severity === 'warning'
+                                ? 'border-amber-400/35 bg-amber-500/[0.08] text-amber-100'
+                                : 'border-white/[0.1] bg-[#181B23]/85 text-[#E4E6EE]'
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <div className="font-medium leading-snug">{alert.title}</div>
+                            <div className="mt-0.5 text-[10px] leading-snug text-[#9BA1B0]">
+                              {alert.detail}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={resolvingAlertId === alert.id}
+                            onClick={async () => {
+                              setResolvingAlertId(alert.id);
+                              try {
+                                const res = await jepaWatchdog.resolveWithAction(alert.id);
+                                setNotice({ tone: res.ok ? 'ok' : 'err', text: res.message });
+                              } finally {
+                                setResolvingAlertId(null);
+                              }
+                            }}
+                            className="shrink-0 rounded-md border border-white/15 bg-black/30 px-2 py-1 font-mono text-[10px] font-semibold text-white hover:border-[#ff4d00]/60 disabled:opacity-50"
+                          >
+                            {resolvingAlertId === alert.id
+                              ? 'Healing…'
+                              : alert.recommendedAction === 'seal_zk'
+                                ? 'Seal ZK'
+                                : 'Auto-Heal'}
+                          </button>
+                        </div>
+                      ))}
+                  </div>
+                )}
+              </section>
+
               {/* Compact 3-Bit Vault */}
               <section className="space-y-2">
                 <div className="flex items-center justify-between">
@@ -1015,6 +1278,53 @@ export const JepaInspectorDrawer: React.FC<JepaInspectorDrawerProps> = ({
                 >
                   {snapshot.autoEvolveEnabled ? 'Active' : 'Paused'}
                 </button>
+              </div>
+
+              {/* Cryptographic Readiness & Live QPU Provenance */}
+              <div className="wb-jepa-card p-3 space-y-2">
+                <div className="relative z-10 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-white">
+                    <Lock className="h-3.5 w-3.5 text-emerald-400" />
+                    <span>Proof & Telemetry Health</span>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={refreshingCrypto}
+                    onClick={() => void handleRefreshProofHealth()}
+                    className="inline-flex items-center gap-1 font-mono text-[10.5px] text-[#FF7A3D] hover:text-[#ff9c6e] disabled:opacity-50"
+                  >
+                    <RefreshCw className={`h-3 w-3 ${refreshingCrypto ? 'animate-spin' : ''}`} />
+                    <span>{refreshingCrypto ? 'Checking…' : 'Re-verify'}</span>
+                  </button>
+                </div>
+                <div className="relative z-10 grid grid-cols-2 gap-1.5 font-mono text-[10px] tabular-nums">
+                  <div className="rounded-md border border-white/[0.06] bg-black/30 px-2 py-1.5">
+                    <div className="text-[#7E8598]">Ed25519 Key</div>
+                    <div className="truncate text-emerald-300">
+                      {sse.cryptoReadiness.ed25519KeyId ?? 'Probing…'}
+                    </div>
+                  </div>
+                  <div className="rounded-md border border-white/[0.06] bg-black/30 px-2 py-1.5">
+                    <div className="text-[#7E8598]">Groth16 BN254</div>
+                    <div className={sse.cryptoReadiness.groth16Ready ? 'text-emerald-300' : 'text-amber-300'}>
+                      {sse.cryptoReadiness.groth16Ready ? 'Verified Ready' : sse.cryptoReadiness.groth16Note.slice(0, 22)}
+                    </div>
+                  </div>
+                  <div className="rounded-md border border-white/[0.06] bg-black/30 px-2 py-1.5">
+                    <div className="text-[#7E8598]">Manifest Lock</div>
+                    <div className="truncate text-[#DCE2EE]">
+                      {sse.cryptoReadiness.manifestLocked
+                        ? `Locked (${sse.cryptoReadiness.manifestDigest?.slice(0, 8) ?? 'ok'})`
+                        : 'Pending'}
+                    </div>
+                  </div>
+                  <div className="rounded-md border border-white/[0.06] bg-black/30 px-2 py-1.5">
+                    <div className="text-[#7E8598]">QPU Feeds</div>
+                    <div className="truncate text-[#DCE2EE]">
+                      <span className="text-emerald-300">{liveQpuCount} live</span> · {modeledQpuCount} modeled
+                    </div>
+                  </div>
+                </div>
               </div>
 
               <div className="flex items-center justify-between gap-2">

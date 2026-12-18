@@ -2469,34 +2469,34 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
   const isCopilotActive = isXlDesktop ? rightDockOpen : mobileDockOpen;
 
   return (
-    <div className="flex h-full min-h-0 md:h-[calc(100vh-58px)] w-full min-w-0 flex-col overflow-hidden text-[#F4F5F7]">
-      {/* Unified Knowledge Studio Top Stage Header */}
-      <div className="flex shrink-0 items-center justify-between gap-1.5 sm:gap-2 border-b border-white/[0.08] bg-[#12141B] px-2.5 py-1.5 sm:px-4 sm:py-2">
+    <div className="flex h-full min-h-0 md:h-[calc(100vh-48px)] w-full min-w-0 flex-col overflow-hidden text-[#F4F5F7]">
+      {/* Compact Single-Row Knowledge Studio Stage Bar */}
+      <div className="flex shrink-0 items-center justify-between gap-1.5 sm:gap-2 border-b border-white/[0.08] bg-[#13151A]/95 px-2.5 py-1 sm:px-4 sm:py-1.5">
         <div className="flex min-w-0 flex-1 sm:flex-none items-center gap-1.5 sm:gap-2">
           <button
             type="button"
             onClick={() => setMobileLibraryOpen(true)}
-            className="flex h-9 items-center gap-1.5 rounded-lg border border-white/[0.09] bg-[#181B24] px-2.5 text-xs font-medium text-[#D4D6DF] whitespace-nowrap shrink-0 hover:text-white xl:hidden"
+            className="flex h-8 items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#181B23] px-2.5 text-xs font-medium text-[#D4D6DF] whitespace-nowrap shrink-0 hover:text-white xl:hidden"
             aria-label="Open Knowledge Studio index"
           >
             <PanelLeftOpen className="h-3.5 w-3.5 text-[#ff6e30]" />
             <span className="hidden sm:inline">Index</span>
           </button>
 
-          {/* Single-row Stage Switcher (matches Kernels Hub header) */}
+          {/* Single-row Stage Switcher */}
           <div
             role="tablist"
             aria-label="Knowledge Studio stages"
-            className="no-scrollbar flex min-w-0 flex-1 sm:flex-none items-center gap-0.5 overflow-x-auto rounded-lg border border-white/[0.08] bg-[#0D0F14] p-0.5"
+            className="no-scrollbar flex min-w-0 flex-1 sm:flex-none items-center gap-0.5 overflow-x-auto rounded-[10px] border border-white/[0.08] bg-[#0E1016]/95 p-0.5"
           >
             {(
               [
-                { id: 'research', label: 'Deep Research', short: 'Research', icon: Compass },
-                { id: 'article', label: 'Verified Wiki', short: 'Wiki', icon: BookOpen },
-                { id: 'compiler', label: 'Lean Studio', short: 'Lean', icon: Wrench },
-                { id: 'army', label: 'Agent Army', short: 'Army', icon: Swords },
-                { id: 'chip', label: 'Chip Design', short: 'Chip', icon: Cpu },
-                { id: 'rna', label: 'RNA Lab', short: 'RNA', icon: FlaskConical },
+                { id: 'research', label: 'Research', icon: Compass },
+                { id: 'article', label: 'Wiki', icon: BookOpen },
+                { id: 'compiler', label: 'Lean', icon: Wrench },
+                { id: 'army', label: 'Army', icon: Swords },
+                { id: 'chip', label: 'Chip', icon: Cpu },
+                { id: 'rna', label: 'RNA', icon: FlaskConical },
               ] as const
             ).map((item) => {
               const Icon = item.icon;
@@ -2508,15 +2508,14 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
                   role="tab"
                   aria-selected={active}
                   onClick={() => onChangeStage(item.id)}
-                  className={`flex h-8 items-center gap-1 sm:gap-1.5 rounded-md px-2 sm:px-2.5 text-[11.5px] sm:text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
+                  className={`flex h-8 sm:h-7 items-center gap-1 sm:gap-1.5 rounded-[7px] px-2 sm:px-2.5 text-[11.5px] sm:text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
                     active
-                      ? 'bg-[#1F232E] text-white'
-                      : 'text-[#8E94A4] hover:bg-white/[0.04] hover:text-white'
+                      ? 'bg-[#1F232E] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]'
+                      : 'text-[#8E93A4] hover:bg-white/[0.05] hover:text-white'
                   }`}
                 >
                   <Icon className={`h-3.5 w-3.5 shrink-0 ${active ? 'text-[#ff6e30]' : ''}`} />
-                  <span className="hidden sm:inline">{item.label}</span>
-                  <span className="sm:hidden">{item.short}</span>
+                  <span>{item.label}</span>
                 </button>
               );
             })}
@@ -2524,8 +2523,8 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-          <div className="hidden lg:flex items-center gap-2 font-mono text-[11px] text-[#8C919F] tabular-nums whitespace-nowrap">
-            <span className="text-[#ff6e30]">JEPA Gen {fabric.generation}</span>
+          <div className="hidden lg:flex items-center gap-2 font-mono text-[11px] text-[#8E93A4] tabular-nums whitespace-nowrap">
+            <span className="text-[#ff6e30]">Gen {fabric.generation}</span>
           </div>
 
           <button
@@ -2537,10 +2536,10 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
                 setRightDockOpen((v) => !v);
               }
             }}
-            className={`flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
+            className={`flex h-8 sm:h-7 items-center gap-1.5 rounded-[8px] border px-2.5 text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
               rightDockOpen
                 ? 'border-[#ff4d00]/45 bg-[#1F232E] text-white'
-                : 'border-white/[0.09] bg-[#181B24] text-[#D4D6DF] hover:text-white'
+                : 'border-white/[0.1] bg-[#181B23] text-[#D4D6DF] hover:text-white'
             }`}
             title="Toggle Copilot & Inspector panel"
           >
@@ -2599,8 +2598,8 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
                     </span>
                   </>
                 }
-                title="Deep Research & Formal Synthesis"
-                subtitle="Investigate hard technical questions with JEPA pre-flight priors, then certify reports into Lean-verified Wiki articles in one click."
+                title="Research"
+                subtitle="Investigate hard technical questions with JEPA priors and certify into Lean-verified Wiki articles."
                 actions={
                   <>
                     <button
@@ -3851,8 +3850,8 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
                     <span className="font-mono text-[#D6DAE6]">JEPA Gen #{fabric.generation}</span>
                   </>
                 }
-                title="Lean 4 & CEGIS Auto-Repair Studio"
-                subtitle="Draft formal theorems, auto-repair broken proofs with CEGIS, distill bounds into JEPA weights, and certify straight to the Verified Wiki."
+                title="Lean Studio"
+                subtitle="Draft formal theorems, auto-repair proofs with CEGIS, and certify straight to the Wiki."
                 actions={
                   <>
                     <button
@@ -4139,8 +4138,8 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
                     </span>
                   </>
                 }
-                title="Autonomous Agent Army"
-                subtitle="Local 0-token Lean 4 proof drafting, JEPA weight distillation, and automated knowledge-graph hardening across every studio domain."
+                title="Agent Army"
+                subtitle="Zero-token Lean 4 proof drafting, JEPA weight distillation, and automated graph hardening."
                 actions={
                   <>
                     <button

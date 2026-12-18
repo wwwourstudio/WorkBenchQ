@@ -32,7 +32,9 @@ import {
   getFirebaseUser,
   isAdminUser,
   isVerifiedAccount,
+  optionalFirebaseUser,
   requireFirebaseUser,
+  requireVerifiedUserOrGuestSession,
 } from './server/firebaseAuth.ts';
 import {
   computeLiveQpuFleetTelemetry,
@@ -271,13 +273,23 @@ async function startServer() {
     }),
   );
   const verifiedAuth = requireFirebaseUser({ requireVerifiedEmail: true });
-  app.use('/api/qpu', createQpuRouter(PORT, qpuRateLimiter, serverEntitlements));
+  const liveComputeAuth = requireVerifiedUserOrGuestSession();
+  app.use(
+    '/api/qpu',
+    createQpuRouter(PORT, qpuRateLimiter, serverEntitlements, (eventType, payload) => {
+      liveSse.broker.publish('mesh', eventType, payload);
+    }),
+  );
   app.use(createJepaShardRouter(__dirname, jepaShardRateLimiter));
-  app.use('/api/openai-math', verifiedAuth, createOpenAiMathRouter(openAiMathRateLimiter));
+  app.use('/api/openai-math', liveComputeAuth, createOpenAiMathRouter(openAiMathRateLimiter));
   app.use('/api', createResearchRouter(__dirname, researchRateLimiter, undefined, serverEntitlements));
 
   // Deterministic 4D Stitched Hilbert Space Schmidt-cut certificate endpoint
-  app.post('/api/lattice/stitch', evolutionReadLimiter, verifiedAuth, (req, res) => {
+  app.post(
+    '/api/lattice/stitch',
+    evolutionReadLimiter,
+    optionalFirebaseUser({ requireVerifiedEmail: false }),
+    (req, res) => {
     const body = req.body as {
       axis?: unknown;
       partitionCount?: unknown;
@@ -330,7 +342,7 @@ async function startServer() {
   });
 
   // Server-signed Batch OpenQASM 3.0 -> LLVM QIR + Quil manifest certification endpoint
-  app.post('/api/compiler/batch-transpile', evolutionReadLimiter, verifiedAuth, (req, res) => {
+  app.post('/api/compiler/batch-transpile', evolutionReadLimiter, liveComputeAuth, (req, res) => {
     const body = req.body as {
       modality?: unknown;
       jobs?: Array<{ name?: unknown; qirDigestHex?: unknown; quilDigestHex?: unknown; qirLatencyNs?: unknown; quilLatencyNs?: unknown }>;
@@ -365,7 +377,7 @@ async function startServer() {
   });
 
   // 100% Local Q15 JEPA + Lean 4 + QIR Quantum Solver Chat (Zero External AI)
-  app.post('/api/chat', chatRateLimiter, verifiedAuth, async (req, res) => {
+  app.post('/api/chat', chatRateLimiter, liveComputeAuth, async (req, res) => {
     const body = req.body as {
       messages?: IncomingMessage[];
       telemetryContext?: string;
@@ -596,7 +608,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/lean-attack-assumption', chatRateLimiter, verifiedAuth, (req, res) => {
+  app.post('/api/lean-attack-assumption', chatRateLimiter, liveComputeAuth, (req, res) => {
     const body = req.body as {
       theoremName?: unknown;
       targetKind?: unknown;
@@ -641,7 +653,7 @@ async function startServer() {
   });
 
   // Certified Google Willow 105Q + 72Q fleet deployment endpoint
-  app.post('/api/mesh/willow-deploy', chatRateLimiter, verifiedAuth, (req, res) => {
+  app.post('/api/mesh/willow-deploy', chatRateLimiter, liveComputeAuth, (req, res) => {
     const body = req.body as {
       nodes?: unknown;
       codeDistance?: unknown;

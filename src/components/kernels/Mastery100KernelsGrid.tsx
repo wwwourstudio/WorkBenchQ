@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   Check,
   CheckCircle2,
+  Code2,
   Compass,
   Copy,
   Cpu,
@@ -30,6 +31,7 @@ import {
 import { totalPledgedCents, type PublicKernel } from '../../engine/kernelsOfTruth.ts';
 import { matchCapabilityToKernel } from '../../engine/armyMissionSources.ts';
 import { formatUsdShort } from '../../engine/paymentsCore.ts';
+import { jepaFunctionBus } from '../../engine/jepaFunctionBus';
 import type { MasteryLaunchTarget } from '../MasteryCatalogStage';
 
 export interface MasteryBountyDraft {
@@ -72,6 +74,7 @@ export const Mastery100KernelsGrid: React.FC<Mastery100KernelsGridProps> = ({
   const [domainFilter, setDomainFilter] = useState<'all' | QuantumMasteryDomainId>('all');
   const [inspectCap, setInspectCap] = useState<CapabilityMatch | null>(null);
   const [copiedQasm, setCopiedQasm] = useState(false);
+  const [queuedBatchCapId, setQueuedBatchCapId] = useState<string | null>(null);
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
 
   const activeMobileFilterCount =
@@ -852,43 +855,70 @@ export const Mastery100KernelsGrid: React.FC<Mastery100KernelsGridProps> = ({
                 )}
               </div>
 
-              {onLaunchCapability && (
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onLaunchCapability(inspectCap.cap, 'solver');
-                      setInspectCap(null);
-                    }}
-                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-white/[0.12] bg-white/[0.04] px-2.5 text-xs font-medium text-white hover:border-[#ff4d00]/60"
-                  >
-                    <Cpu className="h-3.5 w-3.5 text-[#ff6e30]" />
-                    Solver
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onLaunchCapability(inspectCap.cap, 'research');
-                      setInspectCap(null);
-                    }}
-                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-white/[0.12] bg-white/[0.04] px-2.5 text-xs font-medium text-white hover:border-[#ff4d00]/60"
-                  >
-                    <Compass className="h-3.5 w-3.5 text-[#ff6e30]" />
-                    Deep Research
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onLaunchCapability(inspectCap.cap, 'chat');
-                      setInspectCap(null);
-                    }}
-                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-white/[0.12] bg-white/[0.04] px-2.5 text-xs font-medium text-white hover:border-[#ff4d00]/60"
-                  >
-                    <MessageSquare className="h-3.5 w-3.5 text-[#ff6e30]" />
-                    Chat
-                  </button>
-                </div>
-              )}
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    jepaFunctionBus.enqueueBatchSubcircuits([
+                      {
+                        id: `mastery_${inspectCap.cap.number}_${Date.now().toString(36)}`,
+                        label: `#${String(inspectCap.cap.number).padStart(2, '0')} ${inspectCap.cap.title.slice(0, 32)}`,
+                        source: 'preset',
+                        qasmSource: inspectQasm,
+                        modality: 'superconducting_50q',
+                        createdAtMs: Date.now(),
+                      },
+                    ]);
+                    setQueuedBatchCapId(inspectCap.cap.id);
+                    window.setTimeout(() => setQueuedBatchCapId(null), 2200);
+                  }}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-emerald-400/35 bg-emerald-500/12 px-2.5 text-xs font-medium text-emerald-300 hover:bg-emerald-500/20 hover:text-white"
+                >
+                  {queuedBatchCapId === inspectCap.cap.id ? (
+                    <Check className="h-3.5 w-3.5 text-emerald-300" />
+                  ) : (
+                    <Code2 className="h-3.5 w-3.5 text-emerald-400" />
+                  )}
+                  {queuedBatchCapId === inspectCap.cap.id ? 'Queued QIR' : 'Queue QIR'}
+                </button>
+                {onLaunchCapability && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onLaunchCapability(inspectCap.cap, 'solver');
+                        setInspectCap(null);
+                      }}
+                      className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-white/[0.12] bg-white/[0.04] px-2.5 text-xs font-medium text-white hover:border-[#ff4d00]/60"
+                    >
+                      <Cpu className="h-3.5 w-3.5 text-[#ff6e30]" />
+                      Solver
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onLaunchCapability(inspectCap.cap, 'research');
+                        setInspectCap(null);
+                      }}
+                      className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-white/[0.12] bg-white/[0.04] px-2.5 text-xs font-medium text-white hover:border-[#ff4d00]/60"
+                    >
+                      <Compass className="h-3.5 w-3.5 text-[#ff6e30]" />
+                      Deep Research
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onLaunchCapability(inspectCap.cap, 'chat');
+                        setInspectCap(null);
+                      }}
+                      className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-white/[0.12] bg-white/[0.04] px-2.5 text-xs font-medium text-white hover:border-[#ff4d00]/60"
+                    >
+                      <MessageSquare className="h-3.5 w-3.5 text-[#ff6e30]" />
+                      Chat
+                    </button>
+                  </>
+                )}
+              </div>
             </div>
           </div>
         </div>

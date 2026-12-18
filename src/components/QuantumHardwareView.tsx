@@ -9,6 +9,7 @@ import {
   ChevronUp,
   Coins,
   Cpu,
+  Gauge,
   KeyRound,
   Layers,
   Lock,
@@ -50,6 +51,7 @@ import { jepaFunctionBus } from '../engine/jepaFunctionBus';
 import { buildJepaMarketplaceForecast } from '../engine/jepaMarketPredictor';
 import { liveSseClient, useLiveSseClient } from '../engine/liveSseClient';
 import { HardwareFrontierPanel, type FrontierCircuitSource } from './HardwareFrontierPanel';
+import { HardwareBenchmarkSuitePanel } from './HardwareBenchmarkSuitePanel';
 import { QpuPortfolioPanel } from './QpuPortfolioPanel';
 import { QpuCardMarketTelemetry } from './QpuCardMarketTelemetry';
 import { QuantumHeroHeader } from './QuantumHeroHeader';
@@ -271,6 +273,7 @@ export const QuantumHardwareView: React.FC<QuantumHardwareViewProps> = ({
   const [sortMode, setSortMode] = useState<SortMode>('jepa_predicted');
   const [catalogSearch, setCatalogSearch] = useState('');
   const [listQpuModalOpen, setListQpuModalOpen] = useState<boolean>(false);
+  const [hardwareTab, setHardwareTab] = useState<'marketplace' | 'benchmark'>('marketplace');
 
   const [sidebarTab, setSidebarTab] = useState<SidebarDockTab>('cart');
   const [serverJobs, setServerJobs] = useState<ServerQpuJobRecord[]>([]);
@@ -1781,10 +1784,10 @@ export const QuantumHardwareView: React.FC<QuantumHardwareViewProps> = ({
               <>
                 <span className="text-white/20" aria-hidden="true">·</span>
                 <span
-                  className="font-mono text-[11px] text-[#DCE2EE]"
+                  className="font-mono text-[11px] text-[#D6DAE6]"
                   title="Live: status and queue from the provider's own API. Modeled: catalog figures until you connect that provider's API key."
                 >
-                  {liveApiNodeCount > 0 ? `${liveApiNodeCount} live from provider API · rest modeled` : 'Modeled telemetry'}
+                  {liveApiNodeCount > 0 ? `${liveApiNodeCount} live API` : 'Modeled'}
                 </span>
               </>
             )}
@@ -1802,24 +1805,24 @@ export const QuantumHardwareView: React.FC<QuantumHardwareViewProps> = ({
             )}
           </>
         }
-        title="Quantum Compute Marketplace"
-        subtitle="Calibrated superconducting, ion-trap, and neutral-atom processors with live circuit scoring and 75% direct provider settlement."
+        title="Hardware"
+        subtitle="Calibrated superconducting, ion-trap, and neutral-atom QPUs with live circuit scoring."
         actions={
           <>
             <button
               type="button"
               onClick={() => setListQpuModalOpen(true)}
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-white/[0.12] bg-white/[0.04] px-3 text-xs font-medium text-[#E4E6EC] whitespace-nowrap transition-colors hover:border-[#FF4D00]/45 hover:bg-white/[0.08] hover:text-white"
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#181B23]/90 px-3 text-xs font-medium text-[#E4E6EC] whitespace-nowrap transition-colors hover:border-[#FF4D00]/45 hover:bg-[#202430] hover:text-white"
             >
               <Plus className="h-3.5 w-3.5 text-[#FF7A3D]" />
-              <span>List Your QPU</span>
+              <span>List QPU</span>
             </button>
 
             <button
               type="button"
               disabled={probingMesh}
               onClick={() => void handleProbeSelectedMesh()}
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-white/[0.12] bg-white/[0.04] px-3.5 text-xs font-medium text-[#E4E6EC] whitespace-nowrap transition-colors hover:border-white/25 hover:bg-white/[0.08] hover:text-white disabled:opacity-60"
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#181B23]/90 px-3.5 text-xs font-medium text-[#E4E6EC] whitespace-nowrap transition-colors hover:border-white/[0.2] hover:bg-[#202430] hover:text-white disabled:opacity-60"
             >
               <Activity className="h-3.5 w-3.5 text-emerald-400" />
               <span>{probingMesh ? 'Probing…' : 'Probe APIs'}</span>
@@ -1878,15 +1881,76 @@ export const QuantumHardwareView: React.FC<QuantumHardwareViewProps> = ({
             </div>
           </div>
         }
+        extra={
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div
+              role="tablist"
+              aria-label="Quantum Hardware sections"
+              className="no-scrollbar inline-flex items-center gap-1 overflow-x-auto rounded-[10px] border border-white/[0.08] bg-[#0E1016]/90 p-0.5"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={hardwareTab === 'marketplace'}
+                onClick={() => setHardwareTab('marketplace')}
+                className={`inline-flex h-7 items-center gap-1.5 rounded-md px-3 text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
+                  hardwareTab === 'marketplace'
+                    ? 'bg-[#ff4d00] text-white'
+                    : 'text-[#8E93A4] hover:bg-[#1E222D] hover:text-white'
+                }`}
+              >
+                <ShoppingBag className="h-3.5 w-3.5 shrink-0" />
+                <span>Catalog</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={hardwareTab === 'benchmark'}
+                onClick={() => setHardwareTab('benchmark')}
+                className={`inline-flex h-7 items-center gap-1.5 rounded-md px-3 text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
+                  hardwareTab === 'benchmark'
+                    ? 'bg-[#ff4d00] text-white'
+                    : 'text-[#8E93A4] hover:bg-[#1E222D] hover:text-white'
+                }`}
+              >
+                <Gauge className="h-3.5 w-3.5 shrink-0" />
+                <span>Benchmarks</span>
+              </button>
+            </div>
+          </div>
+        }
       />
 
-      {/* ===================================================================== */}
-      {/* QPU CATALOG (8 COLS) + ABOVE-THE-FOLD TABBED CHECKOUT SIDEBAR (4 COLS) */}
-      {/* ===================================================================== */}
-      <div className="grid grid-cols-1 gap-4 sm:gap-5 xl:grid-cols-12">
+      {hardwareTab === 'benchmark' ? (
+        <HardwareBenchmarkSuitePanel
+          systems={QPU_CATALOG_SYSTEMS}
+          selectedIds={selectedIds}
+          maxMeshQpus={allowance.maxMeshQpus}
+          allowRoadmapQpus={allowance.allowRoadmapQpus}
+          onSetSelectedIds={onSetSelectedIds}
+          activeCircuitLabel={activeCircuitSource?.label ?? matchedPreset.name}
+          activeCircuitQasm={activeCircuitSource?.qasm ?? matchedPreset.qasm}
+          activeCircuitProfile={activeCircuitProfile}
+          shots={frontierShots}
+          onChangeShots={setFrontierShots}
+          configuredProviders={configuredProviders}
+          jepaForecast={jepaForecast}
+          isSignedIn={isSignedIn}
+          onOpenAuth={onOpenAuth}
+          onOpenPricing={onOpenPricing}
+          onLaunchCompilerWithSystem={(sys) => handleQuickLaunchSystem(sys, 'compiler')}
+          onRunCalibratedApiJob={handleRunCalibratedMeshDispatch}
+          onDiscussInChat={onDiscussInChat}
+          onShowToast={onShowToast}
+        />
+      ) : (
+        /* ===================================================================== */
+        /* QPU CATALOG (8 COLS) + ABOVE-THE-FOLD TABBED CHECKOUT SIDEBAR (4 COLS) */
+        /* ===================================================================== */
+        <div className="grid grid-cols-1 gap-4 sm:gap-5 xl:grid-cols-12">
         <div className="min-w-0 space-y-3.5 xl:col-span-8">
           {/* Compact Mobile Mesh & Checkout Bar (triggers slide-up checkout sheet on < xl) */}
-          <div className="flex items-center justify-between gap-2.5 rounded-xl border border-white/[0.08] bg-[#13151A] px-3 py-2.5 xl:hidden">
+          <div className="flex items-center justify-between gap-2.5 rounded-xl border border-white/[0.08] bg-[#13151A]/95 px-3 py-2.5 xl:hidden">
             <div className="min-w-0">
               <div className="flex items-center gap-1.5 text-xs font-semibold text-white">
                 <Coins className="h-3.5 w-3.5 shrink-0 text-[#ff6e30]" />
@@ -2377,6 +2441,7 @@ export const QuantumHardwareView: React.FC<QuantumHardwareViewProps> = ({
           </section>
         </aside>
       </div>
+      )}
 
       {/* Mobile & Tablet Slide-Up Mesh & Checkout Sheet */}
       <MobileBottomSheet

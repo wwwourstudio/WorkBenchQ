@@ -69,14 +69,14 @@ export const QuantumHeroHeader: React.FC<QuantumHeroHeaderProps> = ({
   const palette = ACCENT_STYLES[accent];
 
   return (
-    <header className="relative rounded-xl sm:rounded-2xl border border-white/[0.11] bg-gradient-to-br from-[#171B26]/90 via-[#12151E]/92 to-[#0D1017]/95 px-3.5 py-3.5 backdrop-blur-xl shadow-[0_24px_60px_-36px_rgba(0,0,0,0.9),inset_0_1px_0_rgba(255,255,255,0.09)] sm:px-7 sm:py-6">
-      {/* Subtle precision grid, specular top hairline & ambient glow (clipped inside rounded corners) */}
+    <header className="relative rounded-[14px] sm:rounded-[16px] border border-white/[0.085] bg-gradient-to-br from-[#181B23]/95 via-[#13151A]/96 to-[#101218]/98 px-3.5 py-3 backdrop-blur-xl shadow-[0_20px_52px_-34px_rgba(4,5,9,0.92),inset_0_1px_0_rgba(255,255,255,0.065)] sm:px-5 sm:py-4">
+      {/* Subtle precision grid, specular top hairline & ambient glow */}
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit]"
       >
         <div
-          className="absolute inset-0 opacity-[0.18]"
+          className="absolute inset-0 opacity-[0.12]"
           style={{
             backgroundImage:
               'linear-gradient(to right, rgba(255,255,255,0.06) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.06) 1px, transparent 1px)',
@@ -88,31 +88,33 @@ export const QuantumHeroHeader: React.FC<QuantumHeroHeaderProps> = ({
           className={`absolute inset-x-10 top-0 h-px bg-gradient-to-r ${palette.edgeGradient}`}
         />
         <div
-          className="absolute -top-28 right-0 h-56 w-56 sm:h-72 sm:w-72 rounded-full blur-3xl"
+          className="absolute -top-28 right-0 h-52 w-52 sm:h-64 sm:w-64 rounded-full blur-3xl"
           style={palette.primaryStyle}
         />
         <div
-          className="absolute -bottom-32 -left-10 h-48 w-48 sm:h-64 sm:w-64 rounded-full blur-3xl"
+          className="absolute -bottom-32 -left-10 h-44 w-44 sm:h-56 sm:w-56 rounded-full blur-3xl"
           style={palette.secondaryStyle}
         />
       </div>
 
       <div className="relative z-10">
-        <div className="flex flex-col gap-3 sm:gap-4 lg:flex-row lg:items-end lg:justify-between">
-          <div className="min-w-0 space-y-1.5 sm:space-y-2">
+        <div className="flex flex-col gap-2.5 sm:gap-3.5 lg:flex-row lg:items-end lg:justify-between">
+          <div className="min-w-0 space-y-1">
             {meta && (
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] sm:text-[11.5px] tabular-nums text-[#9BA1B0]">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] tabular-nums text-[#8E93A4]">
                 {meta}
               </div>
             )}
 
-            <h1 className="font-display text-[20px] leading-[1.18] font-bold tracking-[-0.025em] text-white text-balance sm:text-[30px] sm:leading-[1.12]">
+            <h1 className="font-display text-[18px] leading-[1.16] font-bold tracking-[-0.025em] text-white text-balance sm:text-[24px] sm:leading-[1.12]">
               {title}
             </h1>
 
-            <p className="max-w-2xl line-clamp-2 sm:line-clamp-none text-[12.5px] sm:text-[13.5px] leading-relaxed text-[#A5ACBC]">
-              {subtitle}
-            </p>
+            {subtitle && (
+              <p className="max-w-2xl line-clamp-2 sm:line-clamp-none text-[12px] sm:text-[13px] leading-snug text-[#949AA9]">
+                {subtitle}
+              </p>
+            )}
           </div>
 
           {actions && (
@@ -123,12 +125,12 @@ export const QuantumHeroHeader: React.FC<QuantumHeroHeaderProps> = ({
         </div>
 
         {footer && (
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 sm:mt-5 sm:gap-3 border-t border-white/[0.08] pt-2.5 sm:pt-3.5">
+          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 sm:mt-3.5 sm:gap-3 border-t border-white/[0.08] pt-2.5 sm:pt-3">
             {footer}
           </div>
         )}
 
-        {extra && <div className="mt-2.5 sm:mt-3.5">{extra}</div>}
+        {extra && <div className="mt-2.5 sm:mt-3">{extra}</div>}
       </div>
     </header>
   );

@@ -441,7 +441,7 @@ export const JepaReleasesView: React.FC<JepaReleasesViewProps> = ({
       : null;
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       <input
         ref={fileInputRef}
         type="file"
@@ -466,7 +466,7 @@ export const JepaReleasesView: React.FC<JepaReleasesViewProps> = ({
               {snapshot.chainValid ? 'SHA-256 Verified' : 'Integrity Warning'}
             </span>
             <span aria-hidden="true" className="text-white/20">·</span>
-            <span className="font-mono text-cyan-300">
+            <span className="font-mono text-[#D6DAE6]">
               {snapshot.totalGenerations} gens
             </span>
             <span aria-hidden="true" className="text-white/20">·</span>
@@ -475,18 +475,18 @@ export const JepaReleasesView: React.FC<JepaReleasesViewProps> = ({
             </span>
           </>
         }
-        title="Releases & Backups"
-        subtitle="Hash-chained snapshots of every autonomous UI/UX, bottleneck, canary, and security policy update."
+        title="Releases"
+        subtitle="Hash-chained snapshots of every autonomous update, canary, and backup."
         actions={
           <>
             <button
               type="button"
               onClick={() => toggleGuide(!guideOpen)}
               aria-expanded={guideOpen}
-              className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border px-3 text-xs font-medium whitespace-nowrap transition-colors ${
+              className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium whitespace-nowrap transition-colors ${
                 guideOpen
                   ? 'border-[#ff4d00]/50 bg-[#ff4d00]/12 text-white'
-                  : 'border-white/[0.12] bg-white/[0.04] text-[#D6DAE6] hover:border-white/25 hover:bg-white/[0.08] hover:text-white'
+                  : 'border-white/[0.1] bg-[#181B23] text-[#D6DAE6] hover:border-white/20 hover:bg-[#1E222D] hover:text-white'
               }`}
             >
               <HelpCircle className="h-3.5 w-3.5 text-[#ff6e30]" />
@@ -512,9 +512,9 @@ export const JepaReleasesView: React.FC<JepaReleasesViewProps> = ({
                   });
                 }
               }}
-              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-white/[0.12] bg-white/[0.04] px-3 text-xs font-medium text-[#D6DAE6] transition-colors hover:border-white/25 hover:bg-white/[0.08] hover:text-white whitespace-nowrap shrink-0"
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#181B23] px-2.5 text-xs font-medium text-[#D6DAE6] transition-colors hover:border-white/20 hover:bg-[#1E222D] hover:text-white whitespace-nowrap shrink-0"
             >
-              <RefreshCw className="h-3.5 w-3.5 text-cyan-300" />
+              <RefreshCw className="h-3.5 w-3.5 text-[#9BA1B0]" />
               <span>Evolve All</span>
             </button>
 
@@ -525,7 +525,7 @@ export const JepaReleasesView: React.FC<JepaReleasesViewProps> = ({
                 aria-expanded={vaultMenuOpen}
                 aria-haspopup="menu"
                 onClick={() => setVaultMenuOpen((v) => !v)}
-                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-white/[0.12] bg-white/[0.04] px-3 text-xs font-medium text-[#D6DAE6] transition-colors hover:border-white/25 hover:bg-white/[0.08] hover:text-white whitespace-nowrap shrink-0"
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#181B23] px-2.5 text-xs font-medium text-[#D6DAE6] transition-colors hover:border-white/20 hover:bg-[#1E222D] hover:text-white whitespace-nowrap shrink-0"
               >
                 <span className={`h-1.5 w-1.5 rounded-full ${snapshot.autoEvolveEnabled ? 'bg-emerald-400' : 'bg-amber-400'}`} />
                 <span>Vault Tools</span>

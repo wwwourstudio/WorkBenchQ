@@ -536,7 +536,7 @@ export const AuditStressView: React.FC<AuditStressViewProps> = ({
       : null;
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       {/* ===================================================================== */}
       {/* BOLD EDITORIAL HERO HEADER & STAGE TABS (matches CompilerQpuView)     */}
       {/* ===================================================================== */}
@@ -557,23 +557,23 @@ export const AuditStressView: React.FC<AuditStressViewProps> = ({
               {leanSuite.ciProvedCount} CI proved · {leanSuite.passedCount}/{leanSuite.totalCount} live
             </span>
             <span aria-hidden="true" className="text-white/20">·</span>
-            <span className="font-mono text-cyan-300">
+            <span className="font-mono text-[#D6DAE6]">
               FQC {deepmindAudit.overallScorePct}%
             </span>
           </>
         }
-        title="Proof, Sweeps & Stress"
-        subtitle="Verify Lean 4 theorems, run 200k adversarial stress & statechain audits, and sweep Q15 envelopes."
+        title="Proofs"
+        subtitle="Verify Lean 4 theorems, adversarial stress audits, and Q15 gate envelopes."
         actions={
           <>
             <button
               type="button"
               onClick={() => toggleGuide(!guideOpen)}
               aria-expanded={guideOpen}
-              className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border px-3 text-xs font-medium whitespace-nowrap transition-colors ${
+              className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium whitespace-nowrap transition-colors ${
                 guideOpen
                   ? 'border-[#ff4d00]/50 bg-[#ff4d00]/12 text-white'
-                  : 'border-white/[0.12] bg-white/[0.04] text-[#D6DAE6] hover:border-white/25 hover:bg-white/[0.08] hover:text-white'
+                  : 'border-white/[0.1] bg-[#181B23] text-[#D6DAE6] hover:border-white/20 hover:bg-[#1E222D] hover:text-white'
               }`}
             >
               <HelpCircle className="h-3.5 w-3.5 text-[#ff6e30]" />
@@ -589,7 +589,7 @@ export const AuditStressView: React.FC<AuditStressViewProps> = ({
               <button
                 type="button"
                 onClick={handleRunLeanAudit}
-                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-[#ff4d00] px-4 text-xs font-semibold text-white whitespace-nowrap shadow-[0_8px_24px_-10px_rgba(255,77,0,0.7)] transition-colors hover:bg-[#ff621f]"
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#ff4d00] px-3.5 text-xs font-semibold text-white whitespace-nowrap transition-colors hover:bg-[#ff621f]"
               >
                 <Play className="h-3.5 w-3.5" />
                 <span>Run Axiom Audit</span>
@@ -603,7 +603,7 @@ export const AuditStressView: React.FC<AuditStressViewProps> = ({
                   setStressMode('monte_carlo');
                   void onRunStressTest();
                 }}
-                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-[#ff4d00] px-4 text-xs font-semibold text-white whitespace-nowrap shadow-[0_8px_24px_-10px_rgba(255,77,0,0.7)] transition-colors hover:bg-[#ff621f] disabled:opacity-60"
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#ff4d00] px-3.5 text-xs font-semibold text-white whitespace-nowrap transition-colors hover:bg-[#ff621f] disabled:opacity-60"
               >
                 <Zap className="h-3.5 w-3.5" />
                 <span>{stressRunning ? `Stress ${stressProgress}%` : 'Run 200k Stress'}</span>
@@ -616,7 +616,7 @@ export const AuditStressView: React.FC<AuditStressViewProps> = ({
             <nav
               role="tablist"
               aria-label="Proof and verification workspaces"
-              className="inline-flex max-w-full items-center gap-1 overflow-x-auto rounded-lg border border-white/[0.08] bg-[#0A0C12]/80 p-1"
+              className="inline-flex max-w-full items-center gap-1 overflow-x-auto rounded-lg border border-white/[0.08] bg-[#0E1016]/95 p-0.5"
             >
               {(
                 [

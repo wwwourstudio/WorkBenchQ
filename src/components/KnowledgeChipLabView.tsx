@@ -5,6 +5,7 @@ import {
   Bookmark,
   BookOpen,
   CheckCircle2,
+  Code2,
   Compass,
   Cpu,
   Download,
@@ -43,6 +44,8 @@ import type { GateEnvelope, WikiDomainId, WikiPaperDoc } from '../types/workbenc
 import { Button, Disclosure, Panel, PanelHeader, Segmented, SliderField, Stat, StatRow } from './neural/NeuralUi';
 import { QuantumHeroHeader } from './QuantumHeroHeader';
 import { StudioExpandableGuide } from './StudioExpandableGuide';
+import { jepaFunctionBus } from '../engine/jepaFunctionBus';
+import { liveSseClient } from '../engine/liveSseClient';
 
 export interface ChipDesignHandoff {
   name: string;
@@ -297,6 +300,45 @@ export const KnowledgeChipLabView: React.FC<KnowledgeChipLabViewProps> = ({
     onShowToast(`Saved "${spec.name}" to local chip vault.`);
   };
 
+  const [dispatchingAudit, setDispatchingAudit] = useState(false);
+
+  const handleQueueChipQir = () => {
+    const qasmSource = synthesizeChipOpenQasm(spec, analysis);
+    jepaFunctionBus.enqueueBatchSubcircuits([
+      {
+        id: `chip_qir_${Date.now().toString(36)}`,
+        label: `Chip: ${spec.name.slice(0, 36)}`,
+        source: 'chip_lab',
+        qasmSource,
+        modality:
+          spec.architecture === 'trapped_ion_qccd'
+            ? 'trapped_ion_32q'
+            : 'superconducting_50q',
+        createdAtMs: Date.now(),
+      },
+    ]);
+    onShowToast(`Queued "${spec.name}" benchmark circuit in Batch QIR+Quil Compiler`);
+  };
+
+  const handleServerLeanChipAudit = async () => {
+    if (dispatchingAudit) return;
+    setDispatchingAudit(true);
+    try {
+      const mission = await liveSseClient.createServerAgentMission({
+        title: `Chip Yield & Crosstalk Proof: ${spec.name.slice(0, 60)}`,
+        domain: analysis.domain,
+        autoRun: true,
+      });
+      onShowToast(
+        mission
+          ? `Server Agent Army ${mission.status} "${mission.theoremName}" (${mission.repairPasses} pass)`
+          : 'Unable to dispatch chip Lean audit.',
+      );
+    } finally {
+      setDispatchingAudit(false);
+    }
+  };
+
   const handleExportQasm = () => {
     const qasm = synthesizeChipOpenQasm(spec, analysis);
     const blob = new Blob([qasm], { type: 'text/plain;charset=utf-8' });
@@ -382,10 +424,27 @@ export const KnowledgeChipLabView: React.FC<KnowledgeChipLabViewProps> = ({
             </span>
           </>
         }
-        title="Quantum & Q15 Chip Design Lab"
-        subtitle="Architect coupler lattices, inspect crosstalk and thermal die maps, auto-tune yield with JEPA priors, and export verified circuits or Lean proofs."
+        title="Chip Lab"
+        subtitle="Design coupler lattices, inspect crosstalk die maps, and auto-tune yield."
         actions={
           <>
+            <button
+              type="button"
+              onClick={handleQueueChipQir}
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-white/[0.11] bg-[#0D0F16]/85 px-3 text-xs font-medium text-[#D6DAE6] whitespace-nowrap transition-colors hover:border-emerald-400/50 hover:text-white"
+            >
+              <Code2 className="h-3.5 w-3.5 text-emerald-400" />
+              <span>Queue QIR+Quil</span>
+            </button>
+            <button
+              type="button"
+              disabled={dispatchingAudit}
+              onClick={() => void handleServerLeanChipAudit()}
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-white/[0.11] bg-[#0D0F16]/85 px-3 text-xs font-medium text-[#D6DAE6] whitespace-nowrap transition-colors hover:border-[#ff4d00]/45 hover:text-white disabled:opacity-45"
+            >
+              <Swords className="h-3.5 w-3.5 text-[#ff6e30]" />
+              <span>{dispatchingAudit ? 'Auditing…' : 'Agent Lean Proof'}</span>
+            </button>
             <button
               type="button"
               onClick={handleSave}

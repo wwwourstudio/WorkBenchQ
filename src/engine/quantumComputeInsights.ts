@@ -7,9 +7,9 @@
  * - buildCircuitStepTrace: replays the circuit column by column through the exact
  *   statevector solver so the Compiler can scrub through intermediate states.
  */
-import type { CircuitGateOp, QpuCatalogSystem, QubitBlochState } from '../types/workbench';
-import { gridToOpenQasm, parseQasmToGrid } from './transpiler';
-import { runQuantumCircuitSolver } from './quantumSolver';
+import type { CircuitGateOp, QpuCatalogSystem, QubitBlochState } from '../types/workbench.ts';
+import { gridToOpenQasm, parseQasmToGrid } from './transpiler.ts';
+import { runQuantumCircuitSolver } from './quantumSolver.ts';
 
 const TWO_QUBIT_KINDS = new Set(['CX', 'CZ', 'SWAP', 'CP', 'Rxx', 'Ryy', 'Rzz']);
 const THREE_QUBIT_KINDS = new Set(['CCX', 'CSWAP']);

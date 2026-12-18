@@ -198,6 +198,9 @@ const JepaInspectorDrawer = lazyWithReload(() =>
 const JepaCommandConsoleModal = lazyWithReload(() =>
   import('./components/JepaCommandConsoleModal').then((m) => ({ default: m.JepaCommandConsoleModal })),
 );
+const ExperimentDossierDrawer = lazyWithReload(() =>
+  import('./components/ExperimentDossierDrawer').then((m) => ({ default: m.ExperimentDossierDrawer })),
+);
 
 /** Verification links bring the user back to this app instead of a bare Firebase page. */
 function verificationActionSettings(): { url: string } | undefined {
@@ -433,8 +436,10 @@ export default function App() {
   const [jepaDrawerModuleId, setJepaDrawerModuleId] = useState<StudioModuleId>('chat');
   const [jepaDrawerInitialTab, setJepaDrawerInitialTab] = useState<JepaInspectorTab>('telemetry');
   const [jepaConsoleOpen, setJepaConsoleOpen] = useState(false);
+  const [dossierDrawerOpen, setDossierDrawerOpen] = useState(false);
   const jepaConsoleMounted = useOpenedOnce(jepaConsoleOpen);
   const jepaDrawerMounted = useOpenedOnce(jepaDrawerOpen);
+  const dossierDrawerMounted = useOpenedOnce(dossierDrawerOpen);
   const [requestedVendorFilter, setRequestedVendorFilter] = useState<{ vendor: string; seq: number } | null>(null);
   const [openListQpuSeq, setOpenListQpuSeq] = useState(0);
   const [auditTabRequest, setAuditTabRequest] = useState<{ tab: AuditSubTab; seq: number } | null>(
@@ -2050,27 +2055,32 @@ export default function App() {
             setAuditTabRequest({ tab: 'stress', seq: Date.now() });
             handleSelectTab('audit');
             const headers = await buildApiHeaders();
-            try {
-              const resp = await fetch('/api/audit/monte-carlo-200k', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json', ...headers },
-                body: JSON.stringify({ trials: 200_000, seed: 2026 }),
-              });
-              if (resp.ok) {
-                const payload = (await resp.json()) as {
-                  monteCarlo?: { i32OverflowCount?: number; ibpSoundnessViolations?: number };
-                  leanNonVacuity?: { passedCount?: number; totalCount?: number };
-                };
-                const ov = payload.monteCarlo?.i32OverflowCount ?? 0;
-                const w = `${payload.leanNonVacuity?.passedCount ?? 8}/${payload.leanNonVacuity?.totalCount ?? 8}`;
-                void simulationStore.runStressTest();
-                return {
-                  summary: `Certified 200k Q15 (${ov} overflows) & Lean 4 NonVacuity ${w}`,
-                  undo: () => handleSelectTab(prevTab),
-                };
+            const hasBearer = Object.keys(headers).some(
+              (k) => k.toLowerCase() === 'authorization' && Boolean(headers[k]),
+            );
+            if (hasBearer) {
+              try {
+                const resp = await fetch('/api/audit/monte-carlo-200k', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json', ...headers },
+                  body: JSON.stringify({ trials: 200_000, seed: 2026 }),
+                });
+                if (resp.ok) {
+                  const payload = (await resp.json()) as {
+                    monteCarlo?: { i32OverflowCount?: number; ibpSoundnessViolations?: number };
+                    leanNonVacuity?: { passedCount?: number; totalCount?: number };
+                  };
+                  const ov = payload.monteCarlo?.i32OverflowCount ?? 0;
+                  const w = `${payload.leanNonVacuity?.passedCount ?? 8}/${payload.leanNonVacuity?.totalCount ?? 8}`;
+                  void simulationStore.runStressTest();
+                  return {
+                    summary: `Certified 200k Q15 (${ov} overflows) & Lean 4 NonVacuity ${w}`,
+                    undo: () => handleSelectTab(prevTab),
+                  };
+                }
+              } catch {
+                // Fall back cleanly to local stress test execution
               }
-            } catch {
-              // Fall back cleanly to local stress test execution
             }
             void simulationStore.runStressTest();
             return {
@@ -2089,14 +2099,18 @@ export default function App() {
                 body: JSON.stringify({
                   tileCount: s.tileCount,
                   partitionCount: 4,
-                  schmidtRankCap: 8,
+                  bondChi: 8,
                 }),
               });
               if (resp.ok) {
-                const payload = (await resp.json()) as { certificateSha256?: string };
+                const payload = (await resp.json()) as {
+                  serverCertificateSha256?: string;
+                  certificateSha256?: string;
+                };
+                const digest = payload.serverCertificateSha256 ?? payload.certificateSha256;
                 return {
-                  summary: payload.certificateSha256
-                    ? `Stitched 4D Hilbert Lattice (cert ${payload.certificateSha256.slice(0, 8)})`
+                  summary: digest
+                    ? `Stitched 4D Hilbert Lattice (cert ${digest.slice(0, 8)})`
                     : 'Stitched 4D Hilbert Space partitions',
                   undo: () => handleSelectTab(prevTab),
                 };
@@ -2134,18 +2148,23 @@ export default function App() {
             simulationStore.setMeshDecoderMode('jepa');
             hilbertJepaController.stabilizeAll();
             const headers = await buildApiHeaders();
-            try {
-              await fetch('/api/mesh/ftqc-verify', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json', ...headers },
-                body: JSON.stringify({
-                  physicalErrorRate: 0.0024,
-                  codeDistance: 7,
-                  decoderMode: 'jepa',
-                }),
-              });
-            } catch {
-              // continue smoothly
+            const hasBearer = Object.keys(headers).some(
+              (k) => k.toLowerCase() === 'authorization' && Boolean(headers[k]),
+            );
+            if (hasBearer) {
+              try {
+                await fetch('/api/mesh/ftqc-verify', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json', ...headers },
+                  body: JSON.stringify({
+                    physicalErrorRate: 0.0024,
+                    codeDistance: 7,
+                    decoderMode: 'jepa',
+                  }),
+                });
+              } catch {
+                // continue smoothly
+              }
             }
             handleSelectTab('mesh');
             return {
@@ -2222,12 +2241,16 @@ export default function App() {
                 body: JSON.stringify({
                   tileCount: s.tileCount,
                   partitionCount: 4,
-                  schmidtRankCap: 8,
+                  bondChi: 8,
                 }),
               });
               if (stitchResp.ok) {
-                const payload = (await stitchResp.json()) as { certificateSha256?: string };
-                cert = payload.certificateSha256?.slice(0, 8) ?? '';
+                const payload = (await stitchResp.json()) as {
+                  serverCertificateSha256?: string;
+                  certificateSha256?: string;
+                };
+                const digest = payload.serverCertificateSha256 ?? payload.certificateSha256;
+                cert = digest?.slice(0, 8) ?? '';
               }
               await fetch('/api/qpu/mesh-select', {
                 method: 'POST',
@@ -2353,7 +2376,7 @@ export default function App() {
         'workspace_hilbert_tick',
       );
       // Strict Free-Will-Only Wire Submission: zero network requests unless an unexpected 3-bit frame was produced
-      if (frame && frame.emittedCount > 0 && firebaseUser && accountVerified) {
+      if (frame && frame.emittedCount > 0) {
         void (async () => {
           try {
             const headers = await buildApiHeaders();
@@ -3643,6 +3666,23 @@ export default function App() {
         onSignOut={() => void handleSignOut()}
         onOpenPricing={() => setPricingOpen(true)}
         onOpenAgentArmy={() => handleOpenKnowledgeStudio({ stage: 'army' })}
+        centerSlot={
+          <GlobalJepaControlStrip
+            variant="inline"
+            onOpenCommandConsole={() => setJepaConsoleOpen(true)}
+            onOpenHilbertInspector={() => {
+              const currentMod: StudioModuleId =
+                activeTab === 'research'
+                  ? 'overview'
+                  : (STUDIO_MODULE_IDS.includes(activeTab as StudioModuleId)
+                      ? (activeTab as StudioModuleId)
+                      : 'chat');
+              openJepaInspector(currentMod, 'hilbert');
+            }}
+            onOpenDossiers={() => setDossierDrawerOpen(true)}
+            onShowToast={showToast}
+          />
+        }
       />
 
       {syncErrorMsg && (
@@ -3697,6 +3737,7 @@ export default function App() {
           }`}
         >
           <GlobalJepaControlStrip
+            className="md:hidden"
             onOpenCommandConsole={() => setJepaConsoleOpen(true)}
             onOpenHilbertInspector={() => {
               const currentMod: StudioModuleId =
@@ -3707,6 +3748,7 @@ export default function App() {
                       : 'chat');
               openJepaInspector(currentMod, 'hilbert');
             }}
+            onOpenDossiers={() => setDossierDrawerOpen(true)}
             onShowToast={showToast}
           />
           <main
@@ -3790,7 +3832,7 @@ export default function App() {
                 onOpenInspector={openJepaInspector}
                 onOpenReleases={() => handleSelectTab('releases')}
               >
-                <Suspense fallback={null}>
+                <Suspense fallback={<PageSkeleton variant="kernels" />}>
                   <KernelsOfTruthView
                     isSignedIn={Boolean(firebaseUser)}
                     displayName={userProfile?.displayName?.trim() || firebaseUser?.displayName?.trim() || null}
@@ -4087,7 +4129,7 @@ export default function App() {
                     onOpenInspector={openJepaInspector}
                     onOpenReleases={() => handleSelectTab('releases')}
                   >
-                    <Suspense fallback={<PageSkeleton variant="audit" />}>
+                    <Suspense fallback={<PageSkeleton variant="releases" inStudioShell />}>
                       <JepaReleasesView
                         onInspectModule={openJepaInspector}
                         onNavigateModule={handleNavigateModule}
@@ -4242,7 +4284,22 @@ export default function App() {
         }}
         onClose={() => setJepaDrawerOpen(false)}
         onOpenReleases={() => handleSelectTab('releases')}
+        onOpenDossiers={() => setDossierDrawerOpen(true)}
       />
+        </Suspense>
+      )}
+
+      {dossierDrawerMounted && (
+        <Suspense fallback={null}>
+          <ExperimentDossierDrawer
+            open={dossierDrawerOpen}
+            activeStudio={activeTab}
+            activeQasm={simulationStore.getState().qasmSource}
+            onClose={() => setDossierDrawerOpen(false)}
+            onReplayQasm={simulationStore.loadQasmToComposer}
+            onNavigateCompiler={() => handleSelectTab('compiler')}
+            onShowToast={showToast}
+          />
         </Suspense>
       )}
     </div>

@@ -12,8 +12,10 @@ import { compileAndAutoRepairLean, detectLakeBinary } from './leanCompilerRepair
 import { searchLocalKnowledgeBm25 } from './localKnowledgeIndex.ts';
 import { searchOpenSources, type OpenSourceHit } from './webSources.ts';
 import {
+  getCallerOwnerKey,
   getFirebaseUser,
   requireFirebaseUser,
+  requireVerifiedUserOrGuestSession,
 } from './firebaseAuth.ts';
 import { hasConfiguredSigningSecret, signSandboxPayload } from './security.ts';
 import {
@@ -41,6 +43,7 @@ const PAYG_PACK_TOKENS: Record<string, number> = {
 };
 
 const verifiedAuth = requireFirebaseUser({ requireVerifiedEmail: true });
+const liveComputeAuth = requireVerifiedUserOrGuestSession();
 
 export function createResearchRouter(
   rootDir: string,
@@ -50,8 +53,8 @@ export function createResearchRouter(
 ): express.Router {
   const router = express.Router();
 
-  router.post('/research', researchRateLimiter, verifiedAuth, async (req, res) => {
-    const ownerKey = getFirebaseUser(res)!.uid;
+  router.post('/research', researchRateLimiter, liveComputeAuth, async (req, res) => {
+    const ownerKey = getCallerOwnerKey(req, res)!;
 
     const body = req.body as {
       prompt?: unknown;
@@ -133,8 +136,8 @@ export function createResearchRouter(
     });
   });
 
-  router.get('/research/:id', researchRateLimiter, verifiedAuth, (req, res) => {
-    const ownerKey = getFirebaseUser(res)!.uid;
+  router.get('/research/:id', researchRateLimiter, liveComputeAuth, (req, res) => {
+    const ownerKey = getCallerOwnerKey(req, res)!;
 
     const interactionId = typeof req.params.id === 'string' ? req.params.id.trim() : '';
     if (!/^[a-zA-Z0-9_.\-]{4,200}$/.test(interactionId)) {
@@ -164,8 +167,8 @@ export function createResearchRouter(
     });
   });
 
-  router.post('/research/followup', researchRateLimiter, verifiedAuth, (req, res) => {
-    const ownerKey = getFirebaseUser(res)!.uid;
+  router.post('/research/followup', researchRateLimiter, liveComputeAuth, (req, res) => {
+    const ownerKey = getCallerOwnerKey(req, res)!;
 
     const body = req.body as {
       question?: unknown;

@@ -411,7 +411,7 @@ export const PresenceCheck: React.FC<PresenceCheckProps> = ({ onDone, onSkip }) 
             aria-label="Your camera preview. It stays on this device."
           />
           {phase === 'starting' && (
-            <div className="absolute inset-0 motion-safe:animate-pulse bg-gradient-to-b from-white/[0.06] to-transparent" />
+            <div className="absolute inset-0 motion-safe:animate-pulse bg-gradient-to-b from-[#181B23]/60 to-transparent" />
           )}
           {phase === 'running' && faceVisible && !calibrating && step !== 'smile' && <DirectionCue step={step} />}
           {phase === 'done' && (

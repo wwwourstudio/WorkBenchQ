@@ -128,6 +128,7 @@ export const ConnectedTopBar: React.FC<{
   onSignOut: () => void;
   onOpenPricing: () => void;
   onOpenAgentArmy?: () => void;
+  centerSlot?: React.ReactNode;
 }> = ({
   onSelectTab,
   activeMesh,
@@ -140,6 +141,7 @@ export const ConnectedTopBar: React.FC<{
   onSignOut,
   onOpenPricing,
   onOpenAgentArmy,
+  centerSlot,
 }) => {
   const localFleetNodes = useSimSelector((s) => s.localFleetNodes);
   const fleetNodes = activeMesh ? meshNodes : localFleetNodes;
@@ -158,6 +160,7 @@ export const ConnectedTopBar: React.FC<{
       onSignOut={onSignOut}
       onOpenPricing={onOpenPricing}
       onOpenAgentArmy={onOpenAgentArmy}
+      centerSlot={centerSlot}
     />
   );
 };
@@ -358,6 +361,11 @@ export const ConnectedViewportTab: React.FC<{
       surpriseFrames: s.surpriseFrames,
       surpriseHistory: s.surpriseHistory,
       dynamicsPredictor: s.dynamicsPredictor,
+      blackHoleLinks: s.blackHoleLinks,
+      hilbertAxis: s.hilbertAxis,
+      hilbertPartitions: s.hilbertPartitions,
+      hilbertBondChi: s.hilbertBondChi,
+      jepaAutopilot: s.jepaAutopilot,
       localFleetNodes: s.localFleetNodes,
     }),
     shallowEqualObject,
@@ -433,6 +441,16 @@ export const ConnectedViewportTab: React.FC<{
             globalFidelityPct: plan.globalFidelityPct,
           })
         }
+        blackHoleLinks={slice.blackHoleLinks}
+        hilbertAxis={slice.hilbertAxis}
+        hilbertPartitions={slice.hilbertPartitions}
+        hilbertBondChi={slice.hilbertBondChi}
+        onChangeHilbertConfig={simulationStore.setHilbertConfig}
+        jepaAutopilot={slice.jepaAutopilot}
+        onSetJepaAutopilotMode={simulationStore.setJepaAutopilotMode}
+        onToggleJepaAutopilotLock={simulationStore.setJepaAutopilotLockedEnvelope}
+        onRunJepaAutopilotCycle={simulationStore.runJepaAutopilotCycle}
+        onUndoJepaAutopilot={simulationStore.undoLastJepaAutopilot}
         connectingWebGpuNode={slice.connectingWebGpuNode}
         universeModel={{
           universe: slice.universe,
@@ -450,6 +468,7 @@ export const ConnectedViewportTab: React.FC<{
           onForgetDynamicsPrior: simulationStore.clearDynamicsPrior,
           onLoadUniverse: (seed) => simulationStore.loadUniverse(seed),
           onRunGym: (opts) => void simulationStore.runUniverseGym(opts),
+          onSyncGym: simulationStore.syncUniverseGymNow,
         }}
         onConnectWebGpuNodeToMesh={async () => {
           await simulationStore.connectWebGpuMeshNodeAndVerify(fleetNodes, {
@@ -953,7 +972,7 @@ export const ConnectedNeuralTab: React.FC<{
   const fleetNodes = activeMesh ? meshNodes : slice.localFleetNodes;
 
   return (
-    <Suspense fallback={<PageSkeleton variant="neural" />}>
+    <Suspense fallback={<PageSkeleton variant="neural" inStudioShell />}>
       <NeuralEngineView
         qasmSource={slice.qasmSource}
         solverResult={slice.solverResult}
@@ -1165,7 +1184,7 @@ export const ConnectedAuditTab: React.FC<{
   );
 
   return (
-    <Suspense fallback={<PageSkeleton variant="audit" />}>
+    <Suspense fallback={<PageSkeleton variant="audit" inStudioShell />}>
       <AuditStressView
         envelope={slice.envelope}
         onUpdateEnvelope={simulationStore.updateEnvelope}
@@ -1247,7 +1266,7 @@ export const ConnectedAccountTab: React.FC<{
   const fleetNodes = props.activeMesh ? props.meshNodes : slice.localFleetNodes;
 
   return (
-    <Suspense fallback={<PageSkeleton variant="default" />}>
+    <Suspense fallback={<PageSkeleton variant="account" />}>
     <AccountSettingsView
       firebaseUser={props.firebaseUser}
       userProfile={props.userProfile}

@@ -504,7 +504,7 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
   };
 
   return (
-    <div className="space-y-4 sm:space-y-6">
+    <div className="space-y-4">
       {/* ================================================================= */}
       {/* UNIFIED QUANTUM HERO HEADER + COLLAPSIBLE WORKFLOW GUIDE           */}
       {/* ================================================================= */}
@@ -526,18 +526,18 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
             </span>
           </>
         }
-        title="Neural Engine & Q15 Flywheel"
-        subtitle="Train on-device Q15 JEPA agents, compact predictable streams at 3-bit spikes, run WGSL contraction passes, and prove bounds live."
+        title="Neural"
+        subtitle="Train Q15 JEPA agents, compact 3-bit spikes, and prove bounds live."
         actions={
           <>
             <button
               type="button"
               onClick={() => toggleGuide(!guideOpen)}
               aria-expanded={guideOpen}
-              className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border px-3 text-xs font-medium whitespace-nowrap transition-colors ${
+              className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium whitespace-nowrap transition-colors ${
                 guideOpen
                   ? 'border-[#ff4d00]/50 bg-[#ff4d00]/12 text-white'
-                  : 'border-white/[0.12] bg-white/[0.04] text-[#D6DAE6] hover:border-white/25 hover:bg-white/[0.08] hover:text-white'
+                  : 'border-white/[0.1] bg-[#181B23] text-[#D6DAE6] hover:border-white/20 hover:bg-[#1E222D] hover:text-white'
               }`}
             >
               <HelpCircle className="h-3.5 w-3.5 text-[#ff6e30]" />
@@ -549,7 +549,7 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
             <button
               type="button"
               onClick={openProofs}
-              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-white/[0.12] bg-white/[0.04] px-3 text-xs font-medium text-[#D6DAE6] whitespace-nowrap transition-colors hover:border-white/25 hover:bg-white/[0.08] hover:text-white shrink-0"
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#181B23] px-2.5 text-xs font-medium text-[#D6DAE6] whitespace-nowrap transition-colors hover:border-white/20 hover:bg-[#1E222D] hover:text-white shrink-0"
             >
               <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
               <span>Proofs</span>
@@ -558,7 +558,7 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
             <button
               type="button"
               onClick={onOpenCompiler}
-              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-[#ff4d00] px-4 text-xs font-semibold text-white whitespace-nowrap shadow-[0_8px_24px_-10px_rgba(255,77,0,0.7)] transition-colors hover:bg-[#ff621f] shrink-0"
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#ff4d00] px-3.5 text-xs font-semibold text-white whitespace-nowrap transition-colors hover:bg-[#ff621f] shrink-0"
             >
               <span>Composer</span>
               <ArrowRight className="h-3.5 w-3.5" />
@@ -571,7 +571,7 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
               role="tablist"
               aria-label="Neural Engine workspaces"
               onKeyDown={handleTabKeyDown}
-              className="no-scrollbar inline-flex max-w-full items-center gap-1 overflow-x-auto rounded-lg border border-white/[0.08] bg-[#0A0C12]/80 p-1"
+              className="no-scrollbar inline-flex max-w-full items-center gap-1 overflow-x-auto rounded-lg border border-white/[0.08] bg-[#0E1016]/95 p-0.5"
             >
               {WORKSPACE_TABS.map((tab) => {
                 const active = activeWorkspace === tab.id;
