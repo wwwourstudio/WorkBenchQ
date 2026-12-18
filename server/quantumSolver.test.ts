@@ -6,8 +6,8 @@ import {
   runIterativeQuantumAmplitudeEstimation,
   runQasmRichardsonZne,
   type ParsedQasmOp,
-} from '../engine/quantumSolver.ts';
-import { computeTwoQubitDensitySummary } from '../engine/transpiler.ts';
+} from '../src/engine/quantumSolver.ts';
+import { computeTwoQubitDensitySummary } from '../src/engine/transpiler.ts';
 
 function buildGhzQasm(n: number): string {
   const lines = ['OPENQASM 3.0;', `qubit[${n}] q;`, 'h q[0];'];

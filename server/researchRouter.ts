@@ -5,13 +5,15 @@ import {
   answerJepaResearchFollowup,
   createJepaResearchSession,
   getJepaResearchSession,
+  issueResearchContextToken,
+  restoreResearchSessionFromToken,
 } from './jepaResearchEngine.ts';
 import { compileAndAutoRepairLean, detectLakeBinary } from './leanCompilerRepair.ts';
 import { searchLocalKnowledgeBm25 } from './localKnowledgeIndex.ts';
 import { searchOpenSources, type OpenSourceHit } from './webSources.ts';
 import {
+  getCallerOwnerKey,
   getFirebaseUser,
-  optionalFirebaseUser,
   requireFirebaseUser,
   requireVerifiedUserOrGuestSession,
 } from './firebaseAuth.ts';
@@ -41,19 +43,7 @@ const PAYG_PACK_TOKENS: Record<string, number> = {
 };
 
 const verifiedAuth = requireFirebaseUser({ requireVerifiedEmail: true });
-const optionalVerifiedAuth = optionalFirebaseUser({ requireVerifiedEmail: true });
 const liveComputeAuth = requireVerifiedUserOrGuestSession();
-
-function resolveResearchOwnerKey(req: express.Request, res: express.Response): string | null {
-  const user = getFirebaseUser(res);
-  if (user) return user.uid;
-  const sessionId = req.header('x-wb-session-id')?.trim() ?? '';
-  if (/^[a-zA-Z0-9_-]{8,64}$/.test(sessionId)) {
-    return `guest:${sessionId}`;
-  }
-  res.status(401).json({ error: 'Sign in or provide a valid session header.' });
-  return null;
-}
 
 export function createResearchRouter(
   rootDir: string,
@@ -63,15 +53,15 @@ export function createResearchRouter(
 ): express.Router {
   const router = express.Router();
 
-  router.post('/research', researchRateLimiter, optionalVerifiedAuth, async (req, res) => {
-    const ownerKey = resolveResearchOwnerKey(req, res);
-    if (!ownerKey) return;
+  router.post('/research', researchRateLimiter, liveComputeAuth, async (req, res) => {
+    const ownerKey = getCallerOwnerKey(req, res)!;
 
     const body = req.body as {
       prompt?: unknown;
       agent?: unknown;
       collaborativePlanning?: unknown;
       previousInteractionId?: unknown;
+      previousContextToken?: unknown;
       toolScope?: unknown;
     };
 
@@ -101,6 +91,11 @@ export function createResearchRouter(
         : 'all';
 
     if (previousInteractionId) {
+      // Another instance, or a restart, may have served the earlier step: the signed context token
+      // puts the session back here.
+      if (!getJepaResearchSession(previousInteractionId)) {
+        restoreResearchSessionFromToken(body?.previousContextToken, ownerKey);
+      }
       const candidatePrior = getJepaResearchSession(previousInteractionId);
       if (!candidatePrior || candidatePrior.sessionOwnerKey !== ownerKey) {
         res.status(404).json({ error: 'Prior JEPA research session not found.' });
@@ -127,6 +122,7 @@ export function createResearchRouter(
 
     res.json({
       interactionId: session.interactionId,
+      contextToken: issueResearchContextToken(session),
       status: session.status,
       agent: session.agent,
       collaborativePlanning: session.collaborativePlanning,
@@ -140,9 +136,8 @@ export function createResearchRouter(
     });
   });
 
-  router.get('/research/:id', researchRateLimiter, optionalVerifiedAuth, (req, res) => {
-    const ownerKey = resolveResearchOwnerKey(req, res);
-    if (!ownerKey) return;
+  router.get('/research/:id', researchRateLimiter, liveComputeAuth, (req, res) => {
+    const ownerKey = getCallerOwnerKey(req, res)!;
 
     const interactionId = typeof req.params.id === 'string' ? req.params.id.trim() : '';
     if (!/^[a-zA-Z0-9_.\-]{4,200}$/.test(interactionId)) {
@@ -172,9 +167,8 @@ export function createResearchRouter(
     });
   });
 
-  router.post('/research/followup', researchRateLimiter, optionalVerifiedAuth, (req, res) => {
-    const ownerKey = resolveResearchOwnerKey(req, res);
-    if (!ownerKey) return;
+  router.post('/research/followup', researchRateLimiter, liveComputeAuth, (req, res) => {
+    const ownerKey = getCallerOwnerKey(req, res)!;
 
     const body = req.body as {
       question?: unknown;
@@ -198,6 +192,9 @@ export function createResearchRouter(
       return;
     }
 
+    if (!getJepaResearchSession(previousInteractionId)) {
+      restoreResearchSessionFromToken((req.body as { contextToken?: unknown } | null)?.contextToken, ownerKey);
+    }
     const reply = answerJepaResearchFollowup({
       previousInteractionId,
       question,
@@ -212,7 +209,7 @@ export function createResearchRouter(
   });
 
   // 100% Local BM25 + Lean AST Wiki Research Endpoint (zero external APIs)
-  router.post('/wiki-research', researchRateLimiter, liveComputeAuth, (req, res) => {
+  router.post('/wiki-research', researchRateLimiter, verifiedAuth, (req, res) => {
     const body = req.body as { topic?: unknown; theoremContext?: unknown };
     const topic = typeof body?.topic === 'string' ? body.topic.trim().slice(0, 600) : '';
     const theoremContext =
@@ -260,7 +257,7 @@ export function createResearchRouter(
     });
   });
 
-  router.get('/lean-graph', researchRateLimiter, liveComputeAuth, (_req, res) => {
+  router.get('/lean-graph', researchRateLimiter, verifiedAuth, (_req, res) => {
     try {
       const graphPath = path.resolve(rootDir, 'artifacts', 'lean_graph.json');
       if (!fs.existsSync(graphPath)) {
@@ -279,7 +276,7 @@ export function createResearchRouter(
     }
   });
 
-  router.post('/lean-compile-repair', researchRateLimiter, liveComputeAuth, (req, res) => {
+  router.post('/lean-compile-repair', researchRateLimiter, verifiedAuth, (req, res) => {
     const body = req.body as Record<string, unknown> | null;
     if (!body || typeof body !== 'object') {
       res.status(400).json({ error: 'Request body must be a JSON object.' });

@@ -7,10 +7,17 @@ import {
   sanitizeCouplingMatrixQ15,
   warmStartCouplingFromUniverseLaws,
   type JepaMpcPlanResult,
-} from '../engine/jepaMpcPlanner.ts';
-import { QPU_SYSTEMS_CATALOG } from '../engine/qpuCatalogAndPricing.ts';
+} from '../src/engine/jepaMpcPlanner.ts';
+import { QPU_CATALOG_SYSTEMS } from '../src/engine/qpuCatalogAndPricing.ts';
 import { compileAndAutoRepairLean } from './leanCompilerRepair.ts';
-import { getFirebaseUser, optionalFirebaseUser } from './firebaseAuth.ts';
+import { getFirebaseUser, optionalFirebaseUser, requireFirebaseUser } from './firebaseAuth.ts';
+import { getIonqStatus, type IonqStatusSnapshot } from './ionqLiveStatus.ts';
+import {
+  getMultiVendorLiveStatus,
+  resolveVendorNodeLiveStatus,
+  type LiveAdapterProviderId,
+  type MultiVendorLiveStatusSnapshot,
+} from './qpuLiveStatusAdapters.ts';
 
 export type LiveSseTopic =
   | 'jepa'
@@ -54,7 +61,7 @@ export interface LiveQpuTelemetryNode {
   name: string;
   qubits: number;
   modality: string;
-  status: 'online' | 'calibrating' | 'degraded';
+  status: 'online' | 'calibrating' | 'degraded' | 'offline';
   twoQubitFidelityPct: number;
   t1Us: number;
   queueDepth: number;
@@ -63,6 +70,10 @@ export interface LiveQpuTelemetryNode {
   willowBelowThreshold: boolean;
   lambdaSuppression: number;
   updatedAtMs: number;
+  /** 'live': status and queue come from the provider's own API; 'modeled': from the catalog. */
+  dataSource: 'live' | 'modeled';
+  /** Present for live nodes: what the provider reported and when. */
+  live?: { provider: string; status: string; averageQueueSeconds: number | null; degraded: boolean; fetchedAtMs: number };
 }
 
 const VALID_TOPICS = new Set<LiveSseTopic>([
@@ -210,33 +221,39 @@ export function resolveGuestOrUserOwnerKey(req: express.Request, res: express.Re
   return `guest_ip_${ipHash}`;
 }
 
-export function computeLiveQpuFleetTelemetry(nowMs = Date.now()): {
+export function computeLiveQpuFleetTelemetry(
+  nowMs = Date.now(),
+  ionq: IonqStatusSnapshot | null = getIonqStatus(),
+  multiVendor: MultiVendorLiveStatusSnapshot | null = getMultiVendorLiveStatus(),
+): {
   nodes: LiveQpuTelemetryNode[];
   topParetoSystemId: string;
   willowActiveCount: number;
+  liveNodeCount: number;
+  modeledNodeCount: number;
   generatedAtMs: number;
 } {
   const phase = Math.floor(nowMs / 4000);
-  const nodes: LiveQpuTelemetryNode[] = QPU_SYSTEMS_CATALOG.slice(0, 18).map((sys, idx) => {
+  const nodes: LiveQpuTelemetryNode[] = QPU_CATALOG_SYSTEMS.slice(0, 18).map((sys, idx) => {
     const deterministicWave = Math.sin(phase * 0.45 + idx * 1.13);
     const isWillow = sys.id.includes('willow');
-    const baseFid = Math.max(90, Math.min(99.95, (1 - sys.twoQubitErrorRate) * 100));
+    const baseFid = Math.max(90, Math.min(99.95, 100 - sys.twoQubitErrorPct));
     const twoQubitFidelityPct = Number(
       Math.max(88, Math.min(99.98, baseFid + deterministicWave * (isWillow ? 0.03 : 0.08))).toFixed(3),
     );
     const t1Us = Number(Math.max(15, sys.t1Us + deterministicWave * (sys.t1Us * 0.025)).toFixed(1));
     const queueDepth = Math.max(0, Math.round((idx % 5) + (deterministicWave > 0.35 ? 2 : 0)));
-    const costPer1kShotsUsd = Number(Math.max(0.05, sys.pricePer1kShotsUsd).toFixed(3));
+    const costPer1kShotsUsd = Number(Math.max(0.05, sys.pricing.per1kShotsUsd).toFixed(3));
     const paretoScore = Number(
       Math.min(100, (twoQubitFidelityPct * 0.72 + Math.min(28, 28 / Math.max(0.4, Math.log10(costPer1kShotsUsd * 10 + 2))))).toFixed(2),
     );
     return {
       systemId: sys.id,
       providerId: sys.providerId,
-      providerName: sys.providerName,
+      providerName: sys.vendorName,
       name: sys.name,
-      qubits: sys.qubits,
-      modality: sys.modality,
+      qubits: sys.physicalQubits,
+      modality: sys.hardwareModality,
       status: deterministicWave < -0.92 && !isWillow ? 'calibrating' : 'online',
       twoQubitFidelityPct,
       t1Us,
@@ -246,14 +263,81 @@ export function computeLiveQpuFleetTelemetry(nowMs = Date.now()): {
       willowBelowThreshold: isWillow,
       lambdaSuppression: isWillow ? Number((2.14 + deterministicWave * 0.04).toFixed(2)) : 1.0,
       updatedAtMs: nowMs,
+      dataSource: 'modeled' as const,
     };
   });
 
+  // Overlay what IonQ's public API reports for its systems: real status, queue and degradation.
+  if (ionq) {
+    for (const node of nodes) {
+      const sys = QPU_CATALOG_SYSTEMS.find((s) => s.id === node.systemId);
+      if (!sys || sys.providerId !== 'ionq') continue;
+      const backendName = String(sys.backendId ?? '').replace(/^ionq\./, '');
+      const live = ionq.backends.get(backendName);
+      if (!live) continue;
+      const available = live.status === 'available' || live.status === 'running';
+      node.status = !available
+        ? live.status === 'calibrating'
+          ? 'calibrating'
+          : 'offline'
+        : live.degraded
+          ? 'degraded'
+          : 'online';
+      if (live.qubits) node.qubits = live.qubits;
+      // Queue depth here is a rough count of waiting jobs: one per ~5 minutes of reported wait.
+      node.queueDepth = live.averageQueueSeconds === null ? node.queueDepth : Math.round(live.averageQueueSeconds / 300);
+      node.dataSource = 'live';
+      node.updatedAtMs = ionq.fetchedAtMs;
+      node.live = {
+        provider: 'IonQ API',
+        status: live.status,
+        averageQueueSeconds: live.averageQueueSeconds,
+        degraded: live.degraded,
+        fetchedAtMs: ionq.fetchedAtMs,
+      };
+    }
+  }
+
+  // Overlay multi-vendor public status feeds (IBM, Rigetti, D-Wave, Quantinuum, AWS Braket, QuEra) when reachable.
+  if (multiVendor && multiVendor.providers.size > 0) {
+    const ADAPTER_KEY_BY_PROVIDER: Record<string, LiveAdapterProviderId> = {
+      ibm: 'ibm',
+      rigetti: 'rigetti',
+      dwave: 'dwave',
+      quantinuum: 'quantinuum',
+      aws_braket: 'aws_braket',
+      quera: 'quera',
+    };
+    for (const node of nodes) {
+      if (node.dataSource === 'live') continue;
+      const sys = QPU_CATALOG_SYSTEMS.find((s) => s.id === node.systemId);
+      if (!sys) continue;
+      const adapterKey = ADAPTER_KEY_BY_PROVIDER[sys.providerId as string] ?? null;
+      if (!adapterKey) continue;
+      const vendor = multiVendor.providers.get(adapterKey);
+      if (!vendor) continue;
+      const resolved = resolveVendorNodeLiveStatus(vendor, node.name, sys.backendId);
+      node.status = resolved.nodeStatus;
+      node.dataSource = 'live';
+      node.updatedAtMs = vendor.fetchedAtMs;
+      node.live = {
+        provider: vendor.providerLabel,
+        status: resolved.rawStatus,
+        averageQueueSeconds: null,
+        degraded: resolved.degraded,
+        fetchedAtMs: vendor.fetchedAtMs,
+      };
+    }
+  }
+
   const sortedPareto = [...nodes].sort((a, b) => b.paretoScore - a.paretoScore);
+  const liveNodeCount = nodes.filter((n) => n.dataSource === 'live').length;
   return {
     nodes,
     topParetoSystemId: sortedPareto[0]?.systemId ?? 'google_willow_105q',
     willowActiveCount: nodes.filter((n) => n.willowBelowThreshold).length,
+    liveNodeCount,
+    modeledNodeCount: nodes.length - liveNodeCount,
     generatedAtMs: nowMs,
   };
 }
@@ -290,6 +374,7 @@ export function createLiveSseAndPlannersSubsystem(
   const broker = new LiveSseBroker();
   const router = express.Router();
   const optAuth = optionalFirebaseUser({ requireVerifiedEmail: false });
+  const verifiedAuth = requireFirebaseUser({ requireVerifiedEmail: true });
 
   let serverCouplingMatrixQ15 = [...INITIAL_COUPLING_MATRIX_Q15];
   let latestMpcPlan: JepaMpcPlanResult = planOptimalJepaMpc({
@@ -301,7 +386,9 @@ export function createLiveSseAndPlannersSubsystem(
     telemetrySignals: { meshDriftPct: 4, crosstalkPct: 8, hilbertFidelityPct: 96.4 },
   });
 
-  // Seed 2 real server-verified Agent Army missions at startup so the live queue is immediately populated
+  // One example mission, compiled by the real Lean path at startup, so the queue shows what a run
+  // looks like. It is owned by 'system' and the UI labels it an example; its JEPA figures are
+  // left at 0 because no JEPA run produced them.
   const now = Date.now();
   const initialVerification = compileAndAutoRepairLean({
     leanSource: buildMissionLeanCandidate('Q15 IBP Contraction Invariant under Willow Surface Code Drift', 'q15_willow_contraction_ibp', 'quantum_control'),
@@ -320,15 +407,15 @@ export function createLiveSseAndPlannersSubsystem(
       prompt: 'Verify saturating Q15 interval bounds hold across Willow 105Q + 72Q surface-code syndrome updates.',
       theoremName: 'q15_willow_contraction_ibp',
       repairPasses: initialVerification.repairIterations,
-      attackedAssumptions: 3,
-      jepaOodBeforeQ15: 412,
-      jepaOodAfterQ15: 118,
+      attackedAssumptions: 0,
+      jepaOodBeforeQ15: 0,
+      jepaOodAfterQ15: 0,
       receiptSha256: crypto
         .createHash('sha256')
         .update(`am_willow_ibp_01:${initialVerification.repairedLeanSource}`)
         .digest('hex'),
       summary: initialVerification.verified
-        ? `Verified in ${initialVerification.repairIterations} repair pass(es); OOD dropped 412 → 118 Q15.`
+        ? `Example: verified in ${initialVerification.repairIterations} repair pass(es) when the server started.`
         : 'Queued for CEGIS Lean 4 verification.',
       createdAtMs: now - 45_000,
       updatedAtMs: now - 15_000,
@@ -356,6 +443,35 @@ export function createLiveSseAndPlannersSubsystem(
       .filter((s): s is LiveSseTopic => VALID_TOPICS.has(s as LiveSseTopic));
     broker.subscribe(req, res, requested.length > 0 ? requested : null);
   });
+
+  const MAX_GYM_OWNERS = 256;
+  interface StoredGymRunSummary {
+    seed: number;
+    code: string;
+    name: string;
+    regime: 'balanced' | 'chaotic' | 'local';
+    ticks: number;
+    heldOut: boolean;
+    startCurvature: number;
+    endCurvature: number;
+    startFlatnessPct: number;
+    endFlatnessPct: number;
+    flatteningPct: number;
+    earlyCurvature?: number;
+    coldEarlyCurvature?: number;
+    transferGainPct?: number;
+  }
+  interface StoredUniverseGymState {
+    ownerKey: string;
+    activeSeed: number | null;
+    runs: StoredGymRunSummary[];
+    links: Array<{ seedA: number; seedB: number; correlation: number; codeA: string; codeB: string }>;
+    dynamicsPrior: { coeffs: number[]; period: number; weight: number } | null;
+    heldOutTransferGainPct: number | null;
+    syncDigestSha256: string;
+    syncedAtMs: number;
+  }
+  const gymStoreByOwner = new Map<string, StoredUniverseGymState>();
 
   // 2. Deterministic Server-Authoritative 8x8 Q15 MPC Planner: POST /api/jepa/plan
   router.post('/jepa/plan', readLimiter, optAuth, (req, res) => {
@@ -402,7 +518,7 @@ export function createLiveSseAndPlannersSubsystem(
       });
     }
 
-    const sig = body?.telemetrySignals && typeof body.telemetrySignals === 'object' ? body.telemetrySignals : {};
+    const sig = body?.telemetrySignals && typeof body?.telemetrySignals === 'object' ? body.telemetrySignals : {};
     const numOpt = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) ? x : undefined);
 
     latestMpcPlan = planOptimalJepaMpc({
@@ -438,6 +554,162 @@ export function createLiveSseAndPlannersSubsystem(
     });
   });
 
+  // 2b. Universe Gym Persistence & Cross-Universe Link Sync (owner-isolated)
+  router.get('/universe-gym/latest', readLimiter, optAuth, (req, res) => {
+    const ownerKey = resolveGuestOrUserOwnerKey(req, res);
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      ok: true,
+      record: gymStoreByOwner.get(ownerKey) ?? null,
+    });
+  });
+
+  router.post('/universe-gym/sync', writeLimiter, optAuth, (req, res) => {
+    const ownerKey = resolveGuestOrUserOwnerKey(req, res);
+    const body = req.body as {
+      activeSeed?: unknown;
+      runs?: unknown;
+      links?: unknown;
+      dynamicsPrior?: { coeffs?: unknown; period?: unknown; weight?: unknown } | null;
+      activeLaws?: {
+        waveFreq?: unknown;
+        phaseRate?: unknown;
+        waveAmp?: unknown;
+        burstMod?: unknown;
+        jitter?: unknown;
+        zGradient?: unknown;
+        coupling?: unknown;
+      } | null;
+    } | null;
+
+    if (!body || typeof body !== 'object') {
+      res.status(400).json({ ok: false, error: 'Missing Universe Gym payload.' });
+      return;
+    }
+
+    const num = (v: unknown, fb = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : fb);
+    const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+    const validRegime = (r: unknown): 'balanced' | 'chaotic' | 'local' =>
+      r === 'chaotic' || r === 'local' ? r : 'balanced';
+
+    const rawRuns = Array.isArray(body.runs) ? body.runs.slice(0, 32) : [];
+    const runs: StoredGymRunSummary[] = rawRuns
+      .filter((r): r is Record<string, unknown> => Boolean(r && typeof r === 'object'))
+      .map((r) => ({
+        seed: Math.trunc(clamp(num(r.seed, 0), 0, 0x7fffffff)),
+        code: typeof r.code === 'string' ? r.code.slice(0, 24) : 'U-000000',
+        name: typeof r.name === 'string' ? r.name.slice(0, 48) : 'Universe',
+        regime: validRegime(r.regime),
+        ticks: Math.trunc(clamp(num(r.ticks, 12), 1, 256)),
+        heldOut: Boolean(r.heldOut),
+        startCurvature: Number(clamp(num(r.startCurvature, 0), 0, 999).toFixed(3)),
+        endCurvature: Number(clamp(num(r.endCurvature, 0), 0, 999).toFixed(3)),
+        startFlatnessPct: Number(clamp(num(r.startFlatnessPct, 0), 0, 100).toFixed(1)),
+        endFlatnessPct: Number(clamp(num(r.endFlatnessPct, 0), 0, 100).toFixed(1)),
+        flatteningPct: Number(clamp(num(r.flatteningPct, 0), -500, 100).toFixed(1)),
+        ...(typeof r.earlyCurvature === 'number' && Number.isFinite(r.earlyCurvature)
+          ? { earlyCurvature: Number(clamp(r.earlyCurvature, 0, 999).toFixed(3)) }
+          : {}),
+        ...(typeof r.coldEarlyCurvature === 'number' && Number.isFinite(r.coldEarlyCurvature)
+          ? { coldEarlyCurvature: Number(clamp(r.coldEarlyCurvature, 0, 999).toFixed(3)) }
+          : {}),
+        ...(typeof r.transferGainPct === 'number' && Number.isFinite(r.transferGainPct)
+          ? { transferGainPct: Number(clamp(r.transferGainPct, -500, 100).toFixed(1)) }
+          : {}),
+      }));
+
+    const rawLinks = Array.isArray(body.links) ? body.links.slice(0, 48) : [];
+    const links = rawLinks
+      .filter((l): l is Record<string, unknown> => Boolean(l && typeof l === 'object'))
+      .map((l) => ({
+        seedA: Math.trunc(clamp(num(l.seedA, 0), 0, 0x7fffffff)),
+        seedB: Math.trunc(clamp(num(l.seedB, 0), 0, 0x7fffffff)),
+        correlation: Number(clamp(num(l.correlation, 0), -1, 1).toFixed(3)),
+        codeA: typeof l.codeA === 'string' ? l.codeA.slice(0, 24) : 'U-000000',
+        codeB: typeof l.codeB === 'string' ? l.codeB.slice(0, 24) : 'U-000000',
+      }));
+
+    let dynamicsPrior: { coeffs: number[]; period: number; weight: number } | null = null;
+    if (body.dynamicsPrior && typeof body.dynamicsPrior === 'object') {
+      const coeffsRaw = Array.isArray(body.dynamicsPrior.coeffs) ? body.dynamicsPrior.coeffs.slice(0, 16) : [];
+      dynamicsPrior = {
+        coeffs: coeffsRaw.map((c) => Number(clamp(num(c, 0), -4, 4).toFixed(4))),
+        period: Math.trunc(clamp(num(body.dynamicsPrior.period, 4), 1, 64)),
+        weight: Number(clamp(num(body.dynamicsPrior.weight, 0.5), 0, 1).toFixed(3)),
+      };
+    }
+
+    if (body.activeLaws && typeof body.activeLaws === 'object') {
+      const u = body.activeLaws;
+      serverCouplingMatrixQ15 = warmStartCouplingFromUniverseLaws(serverCouplingMatrixQ15, {
+        waveFreq: num(u.waveFreq, 0.25),
+        phaseRate: num(u.phaseRate, 0.15),
+        waveAmp: num(u.waveAmp, 420),
+        burstMod: Math.max(1, num(u.burstMod, 5)),
+        jitter: num(u.jitter, 120),
+        zGradient: num(u.zGradient, 140),
+        coupling: num(u.coupling, 0.22),
+      });
+    }
+
+    const heldOutGains = runs
+      .filter((r) => r.heldOut && typeof r.transferGainPct === 'number')
+      .map((r) => r.transferGainPct as number);
+    const heldOutTransferGainPct =
+      heldOutGains.length > 0
+        ? Number((heldOutGains.reduce((a, b) => a + b, 0) / heldOutGains.length).toFixed(1))
+        : null;
+
+    const activeSeed =
+      typeof body.activeSeed === 'number' && Number.isFinite(body.activeSeed)
+        ? Math.trunc(clamp(body.activeSeed, 0, 0x7fffffff))
+        : null;
+
+    const syncedAtMs = Date.now();
+    const syncDigestSha256 = crypto
+      .createHash('sha256')
+      .update(JSON.stringify({ activeSeed, runs: runs.map((r) => [r.seed, r.endCurvature]), links: links.length, dynamicsPrior }))
+      .digest('hex');
+
+    const record: StoredUniverseGymState = {
+      ownerKey,
+      activeSeed,
+      runs,
+      links,
+      dynamicsPrior,
+      heldOutTransferGainPct,
+      syncDigestSha256,
+      syncedAtMs,
+    };
+
+    if (!gymStoreByOwner.has(ownerKey) && gymStoreByOwner.size >= MAX_GYM_OWNERS) {
+      const oldestKey = gymStoreByOwner.keys().next().value;
+      if (oldestKey) gymStoreByOwner.delete(oldestKey);
+    }
+    gymStoreByOwner.set(ownerKey, record);
+
+    broker.publish('jepa', 'jepa:gym_synced', {
+      activeSeed,
+      runCount: runs.length,
+      linkCount: links.length,
+      heldOutTransferGainPct,
+      syncDigestSha256,
+      syncedAtMs,
+    });
+
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      ok: true,
+      activeSeed,
+      runCount: runs.length,
+      linkCount: links.length,
+      heldOutTransferGainPct,
+      syncDigestSha256,
+      syncedAtMs,
+      couplingMatrixQ15: serverCouplingMatrixQ15,
+    });
+  });
+
   // 3. Live QPU Fleet Calibration & Pareto Telemetry: GET /api/qpu/telemetry/live
   router.get('/qpu/telemetry/live', readLimiter, optAuth, (_req, res) => {
     res.setHeader('Cache-Control', 'no-store');
@@ -449,16 +721,18 @@ export function createLiveSseAndPlannersSubsystem(
 
   // 4. Live Server-Backed Agent Army Missions: GET/POST /api/agents/missions
   router.get('/agents/missions', readLimiter, optAuth, (_req, res) => {
+    const user = getFirebaseUser(res);
+    const visible = missions.filter((m) => m.ownerKey === 'system' || (user && m.ownerKey === user.uid));
     res.setHeader('Cache-Control', 'no-store');
     res.json({
       ok: true,
-      missions: missions.slice(0, 40),
-      totalCount: missions.length,
+      missions: visible.slice(0, 40),
+      totalCount: visible.length,
     });
   });
 
-  router.post('/agents/missions', writeLimiter, optAuth, (req, res) => {
-    const ownerKey = resolveGuestOrUserOwnerKey(req, res);
+  router.post('/agents/missions', writeLimiter, verifiedAuth, (req, res) => {
+    const ownerKey = getFirebaseUser(res)!.uid;
     const body = req.body as {
       title?: unknown;
       domain?: unknown;
@@ -538,10 +812,11 @@ export function createLiveSseAndPlannersSubsystem(
     res.status(201).json({ ok: true, mission });
   });
 
-  router.post('/agents/missions/:id/run', writeLimiter, optAuth, (req, res) => {
+  router.post('/agents/missions/:id/run', writeLimiter, verifiedAuth, (req, res) => {
+    const uid = getFirebaseUser(res)!.uid;
     const id = String(req.params.id || '').trim();
     const mission = missions.find((m) => m.id === id);
-    if (!mission) {
+    if (!mission || (mission.ownerKey !== uid && mission.ownerKey !== 'system')) {
       res.status(404).json({ ok: false, error: 'Agent mission not found.' });
       return;
     }

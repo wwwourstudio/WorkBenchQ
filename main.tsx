@@ -1,13 +1,3 @@
-import {createRoot} from 'react-dom/client';
-import App from './App.tsx';
-import {ErrorBoundary} from './components/ErrorBoundary.tsx';
-import './index.css';
-import {installChunkReloadHandler} from './lib/chunkReload.ts';
-
-installChunkReloadHandler();
-
-createRoot(document.getElementById('root')!).render(
-  <ErrorBoundary>
-    <App />
-  </ErrorBoundary>,
-);
+// Compatibility entry: older index.html files load /main.tsx.
+// The app now lives in src/; this forwards to it.
+import './src/main.tsx';

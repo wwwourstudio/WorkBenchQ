@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import type { AddressInfo } from 'node:net';
 import { after, before, describe, test } from 'node:test';
 import express from 'express';
-import { QPU_CATALOG_SYSTEMS } from '../engine/qpuCatalogAndPricing.ts';
+import { QPU_CATALOG_SYSTEMS } from '../src/engine/qpuCatalogAndPricing.ts';
 import {
   applyOwnListingFill,
   buildOrderBook,
@@ -25,7 +25,7 @@ import {
   systemIdForBackend,
   totalAvailable,
   wholesalePer1kCents,
-} from '../engine/qpuMarket.ts';
+} from '../src/engine/qpuMarket.ts';
 import { createQpuMarketRouter } from './qpuMarketRouter.ts';
 
 /**

@@ -13,8 +13,8 @@
     "lean/Library/EmpiricalQuarantine.lean": "8103fed0cb2cd9bbbca464cb7f2b97893d14a7d6cc2e50527d4159b42c3c9456",
     "lean/Library/NonVacuityAudit.lean": "d147e5a06158987e3d8ac4cf7d96fc3a30aa94119e96726b783fe2068ccd83e8",
     "lean/Library/VerifiedCandidates.lean": "814df694f6e49bfac8a7c224f9a5402ea45531d06e912f26ededccfa69e97d7e",
-    "rust/workbench-qpu/shaders/jepa_batch_closed_loop.wgsl": "ed87cc88b7f34accc0e94b40c877881f0432ea17b97d9759d7a9ea426172c6a4",
-    "rust/workbench-qpu/shaders/jepa_batch_closed_loop_portable.wgsl": "dcfb26f19f6998ebe286909cbf546021e66cf6da9d220998b2f48b8df6fde14b"
+    "rust/workbench-qpu/shaders/jepa_batch_closed_loop.wgsl": "a8fe4ab5d52a29c0bb94838ed91d189b8756eb4fab35388a62bc29864451d817",
+    "rust/workbench-qpu/shaders/jepa_batch_closed_loop_portable.wgsl": "f805c988089f310841040c23c996bc6943ef1ee8629278e2903866ed5636e475"
   },
   "published_window_signer_pubkey_hex": "93dd44b91a93e8e9c2f4e775f4dbdd77d9577144c8eb37580f19df673ce219d0",
   "schema_version": "manifest_lock_v1",
@@ -65,8 +65,8 @@
     "Library.VerifiedCandidates.q15_corner_extremes_bounded": "cbd1e3ca494869b764f4002a83fdad5c48d98c1ec84e79262d4b92cae8cda5d1"
   },
   "stage2_wgsl_and_q15_hashes": {
-    "jepa_batch_closed_loop.wgsl": "ed87cc88b7f34accc0e94b40c877881f0432ea17b97d9759d7a9ea426172c6a4",
-    "jepa_batch_closed_loop_portable.wgsl": "dcfb26f19f6998ebe286909cbf546021e66cf6da9d220998b2f48b8df6fde14b",
+    "jepa_batch_closed_loop.wgsl": "a8fe4ab5d52a29c0bb94838ed91d189b8756eb4fab35388a62bc29864451d817",
+    "jepa_batch_closed_loop_portable.wgsl": "f805c988089f310841040c23c996bc6943ef1ee8629278e2903866ed5636e475",
     "q15_i16_le_v1.bin": "a7d2cb1e8b3af47429f1dc3404749ea862b7ea83903a8a0e0e481cf92db130d9"
   },
   "stage3_jepa_agent_hashes": {

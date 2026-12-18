@@ -8,11 +8,11 @@ import {
   createDefaultEnvelope,
   evaluateLeanVerificationSuite,
   verifyLeanNonVacuityWitnesses,
-} from '../engine/leanSpecs';
+} from '../src/engine/leanSpecs.ts';
 import {
   DEFAULT_WEIGHTS_Q15,
   runMonteCarloStressAsync,
-} from '../engine/stressAndChain';
+} from '../src/engine/stressAndChain.ts';
 import {
   buildMeshWillowBatchQasmScripts,
   createGoogleWillowFleetNodes,
@@ -20,20 +20,20 @@ import {
   createStarterOnlineClusterNodes,
   syncSupercomputerWithFleet,
   WGSL_MESH_SUPERQPU_JEPA_KERNEL,
-} from '../engine/meshSupercomputerEngine';
+} from '../src/engine/meshSupercomputerEngine.ts';
 import {
   type BatchTranspileJob,
   compileBatchJobDualTarget,
   detectQasmDialect,
   filterBatchTranspileJobs,
-} from '../engine/batchTranspilerEngine';
+} from '../src/engine/batchTranspilerEngine.ts';
 import {
   buildSyntheticTiles,
   HybridGaterEngine,
   WGSL_LEAP_GATER,
-} from '../engine/hybridEngine';
-import { createInitialJepaState } from '../engine/jepaEngine';
-import { QUANTUM_CIRCUIT_PRESETS, runQuantumCircuitSolver } from '../engine/quantumSolver';
+} from '../src/engine/hybridEngine.ts';
+import { createInitialJepaState } from '../src/engine/jepaEngine.ts';
+import { QUANTUM_CIRCUIT_PRESETS, runQuantumCircuitSolver } from '../src/engine/quantumSolver.ts';
 
 test('1. Heavy-Tail 200,000 Monte Carlo Q15 Drift Audit completes with 0 i32 overflows and 0 IBP violations', async () => {
   const env = createDefaultEnvelope();

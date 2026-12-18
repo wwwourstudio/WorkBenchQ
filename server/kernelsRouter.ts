@@ -15,10 +15,8 @@ import crypto from 'crypto';
 import express from 'express';
 import fs from 'fs';
 import path from 'path';
-import { ZEPTO_WINDOW, receiptField, type ZeptoEnvelope   /** Called on every kernel mutation so the live SSE bus pushes updates across all sessions. */
-  onBroadcast?: (evt: { kind: 'created' | 'hunted' | 'solved' | 'credit' | 'bounty'; kernel: PublicKernel }) => void;
-} from '../engine/zeptoWire.ts';
-import { NO_PAYMENT } from '../engine/paymentsCore.ts';
+import { ZEPTO_WINDOW, receiptField, type ZeptoEnvelope } from '../src/engine/zeptoWire.ts';
+import { NO_PAYMENT } from '../src/engine/paymentsCore.ts';
 import {
   checkKernelProposal,
   cleanKernelText as cleanText,
@@ -34,8 +32,8 @@ import {
   type KernelLicense,
   type KernelTarget,
   type PublicKernel,
-} from '../engine/kernelsOfTruth.ts';
-import type { ZeptoProver } from './zeptoProver.ts';
+} from '../src/engine/kernelsOfTruth.ts';
+import { intArray, parseEnvelope, type ZeptoProver } from './zeptoProver.ts';
 
 /** A kernel as stored: the public view plus private fields that never leave the server. */
 export interface StoredKernel extends PublicKernel {
@@ -50,7 +48,8 @@ export interface StoredKernel extends PublicKernel {
 }
 
 export interface KernelStore {
-  list(): Promise<StoredKernel[]>;
+  /** `fresh` skips any read cache (use it before a state change that depends on the list). */
+  list(options?: { fresh?: boolean }): Promise<StoredKernel[]>;
   get(id: string): Promise<StoredKernel | null>;
   put(k: StoredKernel): Promise<void>;
 }
@@ -222,14 +221,7 @@ export function createMemoryKernelStore(initial: StoredKernel[] = [], filePath?:
   };
 }
 
-const intArray = (x: unknown, max: number): x is number[] =>
-  Array.isArray(x) && x.length <= max && x.every((v) => Number.isInteger(v));
 
-function parseEnvelope(x: unknown): ZeptoEnvelope | null {
-  const e = x as Partial<ZeptoEnvelope> | null;
-  if (!e || !Number.isInteger(e.maxDeltaQ15) || !Number.isInteger(e.epsQ15)) return null;
-  return { maxDeltaQ15: e.maxDeltaQ15 as number, epsQ15: e.epsQ15 as number };
-}
 
 export function createKernelsRouter(opts: KernelsRouterOptions): express.Router {
   const { store, verifier, identify, limiter } = opts;
@@ -375,7 +367,7 @@ export function createKernelsRouter(opts: KernelsRouterOptions): express.Router 
       return;
     }
     const digest = sha256(JSON.stringify(publicSignals));
-    const all = await store.list();
+    const all = await store.list({ fresh: true });
     if (all.some((k) => k.receiptDigest === digest)) {
       res.status(409).json({ error: 'This receipt already solved a kernel.' });
       return;

@@ -1,4 +1,4 @@
-import { requireVerifiedUserOrGuestSession } from './firebaseAuth.ts';
+import { optionalFirebaseUser, requireFirebaseUser } from './firebaseAuth.ts';
 import express from 'express';
 import type { NextFunction, Request, Response, Router } from 'express';
 import crypto from 'crypto';
@@ -8,9 +8,9 @@ import type {
   BackendEvolutionSnapshot,
   BackendReleaseEntry,
   JepaFixCategory,
-} from '../types/workbench.ts';
+} from '../src/types/workbench.ts';
 
-import { mulQ15, Q15_MAX, quantizeQ15 } from '../engine/q15.ts';
+import { mulQ15, Q15_MAX, quantizeQ15 } from '../src/engine/q15.ts';
 const RING_SIZE = 64;
 const MAX_SERVER_CHANGES = 40;
 
@@ -66,8 +66,8 @@ const DOMAIN_CONFIGS: Array<{
   },
   {
     domainId: 'api_lean',
-    label: 'Lean Compiler & Graph API',
-    routePattern: '/api/lean-compile-repair, /api/lean-graph',
+    label: 'Lean Compiler, Audit & Graph API',
+    routePattern: '/api/lean-compile-repair, /api/lean-graph, /api/audit/*',
     isStreamingSse: false,
     defaultCacheTtlMs: 6000,
     immutableSecurityFloor: 'Metaprogramming/IO AST blocklist + 0o600 wx temp sandbox (immutable)',
@@ -82,8 +82,8 @@ const DOMAIN_CONFIGS: Array<{
   },
   {
     domainId: 'api_jepa_shard',
-    label: 'JEPA Shard & Manifest API',
-    routePattern: '/api/jepa-shard, /api/manifest-lock',
+    label: 'JEPA Shard, Planner & Manifest API',
+    routePattern: '/api/jepa-shard*, /api/jepa/plan, /api/manifest-lock',
     isStreamingSse: false,
     defaultCacheTtlMs: 8000,
     immutableSecurityFloor: '180 req/min limiter + read-only shard allowlist (immutable)',
@@ -148,7 +148,11 @@ function classifyRouteToDomain(urlPath: string): BackendApiDomainId | null {
   if (urlPath.startsWith('/api/research') || urlPath.startsWith('/api/wiki-research')) {
     return 'api_research';
   }
-  if (urlPath.startsWith('/api/lean-compile-repair') || urlPath.startsWith('/api/lean-graph')) {
+  if (
+    urlPath.startsWith('/api/lean-compile-repair') ||
+    urlPath.startsWith('/api/lean-graph') ||
+    urlPath.startsWith('/api/audit')
+  ) {
     return 'api_lean';
   }
   if (urlPath.startsWith('/api/qpu/market')) {
@@ -157,7 +161,11 @@ function classifyRouteToDomain(urlPath: string): BackendApiDomainId | null {
   if (urlPath.startsWith('/api/qpu')) {
     return 'api_qpu';
   }
-  if (urlPath.startsWith('/api/jepa-shard') || urlPath.startsWith('/api/manifest-lock')) {
+  if (
+    urlPath.startsWith('/api/jepa-shard') ||
+    urlPath.startsWith('/api/jepa/plan') ||
+    urlPath.startsWith('/api/manifest-lock')
+  ) {
     return 'api_jepa_shard';
   }
   if (urlPath.startsWith('/api/zepto') || urlPath.startsWith('/api/kernels')) {
@@ -495,7 +503,8 @@ export function createJepaEvolutionSubsystem(
   router: Router;
 } {
   const engine = new ServerJepaEvolutionEngine();
-  const liveAccess = requireVerifiedUserOrGuestSession();
+  const verifiedAuth = requireFirebaseUser({ requireVerifiedEmail: true });
+  const optAuth = optionalFirebaseUser({ requireVerifiedEmail: false });
 
   const telemetryMiddleware = (req: Request, res: Response, next: NextFunction) => {
     const urlPath = req.path || req.originalUrl || '';
@@ -535,13 +544,13 @@ export function createJepaEvolutionSubsystem(
 
   const router = express.Router();
 
-  router.get('/telemetry', readLimiter, liveAccess, (_req, res) => {
+  router.get('/telemetry', readLimiter, verifiedAuth, (_req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     res.json(engine.getSnapshot());
   });
 
   // Server evaluates strictly from observed telemetry (client cannot pass custom policy overrides).
-  router.post('/cycle', cycleLimiter, liveAccess, (_req, res) => {
+  router.post('/cycle', cycleLimiter, verifiedAuth, (_req, res) => {
     const snapshot = engine.evaluateAll(true);
     onBroadcast?.('jepa:evolution', {
       totalRequestsObserved: snapshot.totalRequestsObserved,
@@ -555,7 +564,7 @@ export function createJepaEvolutionSubsystem(
 
   // Strict Free-Will-Only Zeptoverse 3-bit submission gate:
   // Rejects zero-delta / silent payloads (code 0); accepts only verified unexpected moves (codes 1..7).
-  router.post('/freewill', cycleLimiter, (req, res) => {
+  router.post('/freewill', cycleLimiter, verifiedAuth, (req, res) => {
     const body = req.body as {
       seq?: unknown;
       epsQ15?: unknown;
@@ -641,7 +650,7 @@ export function createJepaEvolutionSubsystem(
   });
 
   // Bidirectional frontend JEPA Function Bus <-> Backend Evolution Engine sync
-  router.post('/sync', readLimiter, (req, res) => {
+  router.post('/sync', readLimiter, optAuth, (req, res) => {
     const body = req.body as {
       activeModuleId?: unknown;
       totalInvocations?: unknown;
@@ -666,6 +675,13 @@ export function createJepaEvolutionSubsystem(
       .digest('hex');
 
     const snapshot = engine.getSnapshot();
+    onBroadcast?.('jepa:evolution', {
+      totalRequestsObserved: snapshot.totalRequestsObserved,
+      domainCount: snapshot.domains.length,
+      recentChangesCount: snapshot.recentChanges.length,
+      syncDigestSha256: syncDigest,
+      evaluatedAtMs: snapshot.evaluatedAtMs,
+    });
     res.setHeader('Cache-Control', 'no-store');
     res.json({
       ok: true,

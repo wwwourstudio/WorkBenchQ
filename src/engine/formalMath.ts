@@ -1,4 +1,4 @@
-import {
+import type {
   ConnectedChainResult,
   DispatchJournalEntry,
   DispatchRiskAssessment,
@@ -9,8 +9,9 @@ import {
   ReggeCurvatureReport,
   TileFrame4D,
   ZeroFluxReport,
-} from '../types/workbench';
-import { clampQ15, mixU32, mulQ15, Q15_MAX, Q15_MIN, sigmoidQ15 } from './hybridEngine';
+} from '../types/workbench.ts';
+import { clampQ15, mixU32, mulQ15, Q15_MAX, Q15_MIN, sigmoidQ15 } from './hybridEngine.ts';
+import { computeSurpriseField } from './surpriseSpacetime.ts';
 
 function encodeUleb128(value: number): number[] {
   const out: number[] = [];
@@ -123,13 +124,35 @@ let cachedWasmCheck: {
   magicHex: string;
   clampParity: boolean;
   mulParity: boolean;
+  source?: 'rust_wasm32' | 'embedded_zvm1';
 } | null = null;
+
+async function loadWorkbenchWasmBytes(): Promise<{
+  bytes: Uint8Array;
+  source: 'rust_wasm32' | 'embedded_zvm1';
+}> {
+  if (typeof window !== 'undefined' && typeof fetch === 'function') {
+    try {
+      const res = await fetch('/wasm/workbench_qpu.wasm');
+      if (res.ok) {
+        const buf = await res.arrayBuffer();
+        if (buf.byteLength >= 8) {
+          return { bytes: new Uint8Array(buf), source: 'rust_wasm32' };
+        }
+      }
+    } catch {
+      // Fall back to embedded ZVM1 binary if /wasm/workbench_qpu.wasm is not served
+    }
+  }
+  return { bytes: new Uint8Array(WORKBENCH_WASM_BYTES), source: 'embedded_zvm1' };
+}
 
 export async function verifyWasmCoreParity(): Promise<{
   ready: boolean;
   magicHex: string;
   clampParity: boolean;
   mulParity: boolean;
+  source?: 'rust_wasm32' | 'embedded_zvm1';
 }> {
   if (cachedWasmCheck) return cachedWasmCheck;
   try {
@@ -137,8 +160,8 @@ export async function verifyWasmCoreParity(): Promise<{
       cachedWasmCheck = { ready: false, magicHex: '00000000', clampParity: false, mulParity: false };
       return cachedWasmCheck;
     }
-    const wasmBytes = new Uint8Array(WORKBENCH_WASM_BYTES);
-    const wasmModule = await WebAssembly.compile(wasmBytes);
+    const { bytes: wasmBytes, source } = await loadWorkbenchWasmBytes();
+    const wasmModule = await WebAssembly.compile(new Uint8Array(wasmBytes));
     const wasmInstance = await WebAssembly.instantiate(wasmModule);
     const exports = wasmInstance.exports as {
       wb_zvm1_magic?: () => number;
@@ -168,6 +191,7 @@ export async function verifyWasmCoreParity(): Promise<{
       magicHex: `0x${magic.toString(16).toUpperCase().padStart(8, '0')}`,
       clampParity,
       mulParity,
+      source,
     };
     return cachedWasmCheck;
   } catch {
@@ -340,47 +364,38 @@ export function computeLocalKummerWitnesses(digestHex: string): Array<{
 }
 
 /**
- * QuantumTrussSpacetime `QTS.lean` Discrete Regge Ricci Curvature + Zeno Horizon Check.
+ * Surprise Spacetime curvature (formerly a fixed-constant Regge estimate).
+ *
+ * Curvature now comes from the world model's real prediction error: each link between spatial
+ * neighbours carries the mean surprise |actual - pred| / ε of its two tiles, over the whole lattice.
+ * A lattice the model predicts well is flat; training the predictor flattens it. Links touching
+ * anchor tiles keep the "wormhole" label for the overlay, with no extra curvature added.
+ * The Zeno horizon check is unchanged.
  */
 export function computeReggeCurvature(
   tiles: TileFrame4D[],
   anchorTileIds: number[],
   cycleNs: number,
+  epsQ15 = 96,
 ): ReggeCurvatureReport {
-  const anchorSet = new Set(anchorTileIds);
-  const strutRicciValues: ReggeCurvatureReport['strutRicciValues'] = [];
-  let actionSum = 0;
-  let maxCurved = 0;
-
-  const limit = Math.min(tiles.length, 32);
-  for (let i = 0; i < limit; i++) {
-    const a = tiles[i];
-    const b = tiles[(i + 1) % tiles.length];
-    const isWormhole = anchorSet.has(a.tileId) || anchorSet.has(b.tileId);
-    const errDelta = Math.abs(a.actualQ15 - b.actualQ15) / 32768;
-    const areaP = isWormhole ? 0.42 : 1.0;
-    const deficit = (isWormhole ? 0.38 : 0.09) + errDelta * 1.15;
-    const ricci = (2 * deficit) / areaP;
-    actionSum += areaP * ricci;
-    if (ricci > maxCurved) maxCurved = ricci;
-    if (i < 16) {
-      strutRicciValues.push({
-        tileA: a.tileId,
-        tileB: b.tileId,
-        kind: isWormhole ? 'wormhole' : 'regular',
-        ricci: Number(ricci.toFixed(3)),
-      });
-    }
-  }
-
+  const field = computeSurpriseField(tiles, anchorTileIds, epsQ15);
   const zenoHorizonBoundNs = 1000; // 1 us cycle floor * 2 factor
   return {
-    totalAction: Number(actionSum.toFixed(3)),
-    meanRicciScalar: Number((actionSum / Math.max(1, limit)).toFixed(3)),
-    maxCurvatureCurvedLink: Number(maxCurved.toFixed(3)),
+    totalAction: field.totalAction,
+    meanRicciScalar: field.meanCurvature,
+    maxCurvatureCurvedLink: field.maxCurvature,
     zenoHorizonBoundNs,
     zenoAdmissible: cycleNs < zenoHorizonBoundNs * 2,
-    strutRicciValues,
+    strutRicciValues: field.links.map((l) => ({
+      tileA: l.tileA,
+      tileB: l.tileB,
+      kind: l.kind,
+      ricci: l.curvature,
+    })),
+    flatnessPct: field.flatnessPct,
+    linkCount: field.linkCount,
+    meanSurpriseQ15: field.meanSurpriseQ15,
+    hotspots: field.hotspots,
   };
 }
 

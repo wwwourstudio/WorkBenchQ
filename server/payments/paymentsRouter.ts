@@ -7,8 +7,8 @@
  */
 import crypto from 'crypto';
 import express from 'express';
-import { PLATFORM_FEE_BPS, PAYMENT_PROCESSOR_NAME } from '../../engine/paymentsCore.ts';
-import type { BillingCycle, SubscriptionTier } from '../../types/workbench.ts';
+import { PLATFORM_FEE_BPS, PAYMENT_PROCESSOR_NAME } from '../../src/engine/paymentsCore.ts';
+import type { BillingCycle, SubscriptionTier } from '../../src/types/workbench.ts';
 import { PayPalError, type PayPalClient } from './paypalClient.ts';
 import { PaymentError, type PaymentsService, type Purpose } from './service.ts';
 

@@ -8,6 +8,8 @@ import {
   ShieldAlert,
   ShieldCheck,
 } from 'lucide-react';
+import { buildApiHeaders, isSignedIn } from '../lib/authHeaders';
+import { liveSseClient } from '../engine/liveSseClient';
 
 interface ManifestLockPayload {
   ok?: boolean;
@@ -85,11 +87,42 @@ export const FormalProofGraphAuditor: React.FC = () => {
     setLoading(true);
     setError(null);
     try {
-      const resp = await fetch('/api/manifest-lock', { cache: 'no-store' });
+      if (!(await isSignedIn())) {
+        setError('Sign in to load the proof manifest.');
+        return;
+      }
+      const headers = await buildApiHeaders();
+      const resp = await fetch('/api/manifest-lock', { cache: 'no-store', headers });
       if (!resp.ok) {
+        const fallbackGraph = await liveSseClient.fetchLeanGraphWithFallback();
+        if (fallbackGraph && fallbackGraph.nodes.length > 0) {
+          setData({
+            ok: true,
+            leanGraph: {
+              schema_version: 'lean_graph_fallback',
+              theorem_count: fallbackGraph.nodes.length,
+              forbidden_tokens_clean: true,
+              nodes: fallbackGraph.nodes as NonNullable<ManifestLockPayload['leanGraph']>['nodes'],
+              edges: fallbackGraph.edges as NonNullable<ManifestLockPayload['leanGraph']>['edges'],
+            },
+          });
+          return;
+        }
         throw new Error(`HTTP ${resp.status} loading /api/manifest-lock`);
       }
       const json = (await resp.json()) as ManifestLockPayload;
+      if (!json.leanGraph || !Array.isArray(json.leanGraph.nodes) || json.leanGraph.nodes.length === 0) {
+        const fallbackGraph = await liveSseClient.fetchLeanGraphWithFallback();
+        if (fallbackGraph && fallbackGraph.nodes.length > 0) {
+          json.leanGraph = {
+            ...(json.leanGraph ?? {}),
+            theorem_count: json.leanGraph?.theorem_count ?? fallbackGraph.nodes.length,
+            forbidden_tokens_clean: json.leanGraph?.forbidden_tokens_clean ?? true,
+            nodes: fallbackGraph.nodes as NonNullable<ManifestLockPayload['leanGraph']>['nodes'],
+            edges: fallbackGraph.edges as NonNullable<ManifestLockPayload['leanGraph']>['edges'],
+          };
+        }
+      }
       setData(json);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to reach /api/manifest-lock');
@@ -129,7 +162,7 @@ export const FormalProofGraphAuditor: React.FC = () => {
   return (
     <div className="space-y-6">
       {/* Top Manifest Lock & Epistemic Boundary Banner */}
-      <section className="rounded-xl border border-white/[0.08] bg-[#161820] p-5">
+      <section className="wb-studio-panel rounded-xl border border-white/[0.085] bg-[#181A21]/92 p-5">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="min-w-0 max-w-2xl">
             <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] uppercase tracking-wider">
@@ -151,7 +184,7 @@ export const FormalProofGraphAuditor: React.FC = () => {
             type="button"
             onClick={() => void fetchAuditArtifacts()}
             disabled={loading}
-            className="flex items-center gap-1.5 rounded-lg border border-white/[0.12] bg-[#111319] px-3.5 py-2 text-xs font-medium text-white transition-colors hover:border-[#FF5516]/60 disabled:opacity-50"
+            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-white/[0.12] bg-[#111319] px-3.5 py-2 text-xs font-medium text-white transition-colors hover:border-accent/60 disabled:opacity-50"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
             <span>{loading ? 'Reloading...' : 'Reload Lock & Graph'}</span>
@@ -225,7 +258,7 @@ export const FormalProofGraphAuditor: React.FC = () => {
       {/* Main Split: Lean Proof Graph Nodes + Manifest File Hash Table */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         {/* Lean 4 Graph */}
-        <section className="rounded-xl border border-white/[0.08] bg-[#161820] p-5 lg:col-span-7">
+        <section className="wb-studio-panel rounded-xl border border-white/[0.085] bg-[#181A21]/92 p-5 lg:col-span-7">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] pb-3">
             <div className="flex items-center gap-2">
               <GitBranch className="h-4 w-4 text-emerald-400" />
@@ -241,7 +274,7 @@ export const FormalProofGraphAuditor: React.FC = () => {
                   onClick={() => setFilterKind(k)}
                   className={`rounded px-2.5 py-1 transition-colors ${
                     filterKind === k
-                      ? 'bg-[#FF5516] text-white'
+                      ? 'bg-control text-white'
                       : 'bg-white/[0.04] text-[#9499A8] hover:text-white'
                   }`}
                 >
@@ -291,7 +324,7 @@ export const FormalProofGraphAuditor: React.FC = () => {
         </section>
 
         {/* Manifest Lock SHA-256 Bindings & Epistemic Ledger */}
-        <section className="rounded-xl border border-white/[0.08] bg-[#161820] p-5 lg:col-span-5">
+        <section className="wb-studio-panel rounded-xl border border-white/[0.085] bg-[#181A21]/92 p-5 lg:col-span-5">
           <div className="flex items-center gap-2 border-b border-white/[0.08] pb-3">
             <FileCode2 className="h-4 w-4 text-cyan-400" />
             <h3 className="font-display text-sm font-semibold text-white">

@@ -2,10 +2,10 @@ import crypto from 'crypto';
 import express from 'express';
 import fs from 'fs';
 import path from 'path';
-import { getCallerOwnerKey, requireVerifiedUserOrGuestSession } from './firebaseAuth.ts';
+import { getFirebaseUser, requireFirebaseUser } from './firebaseAuth.ts';
 import { applyScopedCors } from './security.ts';
 import { getPublishedWindowSigner, signSealedWindow } from './ed25519Chain.ts';
-import { jepaBatchClosedLoopCpu } from '../engine/q15.ts';
+import { jepaBatchClosedLoopCpu } from '../src/engine/q15.ts';
 
 const SHARD_MAX_DOMAINS = 1024;
 const SHARD_GENESIS_HASH = '0'.repeat(64);
@@ -20,13 +20,20 @@ export function createJepaShardRouter(
     { lastNonce: number; lastWindowHash: string; subEpsAccum: number[] }
   >();
 
+  // Artifacts are read on every manifest-lock request; keep the parsed JSON until the file changes.
+  const jsonCache = new Map<string, { mtimeMs: number; size: number; value: unknown }>();
   const readJsonIfExists = (relPath: string): unknown => {
     try {
       const baseDir = path.resolve(rootDir);
       const fullPath = path.resolve(baseDir, relPath);
       if (!fullPath.startsWith(baseDir + path.sep)) return null;
-      if (!fs.existsSync(fullPath)) return null;
-      return JSON.parse(fs.readFileSync(fullPath, 'utf-8'));
+      const stat = fs.statSync(fullPath, { throwIfNoEntry: false });
+      if (!stat) return null;
+      const cached = jsonCache.get(fullPath);
+      if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) return cached.value;
+      const value = JSON.parse(fs.readFileSync(fullPath, 'utf-8'));
+      jsonCache.set(fullPath, { mtimeMs: stat.mtimeMs, size: stat.size, value });
+      return value;
     } catch {
       return null;
     }
@@ -37,7 +44,7 @@ export function createJepaShardRouter(
     res.status(204).end();
   });
 
-  router.get('/health', (req, res) => {
+  const handleShardHealth = (req: express.Request, res: express.Response) => {
     applyScopedCors(req, res);
     res.json({
       ok: true,
@@ -47,11 +54,13 @@ export function createJepaShardRouter(
       tracked_domains: shardDomainLru.size,
       published_window_signer_pubkey_hex: getPublishedWindowSigner().pubkeyHex,
     });
-  });
+  };
+  router.get('/health', handleShardHealth);
+  router.get('/api/jepa-shard/health', handleShardHealth);
 
-  const liveAccess = requireVerifiedUserOrGuestSession();
+  const verifiedAuth = requireFirebaseUser({ requireVerifiedEmail: true });
 
-  router.get('/api/manifest-lock', liveAccess, (req, res) => {
+  router.get('/api/manifest-lock', verifiedAuth, (req, res) => {
     applyScopedCors(req, res);
     res.setHeader('Cache-Control', 'no-store');
     res.json({
@@ -65,9 +74,9 @@ export function createJepaShardRouter(
     });
   });
 
-  router.post('/api/jepa-shard', jepaShardRateLimiter, liveAccess, (req, res) => {
+  router.post('/api/jepa-shard', jepaShardRateLimiter, verifiedAuth, (req, res) => {
     applyScopedCors(req, res);
-    const uid = getCallerOwnerKey(req, res) ?? 'guest:ephemeral';
+    const uid = getFirebaseUser(res)!.uid;
     const body = req.body as Record<string, unknown> | null;
     if (!body || typeof body !== 'object') {
       res.status(400).json({ error: 'Request body must be a JSON object.' });

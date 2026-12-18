@@ -12,7 +12,7 @@ import {
   jepaBatchClosedLoopCpu,
   mulQ15,
   quantizeQ15,
-} from '../engine/q15.ts';
+} from '../src/engine/q15.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const vectorsPath =

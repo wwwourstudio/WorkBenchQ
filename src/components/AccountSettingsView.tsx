@@ -19,6 +19,13 @@ import {
   Trash2,
   UserCheck,
 } from 'lucide-react';
+import { AddPasskeyButton } from './AddPasskeyButton';
+import { isPasskeyAccount, isVerifiedAccount } from '../lib/accountTrust';
+import { buildApiHeaders } from '../lib/authHeaders';
+import { LocalWorkPanel } from './LocalWorkPanel';
+import { BillingPanel } from './payments/BillingPanel';
+import { GUEST_OWNER_ID } from '../services/localWorkStore';
+import { MobileAccordion } from './mobile/MobilePrimitives';
 import {
   ComputeBackendKind,
   ConnectedQpuNode,
@@ -143,9 +150,10 @@ async function detectWebAuthnSupport(): Promise<Exclude<WebAuthnSupportState, 'c
 async function probeExternalQpuGateway(node: ConnectedQpuNode): Promise<NodePingResult> {
   const t0 = performance.now();
   try {
+    const headers = await buildApiHeaders();
     const resp = await fetch('/api/qpu/probe', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify({ providerId: node.providerId }),
     });
     const data = (await resp.json()) as {
@@ -190,54 +198,67 @@ const AccountProfileHeader: React.FC = () => {
   const { userProfile, firebaseUser, tierName, onOpenPricing, onSignOut } =
     useAccountSettingsContext();
   const availableTokens = getTotalAvailableTokens(userProfile);
+  const passkeyOnly = isPasskeyAccount(firebaseUser);
+  const verified = isVerifiedAccount(firebaseUser);
+  const [passkeyMessage, setPasskeyMessage] = useState<string | null>(null);
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/[0.08] pb-6">
-      <div className="flex items-center gap-4">
+    <div className="flex flex-wrap items-center justify-between gap-3 sm:gap-4 border-b border-white/[0.08] pb-4 sm:pb-6">
+      <div className="flex items-center gap-3 sm:gap-4 min-w-0">
         {userProfile.photoUrl && /^https?:\/\//i.test(userProfile.photoUrl) ? (
           <img
             src={userProfile.photoUrl}
             alt={userProfile.displayName}
-            className="h-14 w-14 rounded-full object-cover ring-1 ring-white/20"
+            className="h-11 w-11 sm:h-14 sm:w-14 shrink-0 rounded-full object-cover ring-1 ring-white/20"
             referrerPolicy="no-referrer"
           />
         ) : (
-          <div className="flex h-14 w-14 items-center justify-center rounded-full bg-[#FF5516] font-display text-xl font-semibold text-white">
+          <div className="flex h-11 w-11 sm:h-14 sm:w-14 shrink-0 items-center justify-center rounded-full bg-control font-display text-lg sm:text-xl font-semibold text-white">
             {userProfile.displayName.charAt(0).toUpperCase()}
           </div>
         )}
-        <div>
-          <h1 className="font-display text-2xl font-semibold tracking-tight text-white">
+        <div className="min-w-0">
+          <h1 className="truncate font-display text-lg sm:text-2xl font-semibold tracking-tight text-white">
             {userProfile.displayName}
           </h1>
-          <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-[#8E8E98]">
-            <span>{userProfile.email}</span>
-            <span aria-hidden="true">·</span>
+          <div className="mt-0.5 sm:mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] sm:text-xs text-[#8E8E98]">
+            {!passkeyOnly && (
+              <>
+                <span className="truncate max-w-[200px] sm:max-w-none">{userProfile.email}</span>
+                <span aria-hidden="true">·</span>
+              </>
+            )}
             <span>{tierName} Plan</span>
             <span aria-hidden="true">·</span>
             <span className="font-mono text-cyan-300 tabular-nums">
               {formatTokenCount(availableTokens)} tok
             </span>
             <span aria-hidden="true">·</span>
-            <span className={firebaseUser.emailVerified ? 'text-emerald-400' : 'text-amber-400'}>
-              {firebaseUser.emailVerified ? 'Verified Account' : 'Email Verification Pending'}
+            <span className={verified ? 'text-emerald-400' : 'text-amber-400'}>
+              {passkeyOnly ? 'Passkey' : verified ? 'Verified' : 'Unverified'}
             </span>
           </div>
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2.5">
+      <div className="flex w-full sm:w-auto flex-wrap items-center gap-2">
+        <AddPasskeyButton onMessage={setPasskeyMessage} />
+        {passkeyMessage && (
+          <span role="status" className="basis-full text-[11.5px] text-[#A1A1AA]">
+            {passkeyMessage}
+          </span>
+        )}
         <button
           type="button"
           onClick={onOpenPricing}
-          className="rounded-lg border border-white/[0.14] bg-[#111116] px-4 py-2 text-xs font-medium text-white transition-colors hover:border-white/30"
+          className="min-h-[40px] sm:min-h-0 flex-1 sm:flex-initial rounded-lg border border-white/[0.14] bg-[#111116] px-3.5 sm:px-4 py-2 text-xs font-medium text-white transition-colors hover:border-white/30"
         >
           Manage Plan
         </button>
         <button
           type="button"
           onClick={() => void onSignOut()}
-          className="flex items-center gap-1.5 rounded-lg border border-rose-500/30 bg-[#160B0D] px-3.5 py-2 text-xs font-medium text-rose-200 transition-colors hover:border-rose-500/60"
+          className="flex min-h-[40px] sm:min-h-0 items-center justify-center gap-1.5 rounded-lg border border-rose-500/30 bg-[#160B0D] px-3.5 py-2 text-xs font-medium text-rose-200 transition-colors hover:border-rose-500/60"
         >
           <LogOut className="h-3.5 w-3.5" />
           <span>Sign out</span>
@@ -398,16 +419,21 @@ export const AccountSettingsView: React.FC<AccountSettingsViewProps> = ({
 
   return (
     <AccountSettingsContext.Provider value={accountContextValue}>
-      <div className="mx-auto max-w-[1320px] space-y-5 sm:space-y-6 px-4 py-4 sm:px-6 sm:py-7">
+      <div className="mx-auto max-w-[1320px] space-y-4 sm:space-y-6 px-3 py-3 sm:px-6 sm:py-7">
         {/* Header Profile Summary */}
         <AccountProfileHeader />
 
+        <LocalWorkPanel
+          ownerId={firebaseUser && isVerifiedAccount(firebaseUser) ? firebaseUser.uid : GUEST_OWNER_ID}
+          signedIn={Boolean(firebaseUser && isVerifiedAccount(firebaseUser))}
+        />
+
       {/* Email verification prompt when signed up with unverified email/password */}
-      {!firebaseUser.emailVerified && (
+      {!isVerifiedAccount(firebaseUser) && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/35 bg-[#161108] px-5 py-3.5 text-xs text-amber-100">
           <div>
             <span className="font-semibold text-amber-300">Verify your email address</span> to
-            unlock cloud Firestore persistence for threads, workspaces, and multi-QPU meshes.
+            unlock multi-QPU meshes and your kernel credit across devices. Your own work stays on this device either way.
           </div>
           <div className="flex items-center gap-2">
             <button
@@ -454,7 +480,7 @@ export const AccountSettingsView: React.FC<AccountSettingsViewProps> = ({
               onClick={() => setSection(tab.id)}
               className={`flex min-h-[42px] sm:min-h-0 shrink-0 whitespace-nowrap items-center gap-2 rounded-lg border px-4 py-2 text-xs font-medium transition-colors ${
                 active
-                  ? 'border-[#FF5516] bg-[#FF5516] text-white'
+                  ? 'border-line-strong bg-control text-white'
                   : 'border-white/[0.1] bg-[#0B0B0F] text-[#A1A1AA] hover:border-white/25 hover:text-white'
               }`}
             >
@@ -467,11 +493,11 @@ export const AccountSettingsView: React.FC<AccountSettingsViewProps> = ({
 
       {/* SECTION 1: ACCOUNT & PLAN */}
       {section === 'account' && (
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-          <div className="space-y-6 lg:col-span-7">
+        <div className="grid grid-cols-1 gap-4 sm:gap-6 lg:grid-cols-12">
+          <div className="space-y-4 sm:space-y-6 lg:col-span-7">
             <form
               onSubmit={(e) => void handleSaveName(e)}
-              className="rounded-xl border border-white/[0.08] bg-[#181A21]/92 p-5 space-y-4"
+              className="rounded-xl border border-white/[0.08] bg-[#181A21]/92 p-3.5 sm:p-5 space-y-3.5 sm:space-y-4"
             >
               <h2 className="font-display text-base font-semibold text-white">
                 Identity &amp; Security
@@ -491,7 +517,7 @@ export const AccountSettingsView: React.FC<AccountSettingsViewProps> = ({
                     value={displayNameDraft}
                     onChange={(e) => setDisplayNameDraft(e.target.value)}
                     maxLength={120}
-                    className="mt-1.5 w-full rounded-lg border border-white/[0.1] bg-[#111319] px-3 py-2 text-xs text-white focus:border-[#FF5516] focus:outline-none"
+                    className="mt-1.5 w-full rounded-lg border border-white/[0.1] bg-[#111319] px-3 py-2 text-xs text-white focus:border-accent focus:outline-none"
                   />
                 </div>
 
@@ -526,7 +552,7 @@ export const AccountSettingsView: React.FC<AccountSettingsViewProps> = ({
                   <button
                     type="submit"
                     disabled={savingName || !displayNameDraft.trim()}
-                    className="flex items-center gap-1.5 rounded-lg bg-[#FF5516] px-4 py-1.5 text-xs font-semibold text-white hover:bg-[#FF6A33] disabled:opacity-50"
+                    className="flex items-center gap-1.5 rounded-lg bg-control px-4 py-1.5 text-xs font-semibold text-white hover:bg-accent disabled:opacity-50"
                   >
                     <Save className="h-3.5 w-3.5" />
                     <span>{savingName ? 'Saving...' : 'Save Profile'}</span>
@@ -557,120 +583,128 @@ export const AccountSettingsView: React.FC<AccountSettingsViewProps> = ({
             </form>
 
             {/* Saved Cloud Workspaces */}
-            <div className="rounded-xl border border-white/[0.08] bg-[#181A21]/92 p-5 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h2 className="font-display text-base font-semibold text-white">
-                    Saved Cloud Workspaces ({savedWorkspaces.length})
-                  </h2>
-                  <p className="mt-0.5 text-xs text-[#8E8E98]">
-                    Restore saved OpenQASM 3.0 circuits, Q15 envelopes, and distilled weights.
-                  </p>
+            <MobileAccordion
+              title={`Saved Cloud Workspaces (${savedWorkspaces.length})`}
+              summary="Snapshots & restore"
+              desktopExpanded
+              defaultOpen={false}
+            >
+              <div className="rounded-xl border border-white/[0.08] bg-[#181A21]/92 p-3.5 sm:p-5 space-y-3.5 sm:space-y-4">
+                <div className="hidden md:flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="font-display text-base font-semibold text-white">
+                      Saved Cloud Workspaces ({savedWorkspaces.length})
+                    </h2>
+                    <p className="mt-0.5 text-xs text-[#8E8E98]">
+                      Restore saved OpenQASM 3.0 circuits, Q15 envelopes, and distilled weights.
+                    </p>
+                  </div>
                 </div>
-              </div>
 
-              <form onSubmit={(e) => void handleSaveWs(e)} className="flex gap-2">
-                <input
-                  type="text"
-                  value={newWorkspaceName}
-                  onChange={(e) => setNewWorkspaceName(e.target.value)}
-                  placeholder="Name current circuit & envelope snapshot..."
-                  className="min-w-0 flex-1 rounded-lg border border-white/[0.1] bg-[#111319] px-3 py-2 text-xs text-white placeholder-[#52525B] focus:border-[#FF5516] focus:outline-none"
-                />
-                <button
-                  type="submit"
-                  disabled={savingWorkspace}
-                  className="flex items-center gap-1.5 rounded-lg border border-white/[0.14] bg-[#141419] px-3.5 py-2 text-xs font-medium text-white hover:border-[#FF5516] disabled:opacity-50"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  <span>{savingWorkspace ? 'Saving...' : 'Save Snapshot'}</span>
-                </button>
-              </form>
+                <form onSubmit={(e) => void handleSaveWs(e)} className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="text"
+                    value={newWorkspaceName}
+                    onChange={(e) => setNewWorkspaceName(e.target.value)}
+                    placeholder="Name current circuit & envelope snapshot..."
+                    className="min-h-[40px] sm:min-h-0 min-w-0 flex-1 rounded-lg border border-white/[0.1] bg-[#111319] px-3 py-2 text-xs text-white placeholder-[#52525B] focus:border-accent focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    disabled={savingWorkspace}
+                    className="flex min-h-[40px] sm:min-h-0 items-center justify-center gap-1.5 rounded-lg border border-white/[0.14] bg-[#141419] px-3.5 py-2 text-xs font-medium text-white hover:border-accent disabled:opacity-50"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>{savingWorkspace ? 'Saving...' : 'Save Snapshot'}</span>
+                  </button>
+                </form>
 
-              {savedWorkspaces.length === 0 ? (
-                <div className="rounded-lg border border-white/[0.06] bg-[#111319] p-4 text-xs text-[#6B6B76]">
-                  No cloud workspaces saved yet. Save your active circuit and Q15 parameters above.
-                </div>
-              ) : (
-                <div className="divide-y divide-white/[0.06] rounded-lg border border-white/[0.07] bg-[#111319]">
-                  {savedWorkspaces.map((ws) => (
-                    <div
-                      key={ws.id}
-                      className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
-                    >
-                      <div className="min-w-0">
-                        <div className="truncate text-xs font-semibold text-white">{ws.name}</div>
-                        <div className="mt-0.5 font-mono text-[11px] text-[#8E8E98] tabular-nums">
-                          {ws.presetId} · eps_q15={ws.epsQ15} · delta={ws.maxDeltaQ15} · resync={ws.maxResyncTicks}
+                {savedWorkspaces.length === 0 ? (
+                  <div className="rounded-lg border border-white/[0.06] bg-[#111319] p-3.5 sm:p-4 text-xs text-[#6B6B76]">
+                    No cloud workspaces saved yet. Save your active circuit and Q15 parameters above.
+                  </div>
+                ) : (
+                  <div className="divide-y divide-white/[0.06] rounded-lg border border-white/[0.07] bg-[#111319]">
+                    {savedWorkspaces.map((ws) => (
+                      <div
+                        key={ws.id}
+                        className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3 px-3 sm:px-4 py-2.5 sm:py-3"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate text-xs font-semibold text-white">{ws.name}</div>
+                          <div className="mt-0.5 truncate font-mono text-[11px] text-[#8E8E98] tabular-nums">
+                            {ws.presetId} · eps_q15={ws.epsQ15} · delta={ws.maxDeltaQ15} · resync={ws.maxResyncTicks}
+                          </div>
                         </div>
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => onLoadWorkspace(ws)}
-                          className="flex items-center gap-1.5 rounded-md border border-white/[0.12] px-3 py-1.5 text-xs font-medium text-white hover:border-[#FF5516]"
-                        >
-                          <FolderOpen className="h-3.5 w-3.5" />
-                          <span>Load</span>
-                        </button>
-                        {onDeleteWorkspace && (
+                        <div className="flex items-center gap-1.5">
                           <button
                             type="button"
-                            onClick={() => void onDeleteWorkspace(ws.id)}
-                            className="flex h-8 w-8 items-center justify-center rounded-md border border-white/[0.1] text-[#8E8E98] transition-colors hover:border-rose-500/40 hover:text-rose-400"
-                            title={`Delete ${ws.name}`}
-                            aria-label={`Delete workspace ${ws.name}`}
+                            onClick={() => onLoadWorkspace(ws)}
+                            className="flex items-center gap-1.5 rounded-md border border-white/[0.12] px-3 py-1.5 text-xs font-medium text-white hover:border-accent"
                           >
-                            <Trash2 className="h-3.5 w-3.5" />
+                            <FolderOpen className="h-3.5 w-3.5" />
+                            <span>Load</span>
                           </button>
-                        )}
+                          {onDeleteWorkspace && (
+                            <button
+                              type="button"
+                              onClick={() => void onDeleteWorkspace(ws.id)}
+                              className="flex h-8 w-8 items-center justify-center rounded-md border border-white/[0.1] text-[#8E8E98] transition-colors hover:border-rose-500/40 hover:text-rose-400"
+                              title={`Delete ${ws.name}`}
+                              aria-label={`Delete workspace ${ws.name}`}
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                        </div>
                       </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </MobileAccordion>
           </div>
 
           {/* Right Column: Membership, Token Pool & PAYG Top-Ups */}
-          <div className="space-y-6 lg:col-span-5">
-            <div className="rounded-xl border border-white/[0.08] bg-[#181A21]/92 p-5 space-y-4">
-              <div className="flex items-center justify-between">
+          <div className="space-y-4 sm:space-y-6 lg:col-span-5">
+            <BillingPanel />
+            <div className="wb-pricing-glass p-3.5 sm:p-5 space-y-3.5 sm:space-y-4">
+              <div className="relative z-10 flex items-center justify-between">
                 <h2 className="font-display text-base font-semibold text-white">
                   Membership &amp; Token Pool
                 </h2>
-                <span className="font-mono text-xs text-[#FF5516]">
+                <span className="font-mono text-xs text-[#ff7a3d]">
                   {tierDef.name} · {userProfile.billingCycle}
                 </span>
               </div>
 
-              <div>
+              <div className="relative z-10">
                 <div className="flex justify-between text-xs">
-                  <span className="text-[#8E8E98]">Available tokens (Plan + PAYG)</span>
-                  <span className="font-mono text-cyan-300 tabular-nums">
+                  <span className="text-[#9BA5BD]">Available tokens (Plan + PAYG)</span>
+                  <span className="font-mono text-[#ff7a3d] tabular-nums">
                     {formatTokenCount(availableTokens)} tok
                   </span>
                 </div>
-                <div className="mt-2 h-2 overflow-hidden rounded-full bg-white/[0.07]">
+                <div className="mt-2 h-2 overflow-hidden rounded-full bg-white/[0.08]">
                   <div
-                    className="h-full rounded-full bg-[#FF5516] transition-all"
+                    className="h-full rounded-full bg-gradient-to-r from-[#ff4d00] to-[#ff854d] transition-all"
                     style={{ width: `${tokenPoolPct}%` }}
                   />
                 </div>
-                <div className="mt-1.5 flex justify-between font-mono text-[10.5px] text-[#6B6B76] tabular-nums">
+                <div className="mt-1.5 flex justify-between font-mono text-[10.5px] text-[#8E98B0] tabular-nums">
                   <span>Plan: {formatTokenCount(userProfile.tokenBalance)}</span>
                   <span>PAYG: {formatTokenCount(userProfile.paygTokenBalance)}</span>
                   <span>Used: {formatTokenCount(userProfile.tokensUsed)}</span>
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3 pt-1 font-mono text-xs tabular-nums">
-                <div className="rounded-lg border border-white/[0.06] bg-[#111319] p-3">
-                  <div className="text-[11px] text-[#6B6B76]">Max 4D Batch Tiles</div>
+              <div className="relative z-10 grid grid-cols-2 gap-3 pt-1 font-mono text-xs tabular-nums">
+                <div className="rounded-lg border border-white/[0.08] bg-[#111319]/90 p-3">
+                  <div className="text-[11px] text-[#8E98B0]">Max 4D Batch Tiles</div>
                   <div className="mt-1 text-sm font-semibold text-white">{tierDef.maxTiles}</div>
                 </div>
-                <div className="rounded-lg border border-white/[0.06] bg-[#111319] p-3">
-                  <div className="text-[11px] text-[#6B6B76]">Membership Status</div>
+                <div className="rounded-lg border border-white/[0.08] bg-[#111319]/90 p-3">
+                  <div className="text-[11px] text-[#8E98B0]">Membership Status</div>
                   <div className={`mt-1 text-sm font-semibold ${memberActive ? 'text-emerald-400' : 'text-rose-400'}`}>
                     {userProfile.subscriptionStatus === 'trialing'
                       ? trialDaysLeft > 0
@@ -682,11 +716,11 @@ export const AccountSettingsView: React.FC<AccountSettingsViewProps> = ({
               </div>
 
               {/* Membership-Gated PAYG Packs */}
-              <div className="border-t border-white/[0.07] pt-3.5">
+              <div className="relative z-10 border-t border-white/[0.08] pt-3.5">
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-semibold text-white">Pay-As-You-Go Token Packs</span>
-                  <span className={`font-mono text-[10.5px] ${memberActive ? 'text-emerald-400' : 'text-amber-300'}`}>
-                    {memberActive ? 'Unlocked for Member' : 'Membership Required'}
+                  <span className={`font-mono text-[10.5px] ${memberActive ? 'text-emerald-400' : 'text-[#ff7a3d]'}`}>
+                    {memberActive ? 'Unlocked' : 'Membership Required'}
                   </span>
                 </div>
                 <div className="mt-2 grid grid-cols-3 gap-2">
@@ -700,16 +734,14 @@ export const AccountSettingsView: React.FC<AccountSettingsViewProps> = ({
                         setBuyingPackId(pack.id);
                         void onBuyPaygTokens(pack).finally(() => setBuyingPackId(null));
                       }}
-                      className={`rounded-lg border p-2.5 text-left font-mono transition-colors ${
-                        memberActive
-                          ? 'border-white/[0.12] bg-[#111319] hover:border-[#FF5516]'
-                          : 'cursor-not-allowed border-white/[0.06] bg-[#111319] opacity-50'
+                      className={`wb-pricing-pack p-2.5 text-left font-mono ${
+                        !memberActive ? 'cursor-not-allowed opacity-55' : ''
                       }`}
                     >
-                      <div className="text-[11px] font-semibold text-white tabular-nums">
+                      <div className="relative z-10 text-[11px] font-semibold text-white tabular-nums">
                         +{formatTokenCount(pack.tokens)}
                       </div>
-                      <div className="mt-0.5 text-[10px] text-[#FF875A]">
+                      <div className="relative z-10 mt-0.5 text-[10px] text-[#ff6e30]">
                         {buyingPackId === pack.id ? 'Adding...' : `$${pack.priceUsd}`}
                       </div>
                     </button>
@@ -717,11 +749,11 @@ export const AccountSettingsView: React.FC<AccountSettingsViewProps> = ({
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2 pt-1">
+              <div className="relative z-10 flex flex-wrap items-center gap-2 pt-1">
                 <button
                   type="button"
                   onClick={onOpenPricing}
-                  className="flex-1 rounded-lg bg-white px-4 py-2 text-xs font-semibold text-[#050505] hover:bg-[#E4E4EA]"
+                  className="wb-orange-cta flex-1 rounded-lg px-4 py-2 text-xs font-semibold text-white hover:brightness-110"
                 >
                   {memberActive ? 'Change Tier / View Fees' : 'Start 7-Day Free Trial'}
                 </button>
@@ -741,28 +773,35 @@ export const AccountSettingsView: React.FC<AccountSettingsViewProps> = ({
               </div>
             </div>
 
-            <div className="rounded-xl border border-white/[0.08] bg-[#181A21]/92 p-5 space-y-2.5 text-xs">
-              <div className="flex items-center gap-2 font-semibold text-white">
-                <MailCheck className="h-4 w-4 text-emerald-400" />
-                <span>Account Diagnostics</span>
+            <MobileAccordion
+              title="Account Diagnostics"
+              summary={forceCpu ? 'CPU forced' : backend}
+              desktopExpanded
+              defaultOpen={false}
+            >
+              <div className="rounded-xl border border-white/[0.08] bg-[#181A21]/92 p-3.5 sm:p-5 space-y-2.5 text-xs">
+                <div className="hidden md:flex items-center gap-2 font-semibold text-white">
+                  <MailCheck className="h-4 w-4 text-emerald-400" />
+                  <span>Account Diagnostics</span>
+                </div>
+                <div className="flex justify-between text-[#8E8E98]">
+                  <span>User ID</span>
+                  <span className="font-mono text-[#D4D4DC]">{userProfile.uid.slice(0, 14)}...</span>
+                </div>
+                <div className="flex justify-between text-[#8E8E98]">
+                  <span>Subscription Status</span>
+                  <span className={`font-mono ${memberActive ? 'text-emerald-400' : 'text-amber-300'}`}>
+                    {userProfile.subscriptionStatus}
+                  </span>
+                </div>
+                <div className="flex justify-between text-[#8E8E98]">
+                  <span>Active Compute Backend</span>
+                  <span className="font-mono text-white">
+                    {forceCpu ? 'cpu (forced)' : backend}
+                  </span>
+                </div>
               </div>
-              <div className="flex justify-between text-[#8E8E98]">
-                <span>User ID</span>
-                <span className="font-mono text-[#D4D4DC]">{userProfile.uid.slice(0, 14)}...</span>
-              </div>
-              <div className="flex justify-between text-[#8E8E98]">
-                <span>Subscription Status</span>
-                <span className={`font-mono ${memberActive ? 'text-emerald-400' : 'text-amber-300'}`}>
-                  {userProfile.subscriptionStatus}
-                </span>
-              </div>
-              <div className="flex justify-between text-[#8E8E98]">
-                <span>Active Compute Backend</span>
-                <span className="font-mono text-white">
-                  {forceCpu ? 'cpu (forced)' : backend}
-                </span>
-              </div>
-            </div>
+            </MobileAccordion>
           </div>
         </div>
       )}
@@ -775,7 +814,7 @@ export const AccountSettingsView: React.FC<AccountSettingsViewProps> = ({
             <div className="rounded-xl border border-white/[0.08] bg-[#181A21]/92 p-5 lg:col-span-7">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2">
-                  <HardDrive className="h-4 w-4 text-[#FF5516]" />
+                  <HardDrive className="h-4 w-4 text-emphasis" />
                   <h2 className="font-display text-base font-semibold text-white">
                     Local WebGPU (wgpu) Compute System
                   </h2>
@@ -805,7 +844,7 @@ export const AccountSettingsView: React.FC<AccountSettingsViewProps> = ({
                         settleTimersRef.current.gpu = window.setTimeout(() => setGpuProbeSettled(false), 850);
                       });
                     }}
-                    className="flex items-center gap-1.5 rounded-lg border border-white/[0.12] bg-[#141419] px-3 py-1.5 text-xs font-medium text-white transition-colors hover:border-[#FF5516] disabled:opacity-50"
+                    className="flex items-center gap-1.5 rounded-lg border border-white/[0.12] bg-[#141419] px-3 py-1.5 text-xs font-medium text-white transition-colors hover:border-accent disabled:opacity-50"
                   >
                     <RefreshCw className={`h-3.5 w-3.5 ${probingGpu ? 'animate-spin' : ''}`} />
                     <span>{probingGpu ? 'Probing...' : 'Probe Adapter'}</span>
@@ -890,7 +929,7 @@ export const AccountSettingsView: React.FC<AccountSettingsViewProps> = ({
                 <button
                   type="button"
                   onClick={onOpenMeshSync}
-                  className="rounded-lg border border-white/[0.12] px-3 py-1.5 text-xs font-medium text-white hover:border-[#FF5516]"
+                  className="rounded-lg border border-white/[0.12] px-3 py-1.5 text-xs font-medium text-white hover:border-accent"
                 >
                   Open Mesh Sync
                 </button>
@@ -918,7 +957,7 @@ export const AccountSettingsView: React.FC<AccountSettingsViewProps> = ({
                       onClick={() => onSelectMesh(m)}
                       className={`flex w-full items-center justify-between rounded-lg border px-3 py-2 text-left text-xs ${
                         activeMesh?.id === m.id
-                          ? 'border-[#FF5516] bg-[#1A100C] text-white'
+                          ? 'border-line-strong bg-[#1A100C] text-white'
                           : 'border-white/[0.06] bg-[#111319] text-[#A1A1AA] hover:text-white'
                       }`}
                     >
@@ -945,7 +984,7 @@ export const AccountSettingsView: React.FC<AccountSettingsViewProps> = ({
               <button
                 type="button"
                 onClick={onOpenQpuConnect}
-                className="flex items-center gap-1.5 rounded-lg bg-[#FF5516] px-4 py-2 text-xs font-semibold text-white hover:bg-[#FF6A33]"
+                className="flex items-center gap-1.5 rounded-lg bg-control px-4 py-2 text-xs font-semibold text-white hover:bg-accent"
               >
                 <Plus className="h-3.5 w-3.5" />
                 <span>Add QPU System</span>
@@ -956,7 +995,7 @@ export const AccountSettingsView: React.FC<AccountSettingsViewProps> = ({
               <div
                 className={`wb-telemetry-card mt-4 rounded-lg border px-4 py-3 text-xs ${
                   pingingNodeId
-                    ? 'wb-telemetry-card--pinging border-[#FF5516]/45 bg-[#17110F] text-[#F4F5F7]'
+                    ? 'wb-telemetry-card--pinging border-line-strong bg-[#17110F] text-[#F4F5F7]'
                     : nodePingResult?.reachable
                     ? `border-emerald-500/40 bg-emerald-950/20 text-emerald-200 ${
                         nodePingSettled ? 'wb-telemetry-card--settled' : ''
@@ -971,7 +1010,7 @@ export const AccountSettingsView: React.FC<AccountSettingsViewProps> = ({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2 font-medium">
                     {pingingNodeId ? (
-                      <RefreshCw className="h-3.5 w-3.5 animate-spin text-[#FF5516]" />
+                      <RefreshCw className="h-3.5 w-3.5 animate-spin text-emphasis" />
                     ) : nodePingResult?.reachable ? (
                       <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
                     ) : (
@@ -987,7 +1026,7 @@ export const AccountSettingsView: React.FC<AccountSettingsViewProps> = ({
                   </div>
                   <div className="font-mono text-[11px] tabular-nums text-[#D4D4DC]">
                     {pingingNodeId ? (
-                      <span className="text-[#FF5516]">Measuring RTT...</span>
+                      <span className="text-emphasis">Measuring RTT...</span>
                     ) : (
                       <>
                         {nodePingResult && nodePingResult.status > 0 && `HTTP ${nodePingResult.status} · `}
@@ -1010,7 +1049,7 @@ export const AccountSettingsView: React.FC<AccountSettingsViewProps> = ({
                 <button
                   type="button"
                   onClick={onOpenQpuConnect}
-                  className="mt-3 rounded-lg border border-white/[0.14] px-4 py-2 text-xs font-medium text-white hover:border-[#FF5516]"
+                  className="mt-3 rounded-lg border border-white/[0.14] px-4 py-2 text-xs font-medium text-white hover:border-accent"
                 >
                   Launch QPU Connect Wizard
                 </button>
@@ -1061,9 +1100,9 @@ export const AccountSettingsView: React.FC<AccountSettingsViewProps> = ({
                               type="button"
                               disabled={pingingNodeId === node.id}
                               onClick={() => void handlePingExternalQpu(node)}
-                              className="flex items-center gap-1 rounded border border-white/[0.12] px-2.5 py-1 text-[11px] text-[#D4D4DC] transition-colors hover:border-[#FF5516] hover:text-white disabled:opacity-50"
+                              className="flex items-center gap-1 rounded border border-white/[0.12] px-2.5 py-1 text-[11px] text-[#D4D4DC] transition-colors hover:border-accent hover:text-white disabled:opacity-50"
                             >
-                              <Activity className="h-3 w-3 text-[#FF5516]" />
+                              <Activity className="h-3 w-3 text-emphasis" />
                               <span>{pingingNodeId === node.id ? 'Pinging...' : 'Ping'}</span>
                             </button>
                             <button
@@ -1100,7 +1139,7 @@ export const AccountSettingsView: React.FC<AccountSettingsViewProps> = ({
           <div className="rounded-xl border border-white/[0.08] bg-[#181A21]/92 p-5 space-y-5 lg:col-span-7">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <Sliders className="h-4 w-4 text-[#FF5516]" />
+                <Sliders className="h-4 w-4 text-emphasis" />
                 <h2 className="font-display text-base font-semibold text-white">
                   Default Q15 GateEnvelope &amp; Solver Config
                 </h2>
@@ -1113,7 +1152,7 @@ export const AccountSettingsView: React.FC<AccountSettingsViewProps> = ({
                     onClick={() => onApplyPreset(k)}
                     className={`rounded-md border px-2.5 py-1 text-[11px] font-medium ${
                       envelope.epsQ15 === ENVELOPE_PRESETS[k].epsQ15
-                        ? 'border-[#FF5516] bg-[#FF5516] text-white'
+                        ? 'border-line-strong bg-control text-white'
                         : 'border-white/[0.1] bg-[#111116] text-[#A1A1AA] hover:text-white'
                     }`}
                   >
@@ -1127,7 +1166,7 @@ export const AccountSettingsView: React.FC<AccountSettingsViewProps> = ({
               <div>
                 <div className="flex justify-between text-xs">
                   <span className="text-[#A1A1AA]">eps_q15 Deadband</span>
-                  <span className="font-mono text-[#FF5516] tabular-nums">{envelope.epsQ15}</span>
+                  <span className="font-mono text-emphasis tabular-nums">{envelope.epsQ15}</span>
                 </div>
                 <input
                   type="range"
@@ -1136,14 +1175,14 @@ export const AccountSettingsView: React.FC<AccountSettingsViewProps> = ({
                   step={32}
                   value={envelope.epsQ15}
                   onChange={(e) => onUpdateEnvelope({ epsQ15: Number(e.target.value) })}
-                  className="mt-2 w-full accent-[#FF5516]"
+                  className="mt-2 w-full accent-accent-muted"
                 />
               </div>
 
               <div>
                 <div className="flex justify-between text-xs">
                   <span className="text-[#A1A1AA]">max_delta_q15 Clamp</span>
-                  <span className="font-mono text-[#FF5516] tabular-nums">
+                  <span className="font-mono text-emphasis tabular-nums">
                     {envelope.maxDeltaQ15}
                   </span>
                 </div>
@@ -1154,14 +1193,14 @@ export const AccountSettingsView: React.FC<AccountSettingsViewProps> = ({
                   step={512}
                   value={envelope.maxDeltaQ15}
                   onChange={(e) => onUpdateEnvelope({ maxDeltaQ15: Number(e.target.value) })}
-                  className="mt-2 w-full accent-[#FF5516]"
+                  className="mt-2 w-full accent-accent-muted"
                 />
               </div>
 
               <div>
                 <div className="flex justify-between text-xs">
                   <span className="text-[#A1A1AA]">max_resync_ticks</span>
-                  <span className="font-mono text-[#FF5516] tabular-nums">
+                  <span className="font-mono text-emphasis tabular-nums">
                     {envelope.maxResyncTicks}
                   </span>
                 </div>
@@ -1172,7 +1211,7 @@ export const AccountSettingsView: React.FC<AccountSettingsViewProps> = ({
                   step={8}
                   value={envelope.maxResyncTicks}
                   onChange={(e) => onUpdateEnvelope({ maxResyncTicks: Number(e.target.value) })}
-                  className="mt-2 w-full accent-[#FF5516]"
+                  className="mt-2 w-full accent-accent-muted"
                 />
               </div>
 
@@ -1186,7 +1225,7 @@ export const AccountSettingsView: React.FC<AccountSettingsViewProps> = ({
                 <select
                   value={envelope.batchWindowTicks}
                   onChange={(e) => onUpdateEnvelope({ batchWindowTicks: Number(e.target.value) })}
-                  className="mt-2 w-full rounded-lg border border-white/[0.1] bg-[#111319] px-3 py-1.5 text-xs text-white focus:border-[#FF5516] focus:outline-none"
+                  className="mt-2 w-full rounded-lg border border-white/[0.1] bg-[#111319] px-3 py-1.5 text-xs text-white focus:border-accent focus:outline-none"
                 >
                   {[64, 128, 256, 512, 1024].map((w) => (
                     <option key={w} value={w}>
@@ -1205,7 +1244,7 @@ export const AccountSettingsView: React.FC<AccountSettingsViewProps> = ({
                 <select
                   value={regime}
                   onChange={(e) => onChangeRegime(e.target.value as CouplingRegime)}
-                  className="mt-1.5 w-full rounded-lg border border-white/[0.1] bg-[#111319] px-3 py-2 text-xs text-white focus:border-[#FF5516] focus:outline-none"
+                  className="mt-1.5 w-full rounded-lg border border-white/[0.1] bg-[#111319] px-3 py-2 text-xs text-white focus:border-accent focus:outline-none"
                 >
                   <option value="local">Local Nearest-Neighbor</option>
                   <option value="balanced">Balanced Entangling</option>
@@ -1220,7 +1259,7 @@ export const AccountSettingsView: React.FC<AccountSettingsViewProps> = ({
                 <select
                   value={modality}
                   onChange={(e) => onChangeModality(e.target.value as ModalityKind)}
-                  className="mt-1.5 w-full rounded-lg border border-white/[0.1] bg-[#111319] px-3 py-2 text-xs text-white focus:border-[#FF5516] focus:outline-none"
+                  className="mt-1.5 w-full rounded-lg border border-white/[0.1] bg-[#111319] px-3 py-2 text-xs text-white focus:border-accent focus:outline-none"
                 >
                   <option value="superconducting_50q">Superconducting 50Q</option>
                   <option value="trapped_ion_32q">Trapped Ion 32Q</option>
@@ -1235,7 +1274,7 @@ export const AccountSettingsView: React.FC<AccountSettingsViewProps> = ({
                 <select
                   value={tileCount}
                   onChange={(e) => onChangeTileCount(Number(e.target.value))}
-                  className="mt-1.5 w-full rounded-lg border border-white/[0.1] bg-[#111319] px-3 py-2 font-mono text-xs text-white focus:border-[#FF5516] focus:outline-none"
+                  className="mt-1.5 w-full rounded-lg border border-white/[0.1] bg-[#111319] px-3 py-2 font-mono text-xs text-white focus:border-accent focus:outline-none"
                 >
                   {[64, 128, 256, 512].map((n) => (
                     <option key={n} value={n}>
@@ -1251,7 +1290,7 @@ export const AccountSettingsView: React.FC<AccountSettingsViewProps> = ({
           <div className="rounded-xl border border-white/[0.08] bg-[#181A21]/92 p-5 space-y-4 lg:col-span-5">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <Activity className="h-4 w-4 text-[#FF5516]" />
+                <Activity className="h-4 w-4 text-emphasis" />
                 <h2 className="font-display text-base font-semibold text-white">
                   Workspace Preferences
                 </h2>
@@ -1306,7 +1345,7 @@ export const AccountSettingsView: React.FC<AccountSettingsViewProps> = ({
                       type="checkbox"
                       checked={enabled}
                       onChange={(e) => onUpdatePrefs({ [item.key]: e.target.checked })}
-                      className="mt-0.5 h-4 w-4 accent-[#FF5516]"
+                      className="mt-0.5 h-4 w-4 accent-accent-muted"
                     />
                   </label>
                 );

@@ -82,10 +82,10 @@ export const DEEPMIND_ECOSYSTEM_REPOS: DeepMindRepoAuditEntry[] = [
     categoryLabel: 'Quantum Chemistry (VMC)',
     primaryStack: 'Python · JAX · Variational Monte Carlo',
     verificationStandard: 'Antisymmetric Slater determinant neural wavefunctions + variational energy bounds',
-    workbenchMapping: 'Couples with OpenFermion molecular Hamiltonians (`H2`, `LiH`, `FeMoco`) & Pauli observable estimation',
+    workbenchMapping: 'Reference Hamiltonians (4 preset tables: H2, LiH, BeH2, Hubbard-2x2) & Pauli observable estimation',
     auditStatus: 'partial_port',
     auditFinding:
-      'WorkBenchQ includes analytical/VQE Hamiltonian compilation in TS; full multi-determinant JAX MCMC sampling remains off-browser.',
+      'WorkBenchQ provides pre-tabulated reference Hamiltonians (4 preset molecules) in TS; full ab-initio fermion integral generation remains off-browser.',
   },
   {
     repo: 'google-deepmind/torax',
@@ -262,10 +262,10 @@ export const DEEPMIND_ECOSYSTEM_REPOS: DeepMindRepoAuditEntry[] = [
     categoryLabel: 'Open Weights Models',
     primaryStack: 'JAX · Flax · PyTorch · C++',
     verificationStandard: 'Safety eval harnesses, quantization parity checks & tokenizer determinism',
-    workbenchMapping: 'Compatible target for quantized INT4/DP4a WGSL matmul kernels alongside Gemini server API',
+    workbenchMapping: 'Compatible target for quantized INT4/DP4a WGSL matmul kernels; WorkBenchQ uses no cloud model',
     auditStatus: 'advisory',
     auditFinding:
-      'WorkBenchQ routes live inference via server-side Gemini SDK; local Gemma WebGPU weights would require GGUF/Safetensors loader.',
+      'WorkBenchQ runs no cloud model. The optional local chat model runs on the user\'s GPU through WebGPU (Workbench Local LLM); open-weight Gemma builds are a candidate for it.',
   },
   {
     repo: 'google-deepmind/acme',

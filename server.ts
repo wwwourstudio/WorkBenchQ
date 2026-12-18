@@ -12,6 +12,7 @@ import {
   runJepaChatSynthesis,
 } from './server/jepaChatEngine.ts';
 import { createJepaEvolutionSubsystem } from './server/jepaEvolutionRouter.ts';
+import { getPublishedWindowSigner } from './server/ed25519Chain.ts';
 import { createJepaShardRouter } from './server/jepaShardRouter.ts';
 import { getDevMemoryPasskeyBackend, getFirestorePasskeyBackend } from './server/passkeyFirestore.ts';
 import { createPasskeyRouter } from './server/passkeyRouter.ts';
@@ -44,15 +45,17 @@ import {
   applySecurityHeaders,
   createRateLimiter,
   hasConfiguredSigningSecret,
+  initSharedSigningKey,
 } from './server/security.ts';
 import {
   createDefaultEnvelope,
   verifyLeanNonVacuityWitnesses,
-} from './engine/leanSpecs.ts';
+} from './src/engine/leanSpecs.ts';
 import {
   DEFAULT_WEIGHTS_Q15,
   runMonteCarloStressAsync,
-} from './engine/stressAndChain.ts';
+} from './src/engine/stressAndChain.ts';
+import { getOrCreateServerSecret } from './server/firebaseAdmin.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -176,6 +179,8 @@ async function startServer() {
       localEngineReady: true,
       // No cloud model is used anywhere; chat, research and Lean checks run locally.
       cloudModels: false,
+      wireFormat: 'i32_v1',
+      manifestPublicKeyHex: getPublishedWindowSigner().pubkeyHex,
       sseClients: liveSse.broker.getClientCount(),
       sseLatestSeq: liveSse.broker.getLatestSeq(),
     });
@@ -267,13 +272,24 @@ async function startServer() {
       limiter: qpuRateLimiter,
     }),
   );
-  app.use('/api/qpu', createQpuRouter(PORT, qpuRateLimiter, serverEntitlements));
+  const verifiedAuth = requireFirebaseUser({ requireVerifiedEmail: true });
+  const liveComputeAuth = requireVerifiedUserOrGuestSession();
+  app.use(
+    '/api/qpu',
+    createQpuRouter(PORT, qpuRateLimiter, serverEntitlements, (eventType, payload) => {
+      liveSse.broker.publish('mesh', eventType, payload);
+    }),
+  );
   app.use(createJepaShardRouter(__dirname, jepaShardRateLimiter));
-  app.use('/api/openai-math', requireVerifiedUserOrGuestSession(), createOpenAiMathRouter(openAiMathRateLimiter));
+  app.use('/api/openai-math', liveComputeAuth, createOpenAiMathRouter(openAiMathRateLimiter));
   app.use('/api', createResearchRouter(__dirname, researchRateLimiter, undefined, serverEntitlements));
 
   // Deterministic 4D Stitched Hilbert Space Schmidt-cut certificate endpoint
-  app.post('/api/lattice/stitch', evolutionReadLimiter, (req, res) => {
+  app.post(
+    '/api/lattice/stitch',
+    evolutionReadLimiter,
+    optionalFirebaseUser({ requireVerifiedEmail: false }),
+    (req, res) => {
     const body = req.body as {
       axis?: unknown;
       partitionCount?: unknown;
@@ -326,7 +342,7 @@ async function startServer() {
   });
 
   // Server-signed Batch OpenQASM 3.0 -> LLVM QIR + Quil manifest certification endpoint
-  app.post('/api/compiler/batch-transpile', evolutionReadLimiter, (req, res) => {
+  app.post('/api/compiler/batch-transpile', evolutionReadLimiter, liveComputeAuth, (req, res) => {
     const body = req.body as {
       modality?: unknown;
       jobs?: Array<{ name?: unknown; qirDigestHex?: unknown; quilDigestHex?: unknown; qirLatencyNs?: unknown; quilLatencyNs?: unknown }>;
@@ -361,7 +377,7 @@ async function startServer() {
   });
 
   // 100% Local Q15 JEPA + Lean 4 + QIR Quantum Solver Chat (Zero External AI)
-  app.post('/api/chat', chatRateLimiter, optionalFirebaseUser({ requireVerifiedEmail: true }), async (req, res) => {
+  app.post('/api/chat', chatRateLimiter, liveComputeAuth, async (req, res) => {
     const body = req.body as {
       messages?: IncomingMessage[];
       telemetryContext?: string;
@@ -592,7 +608,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/lean-attack-assumption', chatRateLimiter, optionalFirebaseUser({ requireVerifiedEmail: true }), (req, res) => {
+  app.post('/api/lean-attack-assumption', chatRateLimiter, liveComputeAuth, (req, res) => {
     const body = req.body as {
       theoremName?: unknown;
       targetKind?: unknown;
@@ -637,7 +653,7 @@ async function startServer() {
   });
 
   // Certified Google Willow 105Q + 72Q fleet deployment endpoint
-  app.post('/api/mesh/willow-deploy', chatRateLimiter, optionalFirebaseUser({ requireVerifiedEmail: false }), (req, res) => {
+  app.post('/api/mesh/willow-deploy', chatRateLimiter, liveComputeAuth, (req, res) => {
     const body = req.body as {
       nodes?: unknown;
       codeDistance?: unknown;
@@ -691,8 +707,13 @@ async function startServer() {
     res.json(willowPayload);
   });
 
+  const monteCarloCache = new Map<
+    string,
+    Awaited<ReturnType<typeof runMonteCarloStressAsync>>['result']
+  >();
+
   // Certified Heavy-Tail 200,000 Monte Carlo Q15 Drift Audit + Lean 4 NonVacuityAudit Verification
-  app.post('/api/audit/monte-carlo-200k', chatRateLimiter, optionalFirebaseUser({ requireVerifiedEmail: false }), async (req, res) => {
+  app.post('/api/audit/monte-carlo-200k', chatRateLimiter, verifiedAuth, async (req, res) => {
     try {
       const body = req.body as {
         trials?: unknown;
@@ -727,9 +748,20 @@ async function startServer() {
         weightsQ15.push(DEFAULT_WEIGHTS_Q15[weightsQ15.length] ?? 8192);
       }
 
-      const t0 = Date.now();
-      const { result } = await runMonteCarloStressAsync(trials, seed, envelope, weightsQ15, generation);
-      result.durationMs = Math.max(1, Date.now() - t0);
+      // The audit is a pure function of its inputs, so identical requests reuse the last result.
+      const mcKey = JSON.stringify([trials, seed, generation, envelope, weightsQ15]);
+      let result = monteCarloCache.get(mcKey);
+      if (result) {
+        monteCarloCache.delete(mcKey);
+        monteCarloCache.set(mcKey, result);
+        result = structuredClone(result);
+      } else {
+        const t0 = Date.now();
+        result = (await runMonteCarloStressAsync(trials, seed, envelope, weightsQ15, generation)).result;
+        result.durationMs = Math.max(1, Date.now() - t0);
+        monteCarloCache.set(mcKey, structuredClone(result));
+        if (monteCarloCache.size > 32) monteCarloCache.delete(monteCarloCache.keys().next().value!);
+      }
 
       // Verify Lean 4 NonVacuityAudit.lean on disk + manifest.lock.json SHA-256 + 0 sorry + 8/8 witnesses
       const nonVacuityReport = verifyLeanNonVacuityWitnesses(envelope);
@@ -801,7 +833,7 @@ async function startServer() {
   });
 
   // Certified Mesh <-> FTQC Scale projection verification endpoint
-  app.post('/api/mesh/ftqc-verify', chatRateLimiter, optionalFirebaseUser({ requireVerifiedEmail: false }), (req, res) => {
+  app.post('/api/mesh/ftqc-verify', chatRateLimiter, verifiedAuth, (req, res) => {
     const body = req.body as {
       codeDistance?: unknown;
       physicalErrorRate?: unknown;
@@ -943,10 +975,18 @@ export default {};
     });
   }
 
-  if (isProduction && !hasConfiguredSigningSecret()) {
-    console.warn(
-      'WORKBENCH_SIGNING_SECRET is not set (32+ chars). Sandbox billing signing is disabled.',
-    );
+  // Every instance must sign with the same key, or a passkey sign-up started on one instance fails
+  // on another ("That passkey couldn't be verified"). Use WORKBENCH_SIGNING_SECRET when set,
+  // otherwise one key shared through Firestore.
+  if (isProduction || process.env.SHARED_SIGNING_KEY === 'firestore') {
+    const source = await initSharedSigningKey(() => getOrCreateServerSecret('signing-key-v1'));
+    if (source === 'ephemeral') {
+      console.warn(
+        'No shared signing key (set WORKBENCH_SIGNING_SECRET, 32+ chars, or give the server Firestore access): passkey sign-up, GitHub sign-in and billing signing only work on the instance that started them and break on restart.',
+      );
+    } else {
+      console.log(`Signing key: ${source === 'env' ? 'WORKBENCH_SIGNING_SECRET' : 'shared (Firestore serverConfig)'}.`);
+    }
   }
 
   const server = app.listen(PORT, '0.0.0.0', () => {

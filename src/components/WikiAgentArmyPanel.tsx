@@ -40,6 +40,7 @@ interface WikiAgentArmyPanelProps {
   onChangeCadence: (cadence: ArmyCadenceMode) => void;
   onSelectPaperByTheorem: (theoremName: string) => void;
   onNavigate: (tab: NavTab) => void;
+  embeddedInCommandDeck?: boolean;
 }
 
 const BATTALION_PRESETS = [100, 250, 500, 1000] as const;
@@ -123,6 +124,7 @@ export const WikiAgentArmyPanel: React.FC<WikiAgentArmyPanelProps> = ({
   onChangeCadence,
   onSelectPaperByTheorem,
   onNavigate,
+  embeddedInCommandDeck = false,
 }) => {
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
   const [controlsOpen, setControlsOpen] = useState(false);
@@ -338,51 +340,55 @@ export const WikiAgentArmyPanel: React.FC<WikiAgentArmyPanelProps> = ({
 
           {/* Primary & Secondary Actions */}
           <div className="flex flex-wrap items-center gap-2 shrink-0 @[860px]:pt-1">
-            <button
-              type="button"
-              disabled={isDrafting}
-              onClick={() => void onDeployCampaign()}
-              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-[#FF5516] px-4 text-xs font-semibold text-white whitespace-nowrap shrink-0 transition-colors hover:bg-[#ff6933] disabled:opacity-60"
-            >
-              {isDrafting ? (
-                <RefreshCw className="h-3.5 w-3.5 animate-spin shrink-0" />
-              ) : (
-                <Zap className="h-3.5 w-3.5 shrink-0" />
-              )}
-              <span>{isDrafting ? 'Running Campaign…' : 'Deploy Campaign'}</span>
-            </button>
+            {!embeddedInCommandDeck && (
+              <>
+                <button
+                  type="button"
+                  disabled={isDrafting}
+                  onClick={() => void onDeployCampaign()}
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-[#FF5516] px-4 text-xs font-semibold text-white whitespace-nowrap shrink-0 transition-colors hover:bg-[#ff6933] disabled:opacity-60"
+                >
+                  {isDrafting ? (
+                    <RefreshCw className="h-3.5 w-3.5 animate-spin shrink-0" />
+                  ) : (
+                    <Zap className="h-3.5 w-3.5 shrink-0" />
+                  )}
+                  <span>{isDrafting ? 'Running Campaign…' : 'Deploy Campaign'}</span>
+                </button>
 
-            <button
-              type="button"
-              onClick={onToggleAutoEvolve}
-              className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border px-3 text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
-                autoEvolve
-                  ? 'border-emerald-400/35 bg-emerald-500/10 text-emerald-200 hover:bg-emerald-500/15'
-                  : 'border-white/[0.1] bg-[#101218] text-[#D6DAE6] hover:border-white/25 hover:text-white'
-              }`}
-            >
-              {autoEvolve ? (
-                <Pause className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
-              ) : (
-                <Play className="h-3.5 w-3.5 text-[#FF5516] shrink-0" />
-              )}
-              <span className="tabular-nums">
-                {autoEvolve ? `Auto · ${secondsToNextWrite}s` : 'Resume Auto'}
-              </span>
-            </button>
+                <button
+                  type="button"
+                  onClick={onToggleAutoEvolve}
+                  className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border px-3 text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
+                    autoEvolve
+                      ? 'border-emerald-400/35 bg-emerald-500/10 text-emerald-200 hover:bg-emerald-500/15'
+                      : 'border-white/[0.1] bg-[#101218] text-[#D6DAE6] hover:border-white/25 hover:text-white'
+                  }`}
+                >
+                  {autoEvolve ? (
+                    <Pause className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
+                  ) : (
+                    <Play className="h-3.5 w-3.5 text-[#FF5516] shrink-0" />
+                  )}
+                  <span className="tabular-nums">
+                    {autoEvolve ? `Auto · ${secondsToNextWrite}s` : 'Resume Auto'}
+                  </span>
+                </button>
+              </>
+            )}
 
             <button
               type="button"
               aria-expanded={controlsOpen}
               onClick={() => setControlsOpen((v) => !v)}
-              className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border px-3 text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
+              className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border px-3 text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
                 controlsOpen
                   ? 'border-[#FF5516]/50 bg-[#FF5516]/12 text-white'
                   : 'border-white/[0.1] bg-[#101218] text-[#C8CDD9] hover:border-white/25 hover:text-white'
               }`}
             >
               <SlidersHorizontal className="h-3.5 w-3.5 shrink-0" />
-              <span>Strategy</span>
+              <span>{embeddedInCommandDeck ? 'Battalions' : 'Strategy'}</span>
             </button>
           </div>
         </div>

@@ -1,12 +1,26 @@
 import { parseQasmToGrid } from './transpiler.ts';
+import { runQasmRichardsonZne } from './quantumSolver.ts';
 import type { CircuitGateKind, CircuitGateOp, ModalityKind } from '../types/workbench.ts';
 
-const ROT_GATES = new Set<CircuitGateKind>(['Rx', 'Ry', 'Rz']);
+const ROT_GATES = new Set<CircuitGateKind>([
+  'Rx',
+  'Ry',
+  'Rz',
+  'P',
+  'U1',
+  'U',
+  'U3',
+  'CP',
+  'Rxx',
+  'Ryy',
+  'Rzz',
+]);
 const SELF_INVERSE_1Q = new Set<CircuitGateKind>(['H', 'X', 'Y', 'Z']);
 const SELF_INVERSE_2Q = new Set<CircuitGateKind>(['CX', 'CZ', 'SWAP']);
-const DIAGONAL_1Q = new Set<CircuitGateKind>(['Z', 'S', 'T', 'Rz']);
+const DIAGONAL_1Q = new Set<CircuitGateKind>(['Z', 'S', 'Sdg', 'T', 'Tdg', 'Rz', 'P', 'U1']);
+const THREE_QUBIT_GATES = new Set<CircuitGateKind>(['CCX', 'CSWAP']);
 
-export type QirMitigationMode = 'dd_zne' | 'dd_only' | 'zne_only';
+export type QirMitigationMode = 'dd_zne' | 'dd_only' | 'zne_only' | 'display_sharpening';
 export type QirLoopUnrollMode = 'full' | 'partial_4x' | 'off';
 export type QirInlineMode = 'aggressive' | 'threshold' | 'outlined';
 
@@ -209,15 +223,21 @@ function normalizeAngleRad(theta: number): number {
 }
 
 function isDiagonalOp(op: CircuitGateOp): boolean {
-  return op.targetQubit === undefined && DIAGONAL_1Q.has(op.gate);
+  return (
+    op.targetQubit === undefined &&
+    op.secondTargetQubit === undefined &&
+    DIAGONAL_1Q.has(op.gate)
+  );
 }
 
 function diagonalToRzAngle(op: CircuitGateOp): number | null {
-  if (op.targetQubit !== undefined) return null;
-  if (op.gate === 'Rz') return op.angleRad ?? Math.PI / 2;
+  if (op.targetQubit !== undefined || op.secondTargetQubit !== undefined) return null;
+  if (op.gate === 'Rz' || op.gate === 'P' || op.gate === 'U1') return op.angleRad ?? Math.PI / 2;
   if (op.gate === 'Z') return Math.PI;
   if (op.gate === 'S') return Math.PI / 2;
+  if (op.gate === 'Sdg') return -Math.PI / 2;
   if (op.gate === 'T') return Math.PI / 4;
+  if (op.gate === 'Tdg') return -Math.PI / 4;
   return null;
 }
 
@@ -225,20 +245,268 @@ function canonicalDiagonalOp(angleRad: number, base: CircuitGateOp): CircuitGate
   const a = normalizeAngleRad(angleRad);
   if (Math.abs(a) < 1e-5) return null;
   if (Math.abs(Math.abs(a) - Math.PI) < 1e-5) {
-    return { ...base, gate: 'Z', angleRad: undefined };
+    return { ...base, gate: 'Z', angleRad: undefined, params: undefined };
   }
   if (Math.abs(a - Math.PI / 2) < 1e-5) {
-    return { ...base, gate: 'S', angleRad: undefined };
+    return { ...base, gate: 'S', angleRad: undefined, params: undefined };
+  }
+  if (Math.abs(a + Math.PI / 2) < 1e-5) {
+    return { ...base, gate: 'Sdg', angleRad: undefined, params: undefined };
   }
   if (Math.abs(a - Math.PI / 4) < 1e-5) {
-    return { ...base, gate: 'T', angleRad: undefined };
+    return { ...base, gate: 'T', angleRad: undefined, params: undefined };
   }
-  return { ...base, gate: 'Rz', angleRad: a };
+  if (Math.abs(a + Math.PI / 4) < 1e-5) {
+    return { ...base, gate: 'Tdg', angleRad: undefined, params: undefined };
+  }
+  return { ...base, gate: 'Rz', angleRad: a, params: undefined };
+}
+
+type Unitary2x2 = [number, number, number, number, number, number, number, number];
+
+function mulUnitary2x2(b: Unitary2x2, a: Unitary2x2): Unitary2x2 {
+  // Computes matrix product B * A (where A is applied before B)
+  const cMulRe = (ar: number, ai: number, br: number, bi: number) => ar * br - ai * bi;
+  const cMulIm = (ar: number, ai: number, br: number, bi: number) => ar * bi + ai * br;
+  return [
+    cMulRe(b[0], b[1], a[0], a[1]) + cMulRe(b[2], b[3], a[4], a[5]),
+    cMulIm(b[0], b[1], a[0], a[1]) + cMulIm(b[2], b[3], a[4], a[5]),
+    cMulRe(b[0], b[1], a[2], a[3]) + cMulRe(b[2], b[3], a[6], a[7]),
+    cMulIm(b[0], b[1], a[2], a[3]) + cMulIm(b[2], b[3], a[6], a[7]),
+    cMulRe(b[4], b[5], a[0], a[1]) + cMulRe(b[6], b[7], a[4], a[5]),
+    cMulIm(b[4], b[5], a[0], a[1]) + cMulIm(b[6], b[7], a[4], a[5]),
+    cMulRe(b[4], b[5], a[2], a[3]) + cMulRe(b[6], b[7], a[6], a[7]),
+    cMulIm(b[4], b[5], a[2], a[3]) + cMulIm(b[6], b[7], a[6], a[7]),
+  ];
+}
+
+function getU3Angles(op: CircuitGateOp): [number, number, number] {
+  if (op.params && op.params.length >= 3) {
+    return [op.params[0], op.params[1], op.params[2]];
+  }
+  if (op.params && op.params.length === 2) {
+    return [op.params[0], op.params[1], 0];
+  }
+  return [op.angleRad ?? Math.PI / 2, 0, Math.PI];
+}
+
+function unitaryFrom1QOp(op: CircuitGateOp): Unitary2x2 | null {
+  if (op.targetQubit !== undefined || op.secondTargetQubit !== undefined) return null;
+  const s2 = Math.SQRT1_2;
+  switch (op.gate) {
+    case 'H':
+      return [s2, 0, s2, 0, s2, 0, -s2, 0];
+    case 'X':
+      return [0, 0, 1, 0, 1, 0, 0, 0];
+    case 'Y':
+      return [0, 0, 0, -1, 0, 1, 0, 0];
+    case 'Z':
+      return [1, 0, 0, 0, 0, 0, -1, 0];
+    case 'S':
+      return [1, 0, 0, 0, 0, 0, 0, 1];
+    case 'Sdg':
+      return [1, 0, 0, 0, 0, 0, 0, -1];
+    case 'T': {
+      const c = Math.cos(Math.PI / 4);
+      const s = Math.sin(Math.PI / 4);
+      return [1, 0, 0, 0, 0, 0, c, s];
+    }
+    case 'Tdg': {
+      const c = Math.cos(Math.PI / 4);
+      const s = Math.sin(Math.PI / 4);
+      return [1, 0, 0, 0, 0, 0, c, -s];
+    }
+    case 'SX':
+      return [0.5, 0.5, 0.5, -0.5, 0.5, -0.5, 0.5, 0.5];
+    case 'SXdg':
+      return [0.5, -0.5, 0.5, 0.5, 0.5, 0.5, 0.5, -0.5];
+    case 'Rx': {
+      const a = (op.angleRad ?? Math.PI / 2) / 2;
+      const c = Math.cos(a);
+      const s = Math.sin(a);
+      return [c, 0, 0, -s, 0, -s, c, 0];
+    }
+    case 'Ry': {
+      const a = (op.angleRad ?? Math.PI / 2) / 2;
+      const c = Math.cos(a);
+      const s = Math.sin(a);
+      return [c, 0, -s, 0, s, 0, c, 0];
+    }
+    case 'Rz': {
+      const a = (op.angleRad ?? Math.PI / 2) / 2;
+      const c = Math.cos(a);
+      const s = Math.sin(a);
+      return [c, -s, 0, 0, 0, 0, c, s];
+    }
+    case 'P':
+    case 'U1': {
+      const p = op.angleRad ?? Math.PI / 2;
+      return [1, 0, 0, 0, 0, 0, Math.cos(p), Math.sin(p)];
+    }
+    case 'U':
+    case 'U3': {
+      const [theta, phi, lambda] = getU3Angles(op);
+      const ct = Math.cos(theta / 2);
+      const st = Math.sin(theta / 2);
+      return [
+        ct,
+        0,
+        -st * Math.cos(lambda),
+        -st * Math.sin(lambda),
+        st * Math.cos(phi),
+        st * Math.sin(phi),
+        ct * Math.cos(phi + lambda),
+        ct * Math.sin(phi + lambda),
+      ];
+    }
+    default:
+      return null;
+  }
+}
+
+function toSu2(u: Unitary2x2): Unitary2x2 {
+  // det(u) = u00*u11 - u01*u10
+  const d0r = u[0] * u[6] - u[1] * u[7];
+  const d0i = u[0] * u[7] + u[1] * u[6];
+  const d1r = u[2] * u[4] - u[3] * u[5];
+  const d1i = u[2] * u[5] + u[3] * u[4];
+  const detR = d0r - d1r;
+  const detI = d0i - d1i;
+  const delta = Math.atan2(detI, detR) / 2;
+  const cd = Math.cos(-delta);
+  const sd = Math.sin(-delta);
+  const scale = (r: number, i: number): [number, number] => [r * cd - i * sd, r * sd + i * cd];
+  const s0 = scale(u[0], u[1]);
+  const s1 = scale(u[2], u[3]);
+  const s2 = scale(u[4], u[5]);
+  const s3 = scale(u[6], u[7]);
+  return [s0[0], s0[1], s1[0], s1[1], s2[0], s2[1], s3[0], s3[1]];
+}
+
+function su2DistanceModPhase(a: Unitary2x2, b: Unitary2x2): number {
+  const ma = toSu2(a);
+  const mb = toSu2(b);
+  let posErr = 0;
+  let negErr = 0;
+  for (let i = 0; i < 8; i++) {
+    const dp = ma[i] - mb[i];
+    const dn = ma[i] + mb[i];
+    posErr += dp * dp;
+    negErr += dn * dn;
+  }
+  return Math.sqrt(Math.min(posErr, negErr));
+}
+
+/**
+ * Exact SU(2) ZYZ Euler decomposition: returns ops in circuit execution order [Rz(lambda), Ry(theta), Rz(phi)]
+ * matching M = Rz(phi) * Ry(theta) * Rz(lambda) modulo global phase, collapsing known 1Q Clifford/Pauli/axis gates.
+ */
+export function decomposeUnitariesToZyz(
+  opsChain: CircuitGateOp[],
+  seedTemplate: CircuitGateOp,
+  pruneFloorRad = 1e-5,
+): { fusedOps: CircuitGateOp[]; su2Matrix: Unitary2x2 } {
+  let composite: Unitary2x2 = [1, 0, 0, 0, 0, 0, 1, 0];
+  for (const op of opsChain) {
+    const u = unitaryFrom1QOp(op);
+    if (!u) {
+      return { fusedOps: opsChain, su2Matrix: toSu2(composite) };
+    }
+    composite = mulUnitary2x2(u, composite);
+  }
+  const m = toSu2(composite);
+
+  // Check if SU(2) matches Identity modulo phase
+  const ident: Unitary2x2 = [1, 0, 0, 0, 0, 0, 1, 0];
+  if (su2DistanceModPhase(m, ident) < Math.max(1e-5, pruneFloorRad)) {
+    return { fusedOps: [], su2Matrix: m };
+  }
+
+  // Exact ZYZ angles from SU(2)
+  const cosHalf = Math.min(1, Math.hypot(m[0], m[1]));
+  const sinHalf = Math.min(1, Math.hypot(m[4], m[5]));
+  const theta = 2 * Math.atan2(sinHalf, cosHalf);
+
+  let phi = 0;
+  let lambda = 0;
+  if (sinHalf < 1e-6) {
+    phi = normalizeAngleRad(2 * Math.atan2(m[7], m[6]));
+    lambda = 0;
+  } else if (cosHalf < 1e-6) {
+    phi = normalizeAngleRad(2 * Math.atan2(m[5], m[4]));
+    lambda = 0;
+  } else {
+    const halfSum = Math.atan2(m[7], m[6]);
+    const halfDiff = Math.atan2(m[5], m[4]);
+    phi = normalizeAngleRad(halfSum + halfDiff);
+    lambda = normalizeAngleRad(halfSum - halfDiff);
+  }
+
+  // Check named single-gate simplifications before emitting ZYZ sequence
+  const candidateSingles: CircuitGateOp[] = [
+    { ...seedTemplate, gate: 'H', angleRad: undefined, params: undefined },
+    { ...seedTemplate, gate: 'X', angleRad: undefined, params: undefined },
+    { ...seedTemplate, gate: 'Y', angleRad: undefined, params: undefined },
+    { ...seedTemplate, gate: 'SX', angleRad: undefined, params: undefined },
+    { ...seedTemplate, gate: 'SXdg', angleRad: undefined, params: undefined },
+  ];
+  for (const cand of candidateSingles) {
+    const cu = unitaryFrom1QOp(cand);
+    if (cu && su2DistanceModPhase(m, cu) < 1e-5) {
+      return { fusedOps: [cand], su2Matrix: m };
+    }
+  }
+
+  // Check pure Rx or pure Ry single-axis match
+  if (Math.abs(m[0] - m[6]) < 1e-5 && Math.abs(m[1] - m[7]) < 1e-5 && Math.abs(m[1]) < 1e-5) {
+    if (Math.abs(m[2]) < 1e-5 && Math.abs(m[4]) < 1e-5) {
+      const rxAngle = normalizeAngleRad(2 * Math.atan2(-m[3], m[0]));
+      if (Math.abs(rxAngle) < pruneFloorRad) return { fusedOps: [], su2Matrix: m };
+      return {
+        fusedOps: [{ ...seedTemplate, gate: 'Rx', angleRad: rxAngle, params: undefined }],
+        su2Matrix: m,
+      };
+    }
+    if (Math.abs(m[3]) < 1e-5 && Math.abs(m[5]) < 1e-5) {
+      const ryAngle = normalizeAngleRad(2 * Math.atan2(m[4], m[0]));
+      if (Math.abs(ryAngle) < pruneFloorRad) return { fusedOps: [], su2Matrix: m };
+      return {
+        fusedOps: [{ ...seedTemplate, gate: 'Ry', angleRad: ryAngle, params: undefined }],
+        su2Matrix: m,
+      };
+    }
+  }
+
+  const out: CircuitGateOp[] = [];
+  if (Math.abs(theta) < pruneFloorRad) {
+    const diag = canonicalDiagonalOp(phi + lambda, seedTemplate);
+    if (diag && Math.abs(diagonalToRzAngle(diag) ?? 0) >= pruneFloorRad) {
+      out.push(diag);
+    }
+    return { fusedOps: out, su2Matrix: m };
+  }
+
+  if (Math.abs(normalizeAngleRad(lambda)) >= pruneFloorRad) {
+    const d1 = canonicalDiagonalOp(lambda, { ...seedTemplate, id: `${seedTemplate.id}_zyz0` });
+    if (d1) out.push(d1);
+  }
+  out.push({
+    ...seedTemplate,
+    id: `${seedTemplate.id}_zyz1`,
+    gate: 'Ry',
+    angleRad: normalizeAngleRad(theta),
+    params: undefined,
+  });
+  if (Math.abs(normalizeAngleRad(phi)) >= pruneFloorRad) {
+    const d2 = canonicalDiagonalOp(phi, { ...seedTemplate, id: `${seedTemplate.id}_zyz2` });
+    if (d2) out.push(d2);
+  }
+  return { fusedOps: out, su2Matrix: m };
 }
 
 function sameTwoQubitTargets(a: CircuitGateOp, b: CircuitGateOp): boolean {
   if (a.targetQubit === undefined || b.targetQubit === undefined) return false;
-  if (a.gate === 'CX') {
+  if (a.gate === 'CX' || a.gate === 'CP') {
     return a.qubit === b.qubit && a.targetQubit === b.targetQubit;
   }
   return (
@@ -597,11 +865,34 @@ function estimateCircuitLatencyNs(
   timings: HardwareGateTimingNs,
   useVirtualZ: boolean,
 ): { latencyNs: number; layers: number } {
-  const wireTime = new Float64Array(Math.max(1, numQubits));
-  const wireLayer = new Int32Array(Math.max(1, numQubits));
+  const wireTime = new Float64Array(Math.max(16, numQubits));
+  const wireLayer = new Int32Array(Math.max(16, numQubits));
 
   for (const op of ops) {
-    if (op.targetQubit !== undefined && op.targetQubit !== op.qubit) {
+    if (
+      THREE_QUBIT_GATES.has(op.gate) &&
+      op.targetQubit !== undefined &&
+      op.secondTargetQubit !== undefined
+    ) {
+      const start = Math.max(
+        wireTime[op.qubit],
+        wireTime[op.targetQubit],
+        wireTime[op.secondTargetQubit],
+      );
+      const layer =
+        Math.max(
+          wireLayer[op.qubit],
+          wireLayer[op.targetQubit],
+          wireLayer[op.secondTargetQubit],
+        ) + 6;
+      const end = start + timings.twoQubitNs * 6;
+      wireTime[op.qubit] = end;
+      wireTime[op.targetQubit] = end;
+      wireTime[op.secondTargetQubit] = end;
+      wireLayer[op.qubit] = layer;
+      wireLayer[op.targetQubit] = layer;
+      wireLayer[op.secondTargetQubit] = layer;
+    } else if (op.targetQubit !== undefined && op.targetQubit !== op.qubit) {
       const start = Math.max(wireTime[op.qubit], wireTime[op.targetQubit]);
       const layer = Math.max(wireLayer[op.qubit], wireLayer[op.targetQubit]) + 1;
       const end = start + timings.twoQubitNs;
@@ -632,8 +923,8 @@ function estimateCircuitLatencyNs(
 }
 
 /**
- * Runs peephole cancellation + rotation fusion (Pass A/B) over a list of ops.
- * Separated so we can measure cross-boundary optimization gains enabled by inlining + unrolling.
+ * Runs peephole cancellation, diagonal commutation across Virtual-Z-preserving couplers,
+ * and SU(2) ZYZ Euler gate fusion over contiguous single-qubit wire segments.
  */
 function runPeepholePass(
   inputOps: CircuitGateOp[],
@@ -652,12 +943,13 @@ function runPeepholePass(
   let jitterGatesFiltered = 0;
   let jitterRadSuppressed = 0;
 
-  const maxPasses = allowCrossBoundary ? 4 : 1;
+  const maxPasses = allowCrossBoundary ? 5 : 1;
+  const pruneFloor = mitigationCfg.enabled ? thresholdRad : 1e-5;
 
   for (let pass = 0; pass < maxPasses; pass++) {
     let changed = false;
 
-    // Pass A: Diagonal commutation across CX control & CZ operands to cluster phase gates
+    // Pass A: Diagonal commutation across CX/CCX/CSWAP control & CZ/CP/Rzz operands to cluster Virtual-Z frames
     if (allowCrossBoundary) {
       for (let i = 0; i < work.length - 1; i++) {
         const cur = work[i];
@@ -666,7 +958,11 @@ function runPeepholePass(
         if (isDiagonalOp(cur) && nxt.targetQubit !== undefined) {
           const commutes =
             (nxt.gate === 'CX' && nxt.qubit === cur.qubit) ||
-            (nxt.gate === 'CZ' && (nxt.qubit === cur.qubit || nxt.targetQubit === cur.qubit));
+            ((nxt.gate === 'CZ' || nxt.gate === 'CP' || nxt.gate === 'Rzz') &&
+              (nxt.qubit === cur.qubit || nxt.targetQubit === cur.qubit)) ||
+            (nxt.gate === 'CCX' &&
+              (nxt.qubit === cur.qubit || nxt.targetQubit === cur.qubit)) ||
+            (nxt.gate === 'CSWAP' && nxt.qubit === cur.qubit);
           if (commutes) {
             work[i] = nxt;
             work[i + 1] = cur;
@@ -676,98 +972,127 @@ function runPeepholePass(
       }
     }
 
-    // Pass B: Per-wire cancellation & rotation fusion
-    const nextList: CircuitGateOp[] = [];
-    const lastIdxOnWire = new Int32Array(Math.max(8, numQubits)).fill(-1);
+    // Pass B: Per-wire SU(2) ZYZ Euler fusion & multi-qubit self-inverse / parametric cancellation
+    const nWires = Math.max(16, numQubits);
+    const pending1QRun: CircuitGateOp[][] = Array.from({ length: nWires }, () => []);
+    const lastMultiQOnWire = new Int32Array(nWires).fill(-1);
+    const emitted: Array<CircuitGateOp | null> = [];
+
+    const flushWireRun = (q: number) => {
+      const run = pending1QRun[q];
+      if (!run || run.length === 0) return;
+      pending1QRun[q] = [];
+
+      if (run.length === 1) {
+        const single = run[0];
+        if (ROT_GATES.has(single.gate) && Math.abs(normalizeAngleRad(single.angleRad ?? 0)) < 1e-5) {
+          changed = true;
+          return;
+        }
+        if (single.gate === 'U' || single.gate === 'U3') {
+          const { fusedOps } = decomposeUnitariesToZyz([single], single, pruneFloor);
+          rotationsFused += Math.max(0, 3 - fusedOps.length);
+          changed = true;
+          for (const f of fusedOps) emitted.push(f);
+          return;
+        }
+        emitted.push(single);
+        return;
+      }
+
+      const { fusedOps } = decomposeUnitariesToZyz(run, run[0], pruneFloor);
+      const origPhysCount = run.filter((o) => !isDiagonalOp(o)).length;
+      const fusedPhysCount = fusedOps.filter((o) => !isDiagonalOp(o)).length;
+      const shouldReplace =
+        fusedOps.length < run.length ||
+        (allowCrossBoundary && fusedPhysCount < origPhysCount);
+
+      if (shouldReplace) {
+        const delta = Math.max(1, run.length - fusedOps.length);
+        rotationsFused += delta;
+        if (mitigationCfg.enabled && fusedOps.length === 0 && run.some((o) => ROT_GATES.has(o.gate))) {
+          jitterGatesFiltered += 1;
+          jitterRadSuppressed += run.reduce(
+            (acc, o) => acc + Math.abs(normalizeAngleRad(o.angleRad ?? 0)),
+            0,
+          );
+        }
+        changed = true;
+        for (const f of fusedOps) emitted.push(f);
+      } else {
+        for (const orig of run) emitted.push(orig);
+      }
+    };
 
     for (const op of work) {
-      if (op.targetQubit !== undefined && op.targetQubit !== op.qubit) {
-        const idxA = lastIdxOnWire[op.qubit];
-        const idxB = lastIdxOnWire[op.targetQubit];
+      if (
+        THREE_QUBIT_GATES.has(op.gate) &&
+        op.targetQubit !== undefined &&
+        op.secondTargetQubit !== undefined
+      ) {
+        flushWireRun(op.qubit);
+        flushWireRun(op.targetQubit);
+        flushWireRun(op.secondTargetQubit);
+        const idx = emitted.length;
+        emitted.push(op);
+        lastMultiQOnWire[op.qubit] = idx;
+        lastMultiQOnWire[op.targetQubit] = idx;
+        lastMultiQOnWire[op.secondTargetQubit] = idx;
+      } else if (op.targetQubit !== undefined && op.targetQubit !== op.qubit) {
+        flushWireRun(op.qubit);
+        flushWireRun(op.targetQubit);
+
+        const idxA = lastMultiQOnWire[op.qubit];
+        const idxB = lastMultiQOnWire[op.targetQubit];
+        const prevMulti = idxA >= 0 ? emitted[idxA] : null;
         if (
           allowCrossBoundary &&
           idxA !== -1 &&
           idxA === idxB &&
-          SELF_INVERSE_2Q.has(op.gate) &&
-          nextList[idxA] &&
-          nextList[idxA].gate === op.gate &&
-          sameTwoQubitTargets(nextList[idxA], op)
+          prevMulti &&
+          prevMulti.gate === op.gate &&
+          sameTwoQubitTargets(prevMulti, op) &&
+          pending1QRun[op.qubit].length === 0 &&
+          pending1QRun[op.targetQubit].length === 0
         ) {
-          nextList[idxA] = null as unknown as CircuitGateOp;
-          lastIdxOnWire[op.qubit] = -1;
-          lastIdxOnWire[op.targetQubit] = -1;
-          changed = true;
-          continue;
-        }
-        const newIdx = nextList.length;
-        nextList.push(op);
-        lastIdxOnWire[op.qubit] = newIdx;
-        lastIdxOnWire[op.targetQubit] = newIdx;
-      } else {
-        const prevIdx = lastIdxOnWire[op.qubit];
-        const prev = prevIdx >= 0 ? nextList[prevIdx] : null;
-        if (prev && prev.targetQubit === undefined && prev.qubit === op.qubit) {
-          const prevDiag = diagonalToRzAngle(prev);
-          const curDiag = diagonalToRzAngle(op);
-          if (prevDiag !== null && curDiag !== null) {
-            const sumAngle = normalizeAngleRad(prevDiag + curDiag);
-            rotationsFused += 1;
+          if (SELF_INVERSE_2Q.has(op.gate)) {
+            emitted[idxA] = null;
+            lastMultiQOnWire[op.qubit] = -1;
+            lastMultiQOnWire[op.targetQubit] = -1;
             changed = true;
-            if (mitigationCfg.enabled && Math.abs(sumAngle) < thresholdRad) {
-              jitterGatesFiltered += 1;
-              jitterRadSuppressed += Math.abs(sumAngle);
-              nextList[prevIdx] = null as unknown as CircuitGateOp;
-              lastIdxOnWire[op.qubit] = -1;
-            } else {
-              const fused = canonicalDiagonalOp(sumAngle, prev);
-              if (!fused) {
-                nextList[prevIdx] = null as unknown as CircuitGateOp;
-                lastIdxOnWire[op.qubit] = -1;
-              } else {
-                nextList[prevIdx] = fused;
-              }
-            }
             continue;
           }
-
-          if ((prev.gate === 'Rx' && op.gate === 'Rx') || (prev.gate === 'Ry' && op.gate === 'Ry')) {
-            const sum = normalizeAngleRad((prev.angleRad ?? Math.PI / 2) + (op.angleRad ?? Math.PI / 2));
+          if (op.gate === 'CP' || op.gate === 'Rxx' || op.gate === 'Ryy' || op.gate === 'Rzz') {
+            const sum = normalizeAngleRad((prevMulti.angleRad ?? Math.PI / 2) + (op.angleRad ?? Math.PI / 2));
             rotationsFused += 1;
             changed = true;
-            const pruneFloor = mitigationCfg.enabled ? thresholdRad : 1e-5;
             if (Math.abs(sum) < pruneFloor) {
-              if (mitigationCfg.enabled && Math.abs(sum) >= 1e-5) {
-                jitterGatesFiltered += 1;
-                jitterRadSuppressed += Math.abs(sum);
-              }
-              nextList[prevIdx] = null as unknown as CircuitGateOp;
-              lastIdxOnWire[op.qubit] = -1;
+              emitted[idxA] = null;
+              lastMultiQOnWire[op.qubit] = -1;
+              lastMultiQOnWire[op.targetQubit] = -1;
             } else {
-              nextList[prevIdx] = { ...prev, angleRad: sum };
+              emitted[idxA] = { ...prevMulti, angleRad: sum };
             }
             continue;
           }
-
-          if (allowCrossBoundary && prev.gate === op.gate && SELF_INVERSE_1Q.has(op.gate)) {
-            nextList[prevIdx] = null as unknown as CircuitGateOp;
-            lastIdxOnWire[op.qubit] = -1;
-            changed = true;
-            continue;
-          }
         }
-
-        if (ROT_GATES.has(op.gate) && Math.abs(normalizeAngleRad(op.angleRad ?? 0)) < 1e-5) {
-          changed = true;
-          continue;
+        const newIdx = emitted.length;
+        emitted.push(op);
+        lastMultiQOnWire[op.qubit] = newIdx;
+        lastMultiQOnWire[op.targetQubit] = newIdx;
+      } else {
+        if (op.qubit >= 0 && op.qubit < nWires) {
+          pending1QRun[op.qubit].push(op);
+          lastMultiQOnWire[op.qubit] = -1;
         }
-
-        const newIdx = nextList.length;
-        nextList.push(op);
-        lastIdxOnWire[op.qubit] = newIdx;
       }
     }
 
-    work = nextList.filter((item): item is CircuitGateOp => Boolean(item));
+    for (let q = 0; q < nWires; q++) {
+      flushWireRun(q);
+    }
+
+    work = emitted.filter((item): item is CircuitGateOp => Boolean(item));
     if (!changed) break;
   }
 
@@ -983,9 +1308,24 @@ function optimizeAndMitigateOps(
   jitterGatesFiltered += peephole.jitterGatesFiltered;
   jitterRadSuppressed += peephole.jitterRadSuppressed;
 
-  // Pass C: ASAP hardware layer scheduling (when rolled/outlined, serialization penalty increases depth)
-  const wireCol = new Int32Array(Math.max(8, numQubits));
+  // Pass C: ASAP hardware layer scheduling (up to 16 qubits, including 3Q gates)
+  const wireCol = new Int32Array(Math.max(16, numQubits));
   const scheduled: ScheduledQirOp[] = work.map((op) => {
+    if (
+      THREE_QUBIT_GATES.has(op.gate) &&
+      op.targetQubit !== undefined &&
+      op.secondTargetQubit !== undefined
+    ) {
+      const col = Math.max(
+        wireCol[op.qubit],
+        wireCol[op.targetQubit],
+        wireCol[op.secondTargetQubit],
+      );
+      wireCol[op.qubit] = col + 1;
+      wireCol[op.targetQubit] = col + 1;
+      wireCol[op.secondTargetQubit] = col + 1;
+      return { ...op, col };
+    }
     if (op.targetQubit !== undefined && op.targetQubit !== op.qubit) {
       const col = Math.max(wireCol[op.qubit], wireCol[op.targetQubit]);
       wireCol[op.qubit] = col + 1;
@@ -1020,6 +1360,11 @@ function optimizeAndMitigateOps(
         activeLayersByQubit[op.targetQubit]?.add(op.col);
         if (op.col < firstActiveCol[op.targetQubit]) firstActiveCol[op.targetQubit] = op.col;
         if (op.col > lastActiveCol[op.targetQubit]) lastActiveCol[op.targetQubit] = op.col;
+      }
+      if (op.secondTargetQubit !== undefined) {
+        activeLayersByQubit[op.secondTargetQubit]?.add(op.col);
+        if (op.col < firstActiveCol[op.secondTargetQubit]) firstActiveCol[op.secondTargetQubit] = op.col;
+        if (op.col > lastActiveCol[op.secondTargetQubit]) lastActiveCol[op.secondTargetQubit] = op.col;
       }
     }
 
@@ -1089,7 +1434,7 @@ function optimizeAndMitigateOps(
   const rawFidelityPct = Number(Math.max(40, (1 - rawInfidelity) * 100).toFixed(2));
 
   let mitigatedInfidelity = rawInfidelity;
-  if (mitigationCfg.enabled) {
+  if (mitigationCfg.enabled && mitigationCfg.mitigationMode !== 'display_sharpening') {
     const ddSuppression =
       useDd ? (idleGapsProtected > 0 ? 0.42 : 0.16) * (crosstalk ? 1.15 : 1.0) : 0;
     const zneSuppression =
@@ -1106,7 +1451,9 @@ function optimizeAndMitigateOps(
   const mitigatedFidelityPct = Number(Math.max(40, (1 - mitigatedInfidelity) * 100).toFixed(2));
   const fidelityGainPct = Number(Math.max(0, mitigatedFidelityPct - rawFidelityPct).toFixed(2));
   const jitterRejectionDb =
-    mitigationCfg.enabled && mitigatedInfidelity > 0
+    mitigationCfg.enabled &&
+    mitigationCfg.mitigationMode !== 'display_sharpening' &&
+    mitigatedInfidelity > 0
       ? Number(
           Math.max(0.4, 10 * Math.log10(Math.max(1.01, rawInfidelity / mitigatedInfidelity))).toFixed(1),
         )
@@ -1150,11 +1497,29 @@ function optimizeAndMitigateOps(
   };
 }
 
+type QirIntrinsicSignature = 'unary' | 'rot' | 'binary' | 'rot_binary' | 'ternary';
+
 function mapGateIntrinsic(op: CircuitGateOp): {
   symbol: string;
-  signature: 'unary' | 'rot' | 'binary';
+  signature: QirIntrinsicSignature;
 } {
+  if (
+    THREE_QUBIT_GATES.has(op.gate) &&
+    op.targetQubit !== undefined &&
+    op.secondTargetQubit !== undefined
+  ) {
+    return {
+      symbol: `__quantum__qis__${op.gate.toLowerCase()}__body`,
+      signature: 'ternary',
+    };
+  }
   if (op.targetQubit !== undefined && op.targetQubit !== op.qubit) {
+    if (op.gate === 'CP' || op.gate === 'Rxx' || op.gate === 'Ryy' || op.gate === 'Rzz') {
+      return {
+        symbol: `__quantum__qis__${op.gate.toLowerCase()}__body`,
+        signature: 'rot_binary',
+      };
+    }
     const fn = op.gate === 'CZ' ? 'cz' : op.gate === 'SWAP' ? 'swap' : 'cnot';
     return {
       symbol: `__quantum__qis__${fn}__body`,
@@ -1162,8 +1527,9 @@ function mapGateIntrinsic(op: CircuitGateOp): {
     };
   }
   if (ROT_GATES.has(op.gate)) {
+    const fn = op.gate === 'P' || op.gate === 'U1' ? 'rz' : op.gate.toLowerCase();
     return {
-      symbol: `__quantum__qis__${op.gate.toLowerCase()}__body`,
+      symbol: `__quantum__qis__${fn}__body`,
       signature: 'rot',
     };
   }
@@ -1176,7 +1542,7 @@ function mapGateIntrinsic(op: CircuitGateOp): {
 /**
  * Compiles OpenQASM 3.0 source into low-latency hardware-optimized
  * LLVM QIR 1.0 Base Profile IR (.ll) with Loop Unrolling, Aggressive Subcircuit Inlining,
- * and optional real-time noise gating & error mitigation.
+ * SU(2) ZYZ Euler fusion, and optional real-time noise gating & error mitigation.
  */
 export function compileOpenQasmToLlvmIr(
   qasmSource: string,
@@ -1189,7 +1555,7 @@ export function compileOpenQasmToLlvmIr(
   numQubits: number;
   rawOps: CircuitGateOp[];
   ops: ScheduledQirOp[];
-  intrinsics: Array<{ symbol: string; signature: 'unary' | 'rot' | 'binary' }>;
+  intrinsics: Array<{ symbol: string; signature: QirIntrinsicSignature }>;
   outlinedFunctions: OutlinedFunctionSpec[];
   optStats: {
     rotationsFused: number;
@@ -1223,7 +1589,7 @@ export function compileOpenQasmToLlvmIr(
     preproc,
   );
   const ops = opt.optimizedOps;
-  const intrinsicMap = new Map<string, 'unary' | 'rot' | 'binary'>();
+  const intrinsicMap = new Map<string, QirIntrinsicSignature>();
 
   // Register all intrinsics used across ops (and any outlined gadgets)
   for (const op of ops) {
@@ -1342,13 +1708,26 @@ export function compileOpenQasmToLlvmIr(
     }
     const info = mapGateIntrinsic(op);
     intrinsicMap.set(info.symbol, info.signature);
-    if (info.signature === 'binary' && op.targetQubit !== undefined) {
+    if (
+      info.signature === 'ternary' &&
+      op.targetQubit !== undefined &&
+      op.secondTargetQubit !== undefined
+    ) {
+      bodyLines.push(
+        `  call void @${info.symbol}(%Qubit* inttoptr (i64 ${op.qubit} to %Qubit*), %Qubit* inttoptr (i64 ${op.targetQubit} to %Qubit*), %Qubit* inttoptr (i64 ${op.secondTargetQubit} to %Qubit*))`,
+      );
+    } else if (info.signature === 'rot_binary' && op.targetQubit !== undefined) {
+      const angle = (op.angleRad ?? Math.PI / 2).toFixed(6);
+      bodyLines.push(
+        `  call void @${info.symbol}(double ${angle}, %Qubit* inttoptr (i64 ${op.qubit} to %Qubit*), %Qubit* inttoptr (i64 ${op.targetQubit} to %Qubit*))`,
+      );
+    } else if (info.signature === 'binary' && op.targetQubit !== undefined) {
       bodyLines.push(
         `  call void @${info.symbol}(%Qubit* inttoptr (i64 ${op.qubit} to %Qubit*), %Qubit* inttoptr (i64 ${op.targetQubit} to %Qubit*))`,
       );
     } else if (info.signature === 'rot') {
       const angle = (op.angleRad ?? Math.PI / 2).toFixed(6);
-      const comment = op.gate === 'Rz' ? ' ; virtual-Z (0 ns frame update)' : '';
+      const comment = op.gate === 'Rz' || op.gate === 'P' || op.gate === 'U1' ? ' ; virtual-Z (0 ns frame update)' : '';
       bodyLines.push(
         `  call void @${info.symbol}(double ${angle}, %Qubit* inttoptr (i64 ${op.qubit} to %Qubit*))${comment}`,
       );
@@ -1389,7 +1768,11 @@ export function compileOpenQasmToLlvmIr(
 
   const declLines: string[] = [`declare void @__quantum__rt__initialize(i8*)`];
   for (const { symbol, signature } of intrinsics) {
-    if (signature === 'binary') {
+    if (signature === 'ternary') {
+      declLines.push(`declare void @${symbol}(%Qubit*, %Qubit*, %Qubit*)`);
+    } else if (signature === 'rot_binary') {
+      declLines.push(`declare void @${symbol}(double, %Qubit*, %Qubit*)`);
+    } else if (signature === 'binary') {
       declLines.push(`declare void @${symbol}(%Qubit*, %Qubit*)`);
     } else if (signature === 'rot') {
       declLines.push(`declare void @${symbol}(double, %Qubit*)`);
@@ -1495,44 +1878,77 @@ export function compileOpenQasmToLlvmIr(
 }
 
 /**
- * Applies real-time noise gating & ZNE/readout sharpening to bitstring telemetry
- * to suppress low-fidelity quantum jitter tails when mitigation is enabled.
+ * Visual-only histogram contrast emphasis ("display sharpening").
+ * Never used in reported fidelities, expectation values, or scientific results.
+ */
+export function applyDisplaySharpeningForChart(
+  rows: Array<{ bitstring: string; probability: number; shotCount: number }>,
+  shots: number,
+  contrastGamma = 1.18,
+): Array<{ bitstring: string; probability: number; shotCount: number; filteredJitter: boolean; displayOnly: boolean }> {
+  if (rows.length === 0) return [];
+  const weights = rows.map((r) => Math.pow(Math.max(0, r.probability), contrastGamma));
+  const sum = weights.reduce((acc, v) => acc + v, 0);
+  if (sum <= 1e-12) {
+    return rows.map((r) => ({ ...r, filteredJitter: false, displayOnly: true }));
+  }
+  return rows.map((r, i) => {
+    const probability = weights[i] / sum;
+    return {
+      bitstring: r.bitstring,
+      probability,
+      shotCount: Math.round(probability * shots),
+      filteredJitter: false,
+      displayOnly: true,
+    };
+  });
+}
+
+/**
+ * Applies physical 3-point Richardson Zero-Noise Extrapolation (gate folding at λ = 1, 3, 5)
+ * when ZNE is enabled and `qasmSource` is provided. Does not drop outcomes or apply power-law sharpening.
+ * Display-only contrast sharpening is segregated to `mitigationMode === 'display_sharpening'`.
  */
 export function mitigateBitstringDistribution(
   rows: Array<{ bitstring: string; probability: number; shotCount: number }>,
   shots: number,
   mitigation: QirNoiseMitigationReport,
-): Array<{ bitstring: string; probability: number; shotCount: number; filteredJitter: boolean }> {
+  qasmSource?: string,
+): Array<{ bitstring: string; probability: number; shotCount: number; filteredJitter: boolean; displayOnly?: boolean }> {
   if (!mitigation.enabled || rows.length === 0) {
     return rows.map((r) => ({ ...r, filteredJitter: false }));
   }
 
-  const probFloor = Math.min(0.12, Math.max(0.008, mitigation.jitterThresholdRad * 0.38));
-  const sharpenExp =
-    mitigation.mitigationMode === 'dd_zne'
-      ? 1.18
-      : mitigation.mitigationMode === 'zne_only'
-        ? 1.14
-        : 1.08;
+  if (mitigation.mitigationMode === 'display_sharpening') {
+    return applyDisplaySharpeningForChart(rows, shots);
+  }
 
-  const kept = rows.map((r) => {
-    const isJitter = r.probability < probFloor;
-    const adj = isJitter ? 0 : Math.pow(r.probability, sharpenExp);
-    return { ...r, adj, filteredJitter: isJitter };
-  });
+  const useZne =
+    (mitigation.mitigationMode === 'dd_zne' || mitigation.mitigationMode === 'zne_only') &&
+    typeof qasmSource === 'string' &&
+    qasmSource.trim().length > 0;
 
-  const sum = kept.reduce((acc, r) => acc + r.adj, 0);
-  if (sum <= 1e-9) {
+  if (!useZne || !qasmSource) {
     return rows.map((r) => ({ ...r, filteredJitter: false }));
   }
 
-  return kept.map((r) => {
-    const probability = r.adj / sum;
+  const zne = runQasmRichardsonZne(qasmSource);
+  const zneWeights = rows.map((r) => {
+    const idx = parseInt(r.bitstring, 2);
+    return Number.isFinite(idx) && idx >= 0 && idx < zne.extrapolatedProbabilities.length
+      ? zne.extrapolatedProbabilities[idx]
+      : Math.max(0, r.probability);
+  });
+  const totalSubset = zneWeights.reduce((acc, p) => acc + p, 0);
+  const scale = totalSubset > 1e-12 ? Math.min(1, totalSubset) / totalSubset : 0;
+
+  return rows.map((r, i) => {
+    const probability = totalSubset > 1e-12 ? zneWeights[i] * scale : r.probability;
     return {
       bitstring: r.bitstring,
       probability,
       shotCount: Math.round(probability * shots),
-      filteredJitter: r.filteredJitter,
+      filteredJitter: false,
     };
   });
 }
@@ -1803,7 +2219,12 @@ export function compileOpenQasmToQirArtifacts(
   const fnValueIdBySymbol = new Map<string, number>();
   let nextFnId = 2;
   for (const intr of intrinsics) {
-    const typeId = intr.signature === 'binary' ? 12 : intr.signature === 'rot' ? 11 : 10;
+    const typeId =
+      intr.signature === 'binary' || intr.signature === 'ternary' || intr.signature === 'rot_binary'
+        ? 12
+        : intr.signature === 'rot'
+        ? 11
+        : 10;
     emitFn(intr.symbol, typeId, 1, 0);
     fnValueIdBySymbol.set(intr.symbol, nextFnId++);
   }
@@ -1875,7 +2296,17 @@ export function compileOpenQasmToQirArtifacts(
   for (const op of ops) {
     const info = mapGateIntrinsic(op);
     const calleeId = fnValueIdBySymbol.get(info.symbol) ?? 2;
-    if (info.signature === 'binary' && op.targetQubit !== undefined) {
+    if (
+      info.signature === 'ternary' &&
+      op.targetQubit !== undefined &&
+      op.secondTargetQubit !== undefined
+    ) {
+      w.emitRecord(34, [0, 0, calleeId, op.qubit & 0xf, op.targetQubit & 0xf, op.secondTargetQubit & 0xf]);
+    } else if (info.signature === 'rot_binary' && op.targetQubit !== undefined) {
+      const mrad = Math.round((op.angleRad ?? Math.PI / 2) * 1000);
+      const zigZag = mrad >= 0 ? (mrad << 1) >>> 0 : (((-mrad) << 1) | 1) >>> 0;
+      w.emitRecord(34, [0, 0, calleeId, zigZag, op.qubit & 0xf, op.targetQubit & 0xf]);
+    } else if (info.signature === 'binary' && op.targetQubit !== undefined) {
       w.emitAbbrevRecord(abbrevBinary, callBinarySchema, [calleeId, op.qubit & 0xf, op.targetQubit & 0xf]);
     } else if (info.signature === 'rot') {
       const mrad = Math.round((op.angleRad ?? Math.PI / 2) * 1000);

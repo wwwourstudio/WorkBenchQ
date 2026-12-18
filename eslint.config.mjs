@@ -109,7 +109,7 @@ export default [
   firebaseRulesPlugin.configs['flat/recommended'],
   {
     files: ['**/*.ts', '**/*.tsx', '**/*.js', '**/*.mjs'],
-    ignores: ['engine/q15.ts'],
+    ignores: ['src/engine/q15.ts', 'engine/q15.ts'],
     languageOptions: {
       parser: tsAstShiftParser,
       ecmaVersion: 'latest',

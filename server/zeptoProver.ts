@@ -16,8 +16,8 @@ import express from 'express';
 import fs from 'fs';
 import path from 'path';
 import { poseidon4, poseidon5 } from 'poseidon-lite';
-import { requireVerifiedUserOrGuestSession } from './firebaseAuth.ts';
-import { applyResidual3 } from '../engine/q15.ts';
+import { requireFirebaseUser } from './firebaseAuth.ts';
+import { applyResidual3 } from '../src/engine/q15.ts';
 import {
   buildWindowInput,
   receiptField,
@@ -25,7 +25,7 @@ import {
   ZEPTO_WINDOW,
   type ZeptoEnvelope,
   type ZeptoTransition,
-} from '../engine/zeptoWire.ts';
+} from '../src/engine/zeptoWire.ts';
 
 
 export class ZeptoBusyError extends Error {
@@ -231,10 +231,10 @@ export function createZeptoProver(rootDir: string, options: ZeptoProverOptions =
 
 export type ZeptoProver = ReturnType<typeof createZeptoProver>;
 
-const intArray = (x: unknown, max: number): x is number[] =>
+export const intArray = (x: unknown, max: number): x is number[] =>
   Array.isArray(x) && x.length <= max && x.every((v) => Number.isInteger(v));
 
-function parseEnvelope(x: unknown): ZeptoEnvelope | null {
+export function parseEnvelope(x: unknown): ZeptoEnvelope | null {
   const e = x as Partial<ZeptoEnvelope> | null;
   if (!e || !Number.isInteger(e.maxDeltaQ15) || !Number.isInteger(e.epsQ15)) return null;
   return { maxDeltaQ15: e.maxDeltaQ15 as number, epsQ15: e.epsQ15 as number };
@@ -249,9 +249,9 @@ export function createZeptoRouter(prover: ZeptoProver, limiter: express.RequestH
     res.json(prover.status());
   });
 
-  const liveAccess = requireVerifiedUserOrGuestSession();
+  const verifiedAuth = requireFirebaseUser({ requireVerifiedEmail: true });
 
-  router.post('/prove', limiter, liveAccess, async (req, res) => {
+  router.post('/prove', limiter, verifiedAuth, async (req, res) => {
     const { seq, envelope, transitions } = req.body ?? {};
     const env = parseEnvelope(envelope);
     const ok =
@@ -276,7 +276,7 @@ export function createZeptoRouter(prover: ZeptoProver, limiter: express.RequestH
     }
   });
 
-  router.post('/verify', limiter, liveAccess, async (req, res) => {
+  router.post('/verify', limiter, verifiedAuth, async (req, res) => {
     const { proof, publicSignals, envelope, seq, prevStates, codes } = req.body ?? {};
     const env = parseEnvelope(envelope);
     if (
