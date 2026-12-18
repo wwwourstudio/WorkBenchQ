@@ -18,6 +18,7 @@ import {
   Plus,
   Receipt,
   RotateCcw,
+  Scissors,
   ShieldCheck,
   ShoppingBag,
   Sparkles,
@@ -58,6 +59,7 @@ import { QuantumHeroHeader } from './QuantumHeroHeader';
 import { getVendorBrandMeta, QpuVendorLogo } from './QpuVendorBrand';
 import { WorkloadMatchmakerDrawer } from './WorkloadMatchmakerDrawer';
 import { ListYourQpuModal } from './ListYourQpuModal';
+import { QuantumTileDispatcherPanel } from './QuantumTileDispatcherPanel';
 import { MobileBottomSheet } from './mobile/MobilePrimitives';
 import type {
   ChatKnowledgeAttachment,
@@ -273,7 +275,8 @@ export const QuantumHardwareView: React.FC<QuantumHardwareViewProps> = ({
   const [sortMode, setSortMode] = useState<SortMode>('jepa_predicted');
   const [catalogSearch, setCatalogSearch] = useState('');
   const [listQpuModalOpen, setListQpuModalOpen] = useState<boolean>(false);
-  const [hardwareTab, setHardwareTab] = useState<'marketplace' | 'benchmark'>('marketplace');
+  const [hardwareTab, setHardwareTab] = useState<'marketplace' | 'tile' | 'benchmark' | 'onboard'>('marketplace');
+  const [showAllCatalogSystems, setShowAllCatalogSystems] = useState<boolean>(false);
 
   const [sidebarTab, setSidebarTab] = useState<SidebarDockTab>('cart');
   const [serverJobs, setServerJobs] = useState<ServerQpuJobRecord[]>([]);
@@ -1900,7 +1903,21 @@ export const QuantumHardwareView: React.FC<QuantumHardwareViewProps> = ({
                 }`}
               >
                 <ShoppingBag className="h-3.5 w-3.5 shrink-0" />
-                <span>Catalog</span>
+                <span>Fleet &amp; Catalog</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={hardwareTab === 'tile'}
+                onClick={() => setHardwareTab('tile')}
+                className={`inline-flex h-7 items-center gap-1.5 rounded-md px-3 text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
+                  hardwareTab === 'tile'
+                    ? 'bg-[#ff4d00] text-white'
+                    : 'text-[#8E93A4] hover:bg-[#1E222D] hover:text-white'
+                }`}
+              >
+                <Scissors className="h-3.5 w-3.5 shrink-0" />
+                <span>Tile &amp; Dispatch</span>
               </button>
               <button
                 type="button"
@@ -1916,12 +1933,73 @@ export const QuantumHardwareView: React.FC<QuantumHardwareViewProps> = ({
                 <Gauge className="h-3.5 w-3.5 shrink-0" />
                 <span>Benchmarks</span>
               </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={hardwareTab === 'onboard'}
+                onClick={() => setHardwareTab('onboard')}
+                className={`inline-flex h-7 items-center gap-1.5 rounded-md px-3 text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
+                  hardwareTab === 'onboard'
+                    ? 'bg-[#ff4d00] text-white'
+                    : 'text-[#8E93A4] hover:bg-[#1E222D] hover:text-white'
+                }`}
+              >
+                <Plus className="h-3.5 w-3.5 shrink-0" />
+                <span>List Your QPU</span>
+              </button>
             </div>
           </div>
         }
       />
 
-      {hardwareTab === 'benchmark' ? (
+      {hardwareTab === 'tile' ? (
+        <QuantumTileDispatcherPanel
+          activeCircuitQasm={activeCircuitSource?.qasm ?? matchedPreset.qasm}
+        />
+      ) : hardwareTab === 'onboard' ? (
+        <section className="rounded-2xl border border-white/[0.08] bg-[#13151A] p-6 space-y-5">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="max-w-2xl space-y-1.5">
+              <div className="font-mono text-[11px] text-[#8E93A4]">
+                Hardware Partner Program · {QPU_API_PAYOUT_PCT}% QPU / {WORKBENCHQ_PLATFORM_FEE_PCT}% platform settlement
+              </div>
+              <h2 className="text-lg font-semibold text-white">List your QPU or cryostat on WorkBenchQ</h2>
+              <p className="text-sm text-[#9BA1B0] leading-relaxed">
+                Register an OpenQASM / QIR endpoint, verify live calibration metrics against our JEPA benchmark suite,
+                and preview how your system tiles into multi-QPU circuits alongside IBM, IonQ, Rigetti, and Braket backends.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setListQpuModalOpen(true)}
+              className="inline-flex h-10 items-center gap-2 rounded-lg bg-[#ff4d00] px-4 text-xs font-semibold text-white whitespace-nowrap hover:bg-[#ff621f] transition-colors"
+            >
+              <Plus className="h-4 w-4" />
+              <span>Open QPU Onboarding Wizard</span>
+            </button>
+          </div>
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+            <div className="rounded-xl border border-white/[0.07] bg-[#0E1016] p-4 space-y-1.5">
+              <div className="text-xs font-semibold text-white">1. Register Endpoint &amp; Calibration</div>
+              <p className="text-xs text-[#8E93A4] leading-relaxed">
+                Provide qubit count, 2Q gate error, T1/T2 coherence, native gate set, and per-task / per-shot pricing.
+              </p>
+            </div>
+            <div className="rounded-xl border border-white/[0.07] bg-[#0E1016] p-4 space-y-1.5">
+              <div className="text-xs font-semibold text-white">2. Benchmark &amp; Tile Preview</div>
+              <p className="text-xs text-[#8E93A4] leading-relaxed">
+                Run a circuit-cutting &amp; quasi-probability shot budget check against your system&apos;s connectivity.
+              </p>
+            </div>
+            <div className="rounded-xl border border-white/[0.07] bg-[#0E1016] p-4 space-y-1.5">
+              <div className="text-xs font-semibold text-white">3. Direct API Payout Split</div>
+              <p className="text-xs text-[#8E93A4] leading-relaxed">
+                Operators keep {QPU_API_PAYOUT_PCT}% of direct QPU shot revenue while JEPA routes variance-optimal workloads.
+              </p>
+            </div>
+          </div>
+        </section>
+      ) : hardwareTab === 'benchmark' ? (
         <HardwareBenchmarkSuitePanel
           systems={QPU_CATALOG_SYSTEMS}
           selectedIds={selectedIds}
@@ -2105,8 +2183,9 @@ export const QuantumHardwareView: React.FC<QuantumHardwareViewProps> = ({
               </div>
             </div>
           ) : (
-            <div className="grid grid-cols-1 items-stretch gap-4 md:grid-cols-2">
-              {filteredSystems.map((sys) => {
+            <div className="space-y-4">
+              <div className="grid grid-cols-1 items-stretch gap-4 md:grid-cols-2">
+                {(showAllCatalogSystems ? filteredSystems : filteredSystems.slice(0, 6)).map((sys) => {
                 const isSelected = selectedIds.includes(sys.id);
                 const apiLiveConfigured = Boolean(configuredProviders[sys.providerId]);
                 const isUpcoming = sys.availability === 'upcoming';
@@ -2430,6 +2509,31 @@ export const QuantumHardwareView: React.FC<QuantumHardwareViewProps> = ({
                   </article>
                 );
               })}
+              </div>
+              {filteredSystems.length > 6 && (
+                <div className="flex items-center justify-between rounded-xl border border-white/[0.08] bg-[#13151A] px-4 py-3 text-xs text-[#9BA1B0]">
+                  <span className="font-mono tabular-nums">
+                    Showing {showAllCatalogSystems ? filteredSystems.length : Math.min(6, filteredSystems.length)} of {filteredSystems.length} processors
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowAllCatalogSystems((v) => !v)}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-white/[0.12] bg-[#181B23] px-3 text-xs font-medium text-white hover:border-[#ff4d00]/50 hover:bg-[#202430] transition-colors"
+                  >
+                    {showAllCatalogSystems ? (
+                      <>
+                        <ChevronUp className="h-3.5 w-3.5" />
+                        <span>Show compact top 6</span>
+                      </>
+                    ) : (
+                      <>
+                        <ChevronDown className="h-3.5 w-3.5" />
+                        <span>Show all {filteredSystems.length} systems</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </div>

@@ -172,6 +172,7 @@ interface ChatFirstViewProps {
   onNewThread: () => void;
   onDeleteThread: (threadId: string) => Promise<void>;
   onRenameThread?: (threadId: string, newTitle: string) => Promise<void>;
+  onAutoNameThread?: (threadId: string) => Promise<void>;
   onSendMessage: (
     text: string,
     includeTelemetry: boolean,
@@ -1512,6 +1513,7 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
   onNewThread,
   onDeleteThread,
   onRenameThread,
+  onAutoNameThread,
   onSendMessage,
   onStopStreaming,
   streaming,
@@ -3285,15 +3287,28 @@ export const ChatFirstView: React.FC<ChatFirstViewProps> = ({
                     </button>
                   </div>
                 ) : activeThreadId && onRenameThread ? (
-                  <button
-                    type="button"
-                    onClick={startHeaderTitleEdit}
-                    className="group flex min-w-0 max-w-[150px] sm:max-w-[280px] md:max-w-[360px] items-center gap-1.5 rounded-md px-1.5 py-1 text-left text-xs text-[#9A9AA6] transition-colors hover:bg-white/[0.05] hover:text-white"
-                    title="Click to rename conversation"
-                  >
-                    <span className="truncate">{activeThreadTitle}</span>
-                    <Pencil className="h-3 w-3 shrink-0 text-[#6B6B76] opacity-70 transition-opacity group-hover:text-accent group-hover:opacity-100" />
-                  </button>
+                  <div className="flex min-w-0 items-center gap-0.5">
+                    <button
+                      type="button"
+                      onClick={startHeaderTitleEdit}
+                      className="group flex min-w-0 max-w-[150px] sm:max-w-[260px] md:max-w-[340px] items-center gap-1.5 rounded-md px-1.5 py-1 text-left text-xs text-[#9A9AA6] transition-colors hover:bg-white/[0.05] hover:text-white"
+                      title="Click to rename conversation"
+                    >
+                      <span className="truncate">{activeThreadTitle}</span>
+                      <Pencil className="h-3 w-3 shrink-0 text-[#6B6B76] opacity-70 transition-opacity group-hover:text-accent group-hover:opacity-100" />
+                    </button>
+                    {onAutoNameThread && !streaming && (
+                      <button
+                        type="button"
+                        onClick={() => void onAutoNameThread(activeThreadId)}
+                        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[#7B8192] transition-colors hover:bg-white/[0.06] hover:text-[#ff6e30]"
+                        title="Auto-summarize and name this chat"
+                        aria-label="Auto-summarize and name this chat"
+                      >
+                        <Sparkles className="h-3 w-3" />
+                      </button>
+                    )}
+                  </div>
                 ) : (
                   <span className="truncate text-xs text-[#9A9AA6] max-w-[140px] sm:max-w-[240px]">
                     {activeThreadTitle}

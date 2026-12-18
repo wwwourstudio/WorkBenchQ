@@ -180,20 +180,8 @@ export const AuditStressView: React.FC<AuditStressViewProps> = ({
   const [proofMode, setProofMode] = useState<ProofSubMode>('theorems');
   const [stressMode, setStressMode] = useState<StressSubMode>('monte_carlo');
   const [qirModalTitle, setQirModalTitle] = useState<string | null>(null);
-  const [guideOpen, setGuideOpen] = useState<boolean>(() => {
-    try {
-      return window.localStorage.getItem(AUDIT_GUIDE_STORAGE_KEY) === 'open';
-    } catch {
-      return false;
-    }
-  });
-  const toggleGuide = (next: boolean) => {
-    setGuideOpen(next);
-    try {
-      window.localStorage.setItem(AUDIT_GUIDE_STORAGE_KEY, next ? 'open' : 'closed');
-    } catch {
-      // ignore storage quota errors
-    }
+  const openSharedGuide = () => {
+    window.dispatchEvent(new CustomEvent('wb:open-guide', { detail: { section: 'proofs' } }));
   };
   const prevStressRunningRef = useRef(stressRunning);
 
@@ -568,13 +556,8 @@ export const AuditStressView: React.FC<AuditStressViewProps> = ({
           <>
             <button
               type="button"
-              onClick={() => toggleGuide(!guideOpen)}
-              aria-expanded={guideOpen}
-              className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium whitespace-nowrap transition-colors ${
-                guideOpen
-                  ? 'border-[#ff4d00]/50 bg-[#ff4d00]/12 text-white'
-                  : 'border-white/[0.1] bg-[#181B23] text-[#D6DAE6] hover:border-white/20 hover:bg-[#1E222D] hover:text-white'
-              }`}
+              onClick={openSharedGuide}
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#181B23] px-2.5 text-xs font-medium text-[#D6DAE6] whitespace-nowrap transition-colors hover:border-white/20 hover:bg-[#1E222D] hover:text-white"
             >
               <HelpCircle className="h-3.5 w-3.5 text-[#ff6e30]" />
               <span>Guide</span>

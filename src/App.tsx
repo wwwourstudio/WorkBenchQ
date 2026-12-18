@@ -124,6 +124,13 @@ import {
   serializeChatResearchRef,
   useKnowledgeResearchSnapshot,
 } from './engine/knowledgeBridge';
+import { deriveSmartChatTitle, generateAutoChatTitle } from './engine/chatTitleSummarizer';
+import { GuidedWorkflowBar } from './components/GuidedWorkflowBar';
+import {
+  SharedWorkspaceGuideModal,
+  mapNavTabToGuideSection,
+  type GuideSectionId,
+} from './components/SharedWorkspaceGuideModal';
 import {
   formatTokenCount,
   getTotalAvailableTokens,
@@ -184,7 +191,6 @@ import { clampQ15, quantizeQ15 } from './engine/q15';
 import { proveWindow } from './engine/zeptoReceiptClient';
 import { JepaModuleShell, useJepaEvolutionSnapshot } from './components/JepaModuleShell';
 import type { JepaInspectorTab } from './components/JepaInspectorDrawer';
-import { GlobalJepaControlStrip } from './components/GlobalJepaControlStrip';
 import { lazyWithReload, setChunkResumeProvider, takeChunkResumeTab } from './lib/chunkReload.ts';
 import { onKernelDiscovered, type KernelDiscovery } from './services/kernelsService.ts';
 import { getLocalLlmSettings, localLlmLabel, rewriteWithLocalLlm } from './services/localLlm.ts';
@@ -348,10 +354,23 @@ export default function App() {
   // Chat Threads & Messages
   const [threads, setThreads] = useState<ChatThreadDoc[]>([]);
   const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
+  const manuallyRenamedThreadIdsRef = useRef<Set<string>>(new Set());
+  const [guideOpen, setGuideOpen] = useState(false);
+  const [guideSection, setGuideSection] = useState<GuideSectionId>('flow');
   const [chatMessages, setChatMessages] = useState<LocalChatMessage[]>([]);
   const chatMessagesRef = useRef<LocalChatMessage[]>(chatMessages);
   chatMessagesRef.current = chatMessages;
   const [chatStreaming, setChatStreaming] = useState(false);
+
+  useEffect(() => {
+    const onOpenGuideEvent = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ section?: GuideSectionId }>).detail;
+      setGuideSection(detail?.section ?? mapNavTabToGuideSection(activeTabRef.current));
+      setGuideOpen(true);
+    };
+    window.addEventListener('wb:open-guide', onOpenGuideEvent);
+    return () => window.removeEventListener('wb:open-guide', onOpenGuideEvent);
+  }, []);
   // The guest allowance is kept on this device so a reload does not refill it.
   const [guestTokensUsed, setGuestTokensUsed] = useState(() => {
     try {
@@ -1566,6 +1585,7 @@ export default function App() {
       const existing = threads.find((t) => t.id === threadId);
       if (existing && existing.title === clean) return;
       try {
+        manuallyRenamedThreadIdsRef.current.add(threadId);
         const savedTitle = await renameChatThread(threadId, clean);
         setThreads((prev) =>
           prev.map((t) =>
@@ -1578,6 +1598,30 @@ export default function App() {
       }
     },
     [firebaseUser, threads, showToast],
+  );
+
+  const handleAutoNameThread = useCallback(
+    async (threadId: string) => {
+      const turns = chatMessagesRef.current
+        .filter((m) => !m.error && m.content.trim().length > 0)
+        .map((m) => ({ role: m.role, content: m.localModel?.text || m.content }));
+      if (turns.length === 0) return;
+      try {
+        const autoTitle = await generateAutoChatTitle(turns);
+        if (!autoTitle) return;
+        manuallyRenamedThreadIdsRef.current.delete(threadId);
+        const savedTitle = await renameChatThread(threadId, autoTitle);
+        setThreads((prev) =>
+          prev.map((t) =>
+            t.id === threadId ? { ...t, title: savedTitle, updatedAtMs: Date.now() } : t,
+          ),
+        );
+        showToast(`Named conversation "${savedTitle}"`);
+      } catch {
+        showToast('Unable to auto-name conversation.');
+      }
+    },
+    [showToast],
   );
 
   const handleRenameWorkspace = useCallback(
@@ -2863,12 +2907,13 @@ export default function App() {
       setChatStreaming(true);
 
       let threadId = activeThreadId;
+      const initialSmartTitle = deriveSmartChatTitle([{ role: 'user', content: text }]);
       {
         try {
           if (!threadId) {
             threadId = makeId('thr');
             setActiveThreadId(threadId);
-            await createChatThread(workOwnerId, threadId, text.slice(0, 72), localModelId);
+            await createChatThread(workOwnerId, threadId, initialSmartTitle, localModelId);
           }
           await appendChatTurnAtomic(
             workOwnerId,
@@ -2878,7 +2923,7 @@ export default function App() {
             text,
             localModelId,
             turnBaseCount + 1,
-            turnBaseCount === 0 ? text.slice(0, 72) : undefined,
+            turnBaseCount === 0 ? initialSmartTitle : undefined,
           );
         } catch {
           showToast('Chat persistence temporarily unavailable; continuing locally.');
@@ -3106,6 +3151,29 @@ export default function App() {
             undefined,
             localModelAnswer ? { localModelAnswer, localModelId: llm.modelId } : undefined,
           );
+
+          // Automatically summarize and name the conversation after early turns unless manually renamed
+          if (turnBaseCount <= 2 && !manuallyRenamedThreadIdsRef.current.has(threadId)) {
+            const summaryTurns = [
+              ...baseMessages
+                .filter((m) => !m.error && m.content.trim().length > 0)
+                .map((m) => ({ role: m.role, content: m.localModel?.text || m.content })),
+              { role: 'user' as const, content: text },
+              { role: 'assistant' as const, content: localModelAnswer || accumulated },
+            ];
+            const targetThreadId = threadId;
+            void generateAutoChatTitle(summaryTurns)
+              .then(async (autoTitle) => {
+                if (!autoTitle || manuallyRenamedThreadIdsRef.current.has(targetThreadId)) return;
+                const savedTitle = await renameChatThread(targetThreadId, autoTitle);
+                setThreads((prev) =>
+                  prev.map((t) =>
+                    t.id === targetThreadId ? { ...t, title: savedTitle } : t,
+                  ),
+                );
+              })
+              .catch(() => {});
+          }
         }
       } catch (err) {
         if ((err as { name?: string })?.name === 'AbortError') {
@@ -3382,6 +3450,7 @@ export default function App() {
       setChatMessages([...baseMessages, userMsg, assistantPlaceholder]);
 
       let threadId = activeThreadId;
+      const initialResearchTitle = deriveSmartChatTitle([{ role: 'user', content: cleanPrompt }]);
       {
         try {
           if (!threadId) {
@@ -3390,7 +3459,7 @@ export default function App() {
             await createChatThread(
               workOwnerId,
               threadId,
-              cleanPrompt.slice(0, 72),
+              initialResearchTitle,
               'workbench-jepa-q15-deep',
             );
           }
@@ -3402,7 +3471,7 @@ export default function App() {
             cleanPrompt,
             'workbench-jepa-q15-deep',
             turnBaseCount + 1,
-            turnBaseCount === 0 ? cleanPrompt.slice(0, 72) : undefined,
+            turnBaseCount === 0 ? initialResearchTitle : undefined,
           );
         } catch {
           // continue locally if persistence unavailable
@@ -3447,6 +3516,22 @@ export default function App() {
             'workbench-jepa-q15-deep',
             turnBaseCount + 2,
           ).catch(() => {});
+
+          if (turnBaseCount <= 2 && !manuallyRenamedThreadIdsRef.current.has(threadId)) {
+            const researchTitle = completedRef.title.slice(0, 64);
+            const targetThreadId = threadId;
+            if (researchTitle) {
+              void renameChatThread(targetThreadId, researchTitle)
+                .then((savedTitle) => {
+                  setThreads((prev) =>
+                    prev.map((t) =>
+                      t.id === targetThreadId ? { ...t, title: savedTitle } : t,
+                    ),
+                  );
+                })
+                .catch(() => {});
+            }
+          }
         }
       } else {
         const failMsg = result.error || 'Deep Research could not complete this investigation.';
@@ -3636,6 +3721,15 @@ export default function App() {
         },
       },
       { id: 'open-pricing', label: 'View Membership Plans & PAYG Tokens', detail: 'Starter $29 (7d free) · Pro $200 · Quantum Lab $1,000', run: () => setPricingOpen(true) },
+      {
+        id: 'open-shared-guide',
+        label: 'How to use WorkBenchQ — Shared Guide',
+        detail: 'Guided flow, circuit cutting, proofs & shortcuts',
+        run: () => {
+          setGuideSection(mapNavTabToGuideSection(activeTabRef.current));
+          setGuideOpen(true);
+        },
+      },
     ],
     [activeMesh, fleetNodes, handleOpenKnowledgeStudio, handleSelectTab, showToast, userProfile],
   );
@@ -3652,10 +3746,6 @@ export default function App() {
     >
       <ConnectedTopBar
         onSelectTab={handleSelectTab}
-        activeMesh={activeMesh}
-        meshNodes={meshNodes}
-        onOpenQpuConnect={() => setQpuWizardOpen(true)}
-        onOpenMeshSync={() => setMeshModalOpen(true)}
         userProfile={userProfile}
         authReady={authReady}
         onOpenAuth={(mode) => {
@@ -3663,26 +3753,8 @@ export default function App() {
           setAuthModalMode(mode);
           setAuthModalOpen(true);
         }}
-        onSignOut={() => void handleSignOut()}
         onOpenPricing={() => setPricingOpen(true)}
         onOpenAgentArmy={() => handleOpenKnowledgeStudio({ stage: 'army' })}
-        centerSlot={
-          <GlobalJepaControlStrip
-            variant="inline"
-            onOpenCommandConsole={() => setJepaConsoleOpen(true)}
-            onOpenHilbertInspector={() => {
-              const currentMod: StudioModuleId =
-                activeTab === 'research'
-                  ? 'overview'
-                  : (STUDIO_MODULE_IDS.includes(activeTab as StudioModuleId)
-                      ? (activeTab as StudioModuleId)
-                      : 'chat');
-              openJepaInspector(currentMod, 'hilbert');
-            }}
-            onOpenDossiers={() => setDossierDrawerOpen(true)}
-            onShowToast={showToast}
-          />
-        }
       />
 
       {syncErrorMsg && (
@@ -3725,6 +3797,19 @@ export default function App() {
           onOpenMeshSync={() => setMeshModalOpen(true)}
           onOpenCommandPalette={() => setPaletteOpen(true)}
           onOpenJepaInspector={() => openJepaInspector('chat')}
+          onOpenCommandConsole={() => setJepaConsoleOpen(true)}
+          onOpenHilbertInspector={() => {
+            const currentMod: StudioModuleId =
+              activeTab === 'research'
+                ? 'overview'
+                : (STUDIO_MODULE_IDS.includes(activeTab as StudioModuleId)
+                    ? (activeTab as StudioModuleId)
+                    : 'chat');
+            openJepaInspector(currentMod, 'hilbert');
+          }}
+          onOpenDossiers={() => setDossierDrawerOpen(true)}
+          hasConnectedQpu={fleetNodes.length > 0}
+          onShowToast={showToast}
           wikiPaperCount={wikiPapers.length + savedReports.length}
           syncedQpuCount={fleetNodes.filter((n) => n.status === 'synced').length}
           releaseCount={jepaSnapshot.releases.length}
@@ -3736,20 +3821,18 @@ export default function App() {
             isFullHeightStudio ? 'min-h-0' : ''
           }`}
         >
-          <GlobalJepaControlStrip
-            className="md:hidden"
-            onOpenCommandConsole={() => setJepaConsoleOpen(true)}
-            onOpenHilbertInspector={() => {
-              const currentMod: StudioModuleId =
-                activeTab === 'research'
-                  ? 'overview'
-                  : (STUDIO_MODULE_IDS.includes(activeTab as StudioModuleId)
-                      ? (activeTab as StudioModuleId)
-                      : 'chat');
-              openJepaInspector(currentMod, 'hilbert');
+          <GuidedWorkflowBar
+            activeTab={activeTab}
+            onNavigate={handleSelectTab}
+            onOpenGuide={() => {
+              setGuideSection(mapNavTabToGuideSection(activeTab));
+              setGuideOpen(true);
             }}
-            onOpenDossiers={() => setDossierDrawerOpen(true)}
-            onShowToast={showToast}
+            hasChatActivity={chatMessages.length > 0 || threads.length > 0}
+            activeCircuitLabel={simulationStore.getState().qasmSource ? 'QASM' : undefined}
+            liveQpuCount={fleetNodes.filter((n) => n.status === 'synced').length}
+            hasVerifiedAudit={Boolean(verifiedRuns.length > 0)}
+            releaseCount={jepaSnapshot.releases.length}
           />
           <main
             className={`flex-1 min-w-0 ${
@@ -3788,6 +3871,7 @@ export default function App() {
                   }}
                   onDeleteThread={handleDeleteThread}
                   onRenameThread={handleRenameThread}
+                  onAutoNameThread={handleAutoNameThread}
                   onSendMessage={handleSendChatMessage}
                   onStopStreaming={() => {
                     chatAbortRef.current?.abort();
@@ -4302,6 +4386,12 @@ export default function App() {
           />
         </Suspense>
       )}
+
+      <SharedWorkspaceGuideModal
+        open={guideOpen}
+        initialSection={guideSection}
+        onClose={() => setGuideOpen(false)}
+      />
     </div>
   );
 }

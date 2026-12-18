@@ -32,6 +32,7 @@ import {
   STUDIO_MODULE_REGISTRY,
 } from './jepaModuleRegistry';
 import { hilbertJepaController } from './hilbertJepaController';
+import { liveSseClient } from './liveSseClient';
 
 const LOCAL_GENOME_KEY = 'wb_jepa_module_genome_v1';
 const LOCAL_RELEASES_KEY = 'wb_jepa_module_releases_v1';
@@ -363,7 +364,7 @@ class JepaModuleEvolutionController {
   private coalesceTimer: ReturnType<typeof setTimeout> | null = null;
   private cloudGenomeTimer: ReturnType<typeof setTimeout> | null = null;
   private evalInterval: ReturnType<typeof setInterval> | null = null;
-  private backendPollInterval: ReturnType<typeof setInterval> | null = null;
+  private sseTelemetryUnsub: (() => void) | null = null;
   private rafId: number | null = null;
   private lastRafMs = 0;
   private rafBurstUntilMs = 0;
@@ -450,13 +451,16 @@ class JepaModuleEvolutionController {
       }
     }, 5000);
 
-    // Initial + hidden-safe backend API telemetry poll (every 20s)
+    // One-time initial hydrate + live SSE push (`jepa:telemetry`) replacing 20s interval polling
     void this.fetchBackendTelemetry();
-    this.backendPollInterval = setInterval(() => {
-      if (!document.hidden) {
-        void this.fetchBackendTelemetry();
-      }
-    }, 20_000);
+    if (!this.sseTelemetryUnsub) {
+      this.sseTelemetryUnsub = liveSseClient.onTopic('jepa', (evt) => {
+        if (evt.type === 'jepa:telemetry' && evt.payload && Array.isArray(evt.payload.domains)) {
+          this.backendTelemetry = evt.payload as unknown as BackendEvolutionSnapshot;
+          this.emit();
+        }
+      });
+    }
   }
 
   setFocusedModule(moduleId: StudioModuleId): void {

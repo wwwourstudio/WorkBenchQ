@@ -26,6 +26,8 @@ import {
   requireFirebaseUser,
 } from './firebaseAuth.ts';
 import { getIonqStatus } from './ionqLiveStatus.ts';
+import { getVendorKeyConfigStatus } from './qpuLiveStatusAdapters.ts';
+import { executeTiledQuantumCircuit, type LiveSubcircuitExecutor } from './circuitKnitter.ts';
 import {
   createServerEntitlements,
   EntitlementConflictError,
@@ -144,7 +146,7 @@ export function buildQpuProviderAllowlist(port: number): Record<QpuProviderId, Q
     },
     local_wgpu: {
       label: 'Local WebGPU / Rust Rack',
-      probeUrl: `http://localhost:${port}/api/health`,
+      probeUrl: 'local://workbenchq/health',
       defaultBackend: 'wb_wgpu_50q',
       modality: 'superconducting_50q',
     },
@@ -162,6 +164,11 @@ interface ServerQpuJob {
   submittedAt: string;
   estimatedQueueSec: number;
   executionMode: 'dry_run_calibrated' | 'live_proxy_forwarded';
+  executionProvenance: 'live_hardware' | 'simulated_local';
+  vendorJobId?: string;
+  vendorStatus?: 'queued' | 'calibrating' | 'running' | 'completed' | 'failed';
+  liveHistogram?: Record<string, number>;
+  lastPolledAtMs?: number;
   riskScore: number;
   journalHash: string;
   expectationZ: number;
@@ -196,6 +203,34 @@ const ALLOWED_INQUIRY_MODALITIES = new Set([
   'annealing',
 ]);
 const ALLOWED_INQUIRY_AVAILABILITIES = new Set(['available_now', 'private_beta', 'upcoming']);
+
+export function isSafePublicWebhookUrl(raw: string): boolean {
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol !== 'https:') return false;
+    const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+    if (!host || host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.endsWith('.internal')) {
+      return false;
+    }
+    if (
+      host === '0.0.0.0' ||
+      host === '::1' ||
+      host.startsWith('127.') ||
+      host.startsWith('10.') ||
+      host.startsWith('169.254.') ||
+      host.startsWith('192.168.') ||
+      /^172\.(1[6-9]|2\d|3[01])\./.test(host) ||
+      host.startsWith('fc') ||
+      host.startsWith('fd') ||
+      host.startsWith('fe80')
+    ) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 export function buildProviderInquiryMailto(record: QpuProviderInquiryRecord): {
   mailtoUrl: string;
@@ -319,13 +354,15 @@ export function createQpuRouter(
     providerInquiries = [record, ...providerInquiries].slice(0, 100);
     const { mailtoUrl, briefText } = buildProviderInquiryMailto(record);
 
-    // Optional server-side webhook relay if configured in env
+    // Optional server-side webhook relay if configured in env (HTTPS public hosts only, no redirects, bounded timeout)
     const webhookUrl = process.env.QPU_ONBOARDING_WEBHOOK_URL?.trim();
-    if (webhookUrl && /^https:\/\//i.test(webhookUrl)) {
+    if (webhookUrl && isSafePublicWebhookUrl(webhookUrl)) {
       void fetch(webhookUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ event: 'qpu_provider_inquiry', record }),
+        redirect: 'error',
+        signal: AbortSignal.timeout(4000),
       }).catch(() => undefined);
     }
 
@@ -753,6 +790,9 @@ export function createQpuRouter(
     }
 
     let executionMode: 'dry_run_calibrated' | 'live_proxy_forwarded' = 'dry_run_calibrated';
+    let executionProvenance: 'live_hardware' | 'simulated_local' = 'simulated_local';
+    let vendorJobId: string | undefined;
+    let vendorStatus: ServerQpuJob['vendorStatus'];
     const typedProvider: QpuProviderId = providerId;
     const providerCfg = allowlist[typedProvider];
     const effectiveToken = getServerQpuToken(typedProvider);
@@ -799,7 +839,24 @@ export function createQpuRouter(
           });
           return;
         }
+        const upstreamJson = (await upstream.json().catch(() => null)) as {
+          id?: unknown;
+          job_id?: unknown;
+          jobId?: unknown;
+          status?: unknown;
+        } | null;
+        const extractedVendorId =
+          typeof upstreamJson?.id === 'string'
+            ? upstreamJson.id
+            : typeof upstreamJson?.job_id === 'string'
+              ? upstreamJson.job_id
+              : typeof upstreamJson?.jobId === 'string'
+                ? upstreamJson.jobId
+                : undefined;
+        vendorJobId = extractedVendorId ? extractedVendorId.slice(0, 128) : undefined;
+        vendorStatus = 'queued';
         executionMode = 'live_proxy_forwarded';
+        executionProvenance = 'live_hardware';
       } catch {
         res.status(502).json({
           error: 'Unable to reach upstream QPU provider endpoint within timeout.',
@@ -813,7 +870,8 @@ export function createQpuRouter(
       typeof body?.topBitstring === 'string' && /^[01]{1,16}$/.test(body.topBitstring.trim())
         ? body.topBitstring.trim()
         : '';
-    if (!Number.isFinite(resolvedExpZ) || !resolvedTopBit) {
+    // Only pre-solve locally for simulated_local jobs; live_hardware results arrive via vendor job polling
+    if (executionProvenance === 'simulated_local' && (!Number.isFinite(resolvedExpZ) || !resolvedTopBit)) {
       try {
         const sim = runQuantumCircuitSolver('qpu_submit', program, shots, 64);
         resolvedExpZ = sim.expectationZ;
@@ -822,6 +880,9 @@ export function createQpuRouter(
         resolvedExpZ = 0;
         resolvedTopBit = '0000';
       }
+    } else if (executionProvenance === 'live_hardware') {
+      resolvedExpZ = 0;
+      resolvedTopBit = 'pending';
     }
 
     const ownerUid = getFirebaseUser(res)!.uid;
@@ -837,6 +898,9 @@ export function createQpuRouter(
       submittedAt: new Date(nowMs).toISOString(),
       estimatedQueueSec: typedProvider === 'local_wgpu' ? 2 : 6,
       executionMode,
+      executionProvenance,
+      ...(vendorJobId ? { vendorJobId } : {}),
+      ...(vendorStatus ? { vendorStatus } : {}),
       riskScore: Math.max(0, Math.min(1, Number(body?.riskScore) || 0)),
       journalHash:
         typeof body?.journalHash === 'string' && body.journalHash.trim()
@@ -883,45 +947,294 @@ export function createQpuRouter(
     res.json({
       job: {
         ...publicJob,
-        status: 'queued',
+        status: executionProvenance === 'live_hardware' ? (vendorStatus ?? 'queued') : 'queued',
       },
       ...(settlement ? { settlement } : {}),
     });
   });
 
-  router.get('/jobs', qpuRateLimiter, verifiedAuth, (_req, res) => {
+  const pollVendorJobStatus = async (job: ServerQpuJob): Promise<void> => {
+    if (job.executionProvenance !== 'live_hardware' || !job.vendorJobId) return;
+    if (job.vendorStatus === 'completed' || job.vendorStatus === 'failed') return;
+    if (job.lastPolledAtMs && Date.now() - job.lastPolledAtMs < 2500) return;
+
+    const providerCfg = allowlist[job.providerId];
+    const token = getServerQpuToken(job.providerId);
+    if (!providerCfg?.submitUrl || !token) return;
+    job.lastPolledAtMs = Date.now();
+
+    const pollUrl = `${providerCfg.submitUrl.replace(/\/$/, '')}/${encodeURIComponent(job.vendorJobId)}`;
+    const authHeader =
+      providerCfg.authScheme === 'bearer' ? `Bearer ${token}` : `apiKey ${token}`;
+
+    try {
+      const resp = await fetch(pollUrl, {
+        method: 'GET',
+        headers: { Authorization: authHeader, Accept: 'application/json' },
+        redirect: 'error',
+        signal: AbortSignal.timeout(3500),
+      });
+      if (!resp.ok) return;
+      const data = (await resp.json().catch(() => null)) as {
+        status?: unknown;
+        state?: unknown;
+        data?: { histogram?: Record<string, number> };
+        results?: Array<{ data?: { counts?: Record<string, number> } }>;
+      } | null;
+      if (!data) return;
+
+      const rawSt = String(data.status ?? data.state ?? '').toLowerCase();
+      if (rawSt.includes('complete') || rawSt === 'done') {
+        job.vendorStatus = 'completed';
+      } else if (rawSt.includes('fail') || rawSt.includes('cancel') || rawSt.includes('error')) {
+        job.vendorStatus = 'failed';
+      } else if (rawSt.includes('run')) {
+        job.vendorStatus = 'running';
+      } else if (rawSt.includes('calib')) {
+        job.vendorStatus = 'calibrating';
+      } else {
+        job.vendorStatus = 'queued';
+      }
+
+      const hist = data.data?.histogram ?? data.results?.[0]?.data?.counts;
+      if (hist && typeof hist === 'object') {
+        const entries = Object.entries(hist).filter(([, v]) => typeof v === 'number' && Number.isFinite(v));
+        const total = entries.reduce((acc, [, v]) => acc + v, 0);
+        if (total > 0) {
+          const normalized: Record<string, number> = {};
+          let expZ = 0;
+          let bestBits = '0';
+          let bestProb = -1;
+          for (const [bits, count] of entries) {
+            const p = count / total;
+            normalized[bits] = Number(p.toFixed(4));
+            if (p > bestProb) {
+              bestProb = p;
+              bestBits = bits;
+            }
+            const ones = bits.split('').filter((ch) => ch === '1').length;
+            expZ += p * (ones % 2 === 0 ? 1 : -1);
+          }
+          job.liveHistogram = normalized;
+          job.expectationZ = Number(expZ.toFixed(4));
+          job.topBitstring = bestBits.slice(0, 16);
+        }
+      }
+    } catch {
+      // keep previous vendorStatus honestly — never fake completion on timeout
+    }
+  };
+
+  router.get('/vendor-keys-status', qpuRateLimiter, (_req, res) => {
+    const keys = getVendorKeyConfigStatus();
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      ok: true,
+      configuredKeys: keys,
+      hint: 'Set IBM_QUANTUM_API_TOKEN, AWS_BRAKET_API_TOKEN, GOOGLE_QUANTUM_API_KEY + GOOGLE_QUANTUM_PROJECT_ID, or IONQ_API_KEY in server secrets to upgrade status and execution to live hardware APIs.',
+    });
+  });
+
+  router.get('/jobs/:jobId/poll', qpuRateLimiter, verifiedAuth, async (req, res) => {
+    const uid = getFirebaseUser(res)!.uid;
+    const jobId = String(req.params.jobId ?? '').trim();
+    const job = qpuJobQueue.find((j) => j.jobId === jobId && j.ownerUid === uid);
+    if (!job) {
+      res.status(404).json({ error: 'QPU job not found.' });
+      return;
+    }
+    await pollVendorJobStatus(job);
+    const { ownerUid: _hiddenOwner, ...publicJob } = job;
+    const status =
+      job.executionProvenance === 'live_hardware'
+        ? (job.vendorStatus ?? 'queued')
+        : (Date.now() - job.createdAtMs) / 1000 >= job.estimatedQueueSec
+          ? 'completed'
+          : 'running';
+    res.json({ ok: true, job: { ...publicJob, status } });
+  });
+
+  router.get('/jobs', qpuRateLimiter, verifiedAuth, async (_req, res) => {
     const uid = getFirebaseUser(res)!.uid;
     const now = Date.now();
-    const jobs = qpuJobQueue
-      .filter((j) => j.ownerUid === uid)
-      .slice(0, 25)
-      .map((j) => {
-        const elapsedSec = (now - j.createdAtMs) / 1000;
-        const status =
-          elapsedSec >= j.estimatedQueueSec
+    const ownedJobs = qpuJobQueue.filter((j) => j.ownerUid === uid).slice(0, 25);
+    await Promise.all(
+      ownedJobs
+        .filter((j) => j.executionProvenance === 'live_hardware' && j.vendorStatus !== 'completed' && j.vendorStatus !== 'failed')
+        .slice(0, 6)
+        .map((j) => pollVendorJobStatus(j)),
+    );
+
+    const jobs = ownedJobs.map((j) => {
+      const elapsedSec = (now - j.createdAtMs) / 1000;
+      // Live vendor hardware jobs report real polled vendorStatus; only simulated_local uses local completion
+      const status =
+        j.executionProvenance === 'live_hardware'
+          ? (j.vendorStatus ?? 'queued')
+          : elapsedSec >= j.estimatedQueueSec
             ? 'completed'
             : elapsedSec >= j.estimatedQueueSec * 0.55
-            ? 'running'
-            : elapsedSec >= 0.8
-            ? 'calibrating'
-            : 'queued';
-        return {
-          jobId: j.jobId,
-          providerId: j.providerId,
-          backendId: j.backendId,
-          dialect: j.dialect,
-          shots: j.shots,
-          status,
-          submittedAt: j.submittedAt,
-          estimatedQueueSec: j.estimatedQueueSec,
-          executionMode: j.executionMode,
-          riskScore: j.riskScore,
-          journalHash: j.journalHash,
-          expectationZ: j.expectationZ,
-          topBitstring: j.topBitstring,
-        };
-      });
+              ? 'running'
+              : elapsedSec >= 0.8
+                ? 'calibrating'
+                : 'queued';
+      return {
+        jobId: j.jobId,
+        providerId: j.providerId,
+        backendId: j.backendId,
+        dialect: j.dialect,
+        shots: j.shots,
+        status,
+        submittedAt: j.submittedAt,
+        estimatedQueueSec: j.estimatedQueueSec,
+        executionMode: j.executionMode,
+        executionProvenance: j.executionProvenance,
+        ...(j.vendorJobId ? { vendorJobId: j.vendorJobId } : {}),
+        ...(j.liveHistogram ? { liveHistogram: j.liveHistogram } : {}),
+        riskScore: j.riskScore,
+        journalHash: j.journalHash,
+        expectationZ: j.expectationZ,
+        topBitstring: j.topBitstring,
+      };
+    });
     res.json({ jobs });
+  });
+
+  // Real Multi-QPU Circuit Cutter + JEPA Shot Allocator + Classical Quasi-Probability Stitcher
+  router.post('/tile-execute', qpuRateLimiter, optAuth, async (req, res) => {
+    const body = (req.body ?? {}) as {
+      qasm?: unknown;
+      systemIds?: unknown;
+      totalShots?: unknown;
+      jepaDriftPriorQ15?: unknown;
+      dispatchLiveIfConfigured?: unknown;
+    };
+
+    const qasm = typeof body.qasm === 'string' ? body.qasm.trim().slice(0, 12000) : '';
+    if (!qasm || qasm.length < 10) {
+      res.status(400).json({ error: 'Provide a valid OpenQASM circuit to cut and stitch across QPU tiles.' });
+      return;
+    }
+
+    const rawIds = Array.isArray(body.systemIds)
+      ? body.systemIds.filter((s): s is string => typeof s === 'string').map((s) => s.trim())
+      : [];
+    const totalShots = Number.isFinite(Number(body.totalShots)) ? Number(body.totalShots) : 2048;
+    const jepaDriftPriorQ15 = Number.isFinite(Number(body.jepaDriftPriorQ15))
+      ? Number(body.jepaDriftPriorQ15)
+      : 192;
+
+    // Only allow live vendor hardware dispatch for signed-in verified users who explicitly opt in
+    const caller = getFirebaseUser(res);
+    const canDispatchLive = Boolean(body.dispatchLiveIfConfigured && isVerifiedAccount(caller));
+
+    let liveExecutor: LiveSubcircuitExecutor | undefined;
+    if (canDispatchLive) {
+      liveExecutor = async ({ tile, qasm: subQasm, shots }) => {
+        const providerCfg = allowlist[tile.providerId];
+        const token = getServerQpuToken(tile.providerId);
+        if (!providerCfg?.submitUrl || !token) return null;
+        try {
+          const authHeader =
+            providerCfg.authScheme === 'bearer' ? `Bearer ${token}` : `apiKey ${token}`;
+          const payload =
+            tile.providerId === 'ibm'
+              ? {
+                  program_id: 'sampler',
+                  backend: tile.backendId,
+                  params: { pubs: [[subQasm.slice(0, 8000)]], options: { default_shots: shots } },
+                }
+              : {
+                  target: tile.backendId,
+                  shots,
+                  input: { format: 'openqasm3', body: subQasm.slice(0, 8000) },
+                };
+          const upstream = await fetch(providerCfg.submitUrl, {
+            method: 'POST',
+            headers: { Authorization: authHeader, 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+            redirect: 'error',
+            signal: AbortSignal.timeout(4000),
+          });
+          if (!upstream.ok) return null;
+          const json = (await upstream.json().catch(() => null)) as {
+            id?: unknown;
+            job_id?: unknown;
+            data?: { histogram?: Record<string, number> };
+          } | null;
+          const vid =
+            typeof json?.id === 'string'
+              ? json.id
+              : typeof json?.job_id === 'string'
+                ? json.job_id
+                : undefined;
+          // If the vendor returns an immediate histogram (fast simulator/sync backend), use it;
+          // otherwise fall back gracefully to calibrated preview while attaching vendorJobId.
+          if (json?.data?.histogram) {
+            const entries = Object.entries(json.data.histogram);
+            const total = entries.reduce((a, [, v]) => a + v, 0) || 1;
+            let expZ = 0;
+            let bestBits = '0';
+            let bestP = -1;
+            const probs: Record<string, number> = {};
+            for (const [bits, cnt] of entries) {
+              const p = cnt / total;
+              probs[bits] = p;
+              if (p > bestP) {
+                bestP = p;
+                bestBits = bits;
+              }
+              const ones = bits.split('').filter((c) => c === '1').length;
+              expZ += p * (ones % 2 === 0 ? 1 : -1);
+            }
+            return {
+              expectationZ: Number(expZ.toFixed(4)),
+              topBitstring: bestBits,
+              bitstringProbs: probs,
+              executionMode: 'live_hardware',
+              vendorJobId: vid,
+            };
+          }
+          return null;
+        } catch {
+          return null;
+        }
+      };
+    }
+
+    const report = await executeTiledQuantumCircuit({
+      qasm,
+      systemIds: rawIds,
+      totalShots,
+      jepaDriftPriorQ15,
+      liveExecutor,
+    });
+
+    let settlement: TokenPurchaseSettlementReceipt | undefined;
+    if (caller && isVerifiedAccount(caller) && report.executionMode !== 'simulated_local') {
+      settlement = recordSettlement(caller.uid, {
+        kind: 'qpu_api_dispatch',
+        grossUsd: Math.max(0.01, report.estimatedCostUsd),
+        tokensAmount: Math.max(10, Math.round(report.jepaAllocatedShots / 10)),
+        selectedSystemIds: report.partitions.map((p) => p.assignedTile.systemId),
+        problemQuery: `Tiled QPU cut (${report.logicalCircuitQubits}Q, ${report.cutGatesCount} cuts, ${report.executionMode})`,
+      });
+    }
+
+    onBroadcast?.('mesh:tile_executed', {
+      executionMode: report.executionMode,
+      logicalCircuitQubits: report.logicalCircuitQubits,
+      cutGatesCount: report.cutGatesCount,
+      partitionCount: report.partitionCount,
+      stitchedExpectationZ: report.stitchedExpectationZ,
+      stitchedStdError: report.stitchedStdError,
+      jepaShotSavingsPct: report.jepaShotSavingsPct,
+      receiptSha256: report.receiptSha256,
+      ranAtMs: report.ranAtMs,
+    });
+
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ ...report, ...(settlement ? { settlement } : {}) });
   });
 
   // Live Hardware Benchmarking Suite: probes QPU gateways, merges IonQ live API telemetry,

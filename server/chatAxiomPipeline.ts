@@ -426,8 +426,19 @@ export async function runChatAxiomPipeline(
       ? input.priorNeuralIssues
       : spec.neuralIssues;
 
-  const activeAssumptions = attackMode || spec.isPureFormalMath ? [] : initialAssumptions;
-  const activeNeuralIssues = attackMode || spec.isPureFormalMath ? [] : initialNeuralIssues;
+  const isNativeLeanKernel = compileRes.compilerMode === 'lean4_kernel';
+  const activeAssumptions =
+    spec.isPureFormalMath
+      ? []
+      : attackMode
+        ? initialAssumptions.map((a) => `Empirical premise (tightened Q15 envelope only): ${a}`)
+        : initialAssumptions;
+  const activeNeuralIssues =
+    spec.isPureFormalMath
+      ? []
+      : attackMode
+        ? []
+        : initialNeuralIssues;
 
   const hasAssumptionsOrNeural =
     activeAssumptions.length > 0 || activeNeuralIssues.length > 0 || remainingSorrys.length > 0;
@@ -436,55 +447,56 @@ export async function runChatAxiomPipeline(
     {
       id: 'todo_extract',
       title: attackMode
-        ? 'Tightened formal Q15 bounds & hardened theorem envelope'
-        : `Extracted formal Q15 bounds for ${spec.topicLabel}`,
+        ? 'Tightened Q15 numerical envelope bounds'
+        : `Extracted Q15 envelope bounds for ${spec.topicLabel}`,
       leanSymbol: compileRes.theoremName,
       status: 'verified',
       detail: `SHA ${compileRes.statementSha256.slice(0, 12)} · ${compileRes.compileDurationMs} ms`,
     },
     {
       id: 'todo_axioms',
-      title: 'Verified Tier-1 Lean 4 axioms (0 custom axioms)',
+      title: isNativeLeanKernel
+        ? 'Verified Tier-1 Lean 4 axioms via native kernel'
+        : 'AST & Q15 interval check passed (native Lean 4 kernel offline)',
       leanSymbol: compileRes.axioms.join(' · '),
       status: compileRes.verified ? 'verified' : 'flagged',
-      detail:
-        compileRes.compilerMode === 'lean4_kernel'
-          ? 'Native Lean 4 kernel verified'
-          : 'Sound Lean 4 AST & interval verifier passed',
+      detail: isNativeLeanKernel
+        ? 'Native Lean 4 kernel verified'
+        : 'Static AST + Q15 interval check only — install Lean 4 lake for kernel verification',
     },
     {
       id: 'todo_witness',
-      title: 'Constructed concrete NonVacuityAudit witness',
+      title: 'Constructed concrete Q15 envelope witness',
       leanSymbol: `witness_${compileRes.theoremName}_nonvacuous`,
       status: compileRes.verified ? 'verified' : 'flagged',
-      detail: `Non-vacuous envelope witness verified (${compileRes.repairIterations} repair pass${compileRes.repairIterations === 1 ? '' : 'es'})`,
+      detail: `Envelope witness checked (${compileRes.repairIterations} pass${compileRes.repairIterations === 1 ? '' : 'es'})`,
     },
     {
       id: 'todo_assumptions',
       title: attackMode
-        ? `Discharged ${initialAssumptions.length} assumption${initialAssumptions.length === 1 ? '' : 's'} into tight Q15 bounds → 0 remaining`
+        ? `Tightened Q15 bounds · ${activeAssumptions.length} empirical domain premise${activeAssumptions.length === 1 ? '' : 's'} noted`
         : activeAssumptions.length === 0
-        ? '0 sorrys · 0 unverified assumptions detected'
+        ? '0 sorrys · 0 open premises detected'
         : `0 sorrys · ${activeAssumptions.length} domain assumption${activeAssumptions.length === 1 ? '' : 's'} flagged`,
       leanSymbol: '0 sorryAx',
-      status: attackMode ? 'repaired' : activeAssumptions.length === 0 ? 'verified' : 'flagged',
+      status: activeAssumptions.length === 0 ? 'verified' : attackMode ? 'repaired' : 'flagged',
       detail: attackMode
         ? `Hardened to epsQ15=${effSpec.epsQ15}, clampAlphaQ15=${effSpec.clampAlphaQ15}, resync=${effSpec.maxResyncTicks}`
         : activeAssumptions.length === 0
-        ? 'Closed-form Tier-1 proof with zero open premises'
+        ? 'Closed-form Q15 envelope check with zero open premises'
         : activeAssumptions[0],
     },
     {
       id: 'todo_neural',
       title: attackMode
-        ? `Audited & bounded ${initialNeuralIssues.length} JEPA neural-net constraint${initialNeuralIssues.length === 1 ? '' : 's'}`
+        ? `Bounded ${initialNeuralIssues.length} JEPA Q15 constraint${initialNeuralIssues.length === 1 ? '' : 's'}`
         : activeNeuralIssues.length === 0
-        ? 'JEPA neural-net OOD & Freivalds 64-rd parity verified'
+        ? 'JEPA Q15 OOD & Freivalds 64-rd parity checked'
         : `${activeNeuralIssues.length} JEPA neural-net issue${activeNeuralIssues.length === 1 ? '' : 's'} flagged`,
       leanSymbol: 'freivalds_64_pass',
       status: attackMode ? 'repaired' : activeNeuralIssues.length === 0 ? 'verified' : 'flagged',
       detail: attackMode
-        ? 'Closed-loop Q15 rollout & 64-round Freivalds parity certified PASS'
+        ? 'Closed-loop Q15 rollout & 64-round Freivalds parity passed'
         : activeNeuralIssues.length === 0
         ? 'Zero quantization drift or OOD overshoot'
         : activeNeuralIssues[0],
@@ -493,18 +505,17 @@ export async function runChatAxiomPipeline(
 
   const verdict: ChatAxiomVerificationReport['verdict'] = !compileRes.verified
     ? 'needs_repair'
-    : hasAssumptionsOrNeural
+    : hasAssumptionsOrNeural || !isNativeLeanKernel
     ? 'pass_with_assumptions'
     : 'perfect_pass';
 
+  const modeTag = isNativeLeanKernel ? 'Lean 4 Kernel Verified' : 'AST-Checked (not Lean 4 kernel)';
   const verdictLabel =
     verdict === 'perfect_pass'
-      ? attackMode
-        ? 'PASS · Full Perfect Lean Verified (0 sorrys · 0 assumptions · 0 neural issues)'
-        : 'PASS · Lean Verified (0 sorrys · 0 assumptions)'
+      ? `PASS · ${modeTag} (0 sorrys · 0 assumptions)`
       : verdict === 'pass_with_assumptions'
-      ? `PASS WITH ASSUMPTIONS · 0 sorrys · ${activeAssumptions.length} assumption${activeAssumptions.length === 1 ? '' : 's'} · ${activeNeuralIssues.length} neural issue${activeNeuralIssues.length === 1 ? '' : 's'}`
-      : 'NEEDS REPAIR · Lean gate flagged diagnostics';
+      ? `${modeTag.toUpperCase()} · 0 sorrys · ${activeAssumptions.length} assumption${activeAssumptions.length === 1 ? '' : 's'} · ${activeNeuralIssues.length} neural issue${activeNeuralIssues.length === 1 ? '' : 's'}`
+      : 'NEEDS REPAIR · Envelope gate flagged diagnostics';
 
   const attackPrompts = buildAttackPrompts(
     compileRes.theoremName,
@@ -530,7 +541,7 @@ export async function runChatAxiomPipeline(
     witnessSource: compileRes.repairedWitnessSource,
     repairIterations: compileRes.repairIterations,
     attackPrompts,
-    attackedAndResolved: attackMode && verdict === 'perfect_pass',
+    attackedAndResolved: attackMode && isNativeLeanKernel && verdict === 'perfect_pass',
   };
 
   emit(finalReport, finalTodos);
@@ -542,21 +553,24 @@ export async function runChatAxiomPipeline(
  * so the verified axioms and proofs strictly determine the answer.
  */
 export function formatAxiomGroundingBlock(report: ChatAxiomVerificationReport): string {
+  const modeNote =
+    report.compilerMode === 'lean4_kernel'
+      ? 'Native Lean 4 kernel checked'
+      : 'AST & Q15 interval checked only (NOT run through the native Lean 4 kernel)';
   const lines = [
-    'MANDATORY LEAN 4 AXIOM VERIFICATION GROUNDING (THIS DETERMINES YOUR ANSWER):',
+    'ENVELOPE VERIFICATION GROUNDING (REPORT THIS HONESTLY):',
     `- Verdict: ${report.verdictLabel}`,
+    `- Verifier Mode: ${modeNote}`,
     `- Theorem: ${report.theoremName} (SHA-256: ${report.statementSha256.slice(0, 16)})`,
-    `- Verified Axioms: ${report.axioms.join(', ')} (0 sorryAx, 0 custom axioms)`,
-    `- Sorrys: ${report.sorrys.length} remaining (${report.sorrysRepairedCount} auto-repaired by CEGIS)`,
-    `- Residual Assumptions (${report.assumptions.length}): ${report.assumptions.length > 0 ? report.assumptions.join(' | ') : 'NONE — all discharged into closed Q15 bounds'}`,
-    `- Neural Net / JEPA Issues (${report.neuralNetIssues.length}): ${report.neuralNetIssues.length > 0 ? report.neuralNetIssues.join(' | ') : 'NONE — OOD residual & 64-round Freivalds parity certified'}`,
-    'Verified Lean 4 Proof:',
+    `- Axioms: ${report.axioms.join(', ')} (0 sorryAx)`,
+    `- Sorrys: ${report.sorrys.length} remaining (${report.sorrysRepairedCount} auto-repaired)`,
+    `- Residual Assumptions (${report.assumptions.length}): ${report.assumptions.length > 0 ? report.assumptions.join(' | ') : 'None flagged on Q15 envelope'}`,
+    `- Neural Net / JEPA Issues (${report.neuralNetIssues.length}): ${report.neuralNetIssues.length > 0 ? report.neuralNetIssues.join(' | ') : 'None flagged on 64-round Freivalds check'}`,
+    'Envelope Artifact:',
     '```lean',
     report.leanSource,
     '```',
-    report.attackedAndResolved
-      ? 'ATTACK MODE COMPLETE: Explicitly explain how each prior assumption and JEPA neural-net problem was formally eliminated, cite the verified theorem and SHA-256 hash, and deliver a complete, airtight, Lean-verified answer.'
-      : 'INSTRUCTIONS: Ground every quantitative claim in the verified theorem above. State clearly whether the proof passed cleanly or carries residual assumptions/neural-net issues, and guide the operator on how attacking those assumptions strengthens the result.',
+    'INSTRUCTIONS: Ground quantitative claims in the envelope above. Never claim a proof was Lean-kernel-verified if Verifier Mode says AST-checked only, and never claim an integer Q15 inequality proves an empirical physics/biology hypothesis.',
   ];
   return lines.join('\n');
 }

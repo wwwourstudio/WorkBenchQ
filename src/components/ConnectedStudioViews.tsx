@@ -118,49 +118,27 @@ const QuantumHardwareView = lazy(() =>
 
 export const ConnectedTopBar: React.FC<{
   onSelectTab: (tab: NavTab) => void;
-  activeMesh: QuantumMeshDoc | null;
-  meshNodes: ConnectedQpuNode[];
-  onOpenQpuConnect: () => void;
-  onOpenMeshSync: () => void;
   userProfile: UserProfileDoc | null;
   authReady: boolean;
   onOpenAuth: (mode: 'signin' | 'signup') => void;
-  onSignOut: () => void;
   onOpenPricing: () => void;
   onOpenAgentArmy?: () => void;
-  centerSlot?: React.ReactNode;
 }> = ({
   onSelectTab,
-  activeMesh,
-  meshNodes,
-  onOpenQpuConnect,
-  onOpenMeshSync,
   userProfile,
   authReady,
   onOpenAuth,
-  onSignOut,
   onOpenPricing,
   onOpenAgentArmy,
-  centerSlot,
 }) => {
-  const localFleetNodes = useSimSelector((s) => s.localFleetNodes);
-  const fleetNodes = activeMesh ? meshNodes : localFleetNodes;
-  const connectedQpuCount = fleetNodes.filter((n) => n.status === 'synced').length;
-
   return (
     <TopBar
       onSelectTab={onSelectTab}
-      hasConnectedQpu={fleetNodes.length > 0}
-      connectedQpuCount={connectedQpuCount}
-      onOpenQpuConnect={onOpenQpuConnect}
-      onOpenMeshSync={onOpenMeshSync}
       userProfile={userProfile}
       authReady={authReady}
       onOpenAuth={onOpenAuth}
-      onSignOut={onSignOut}
       onOpenPricing={onOpenPricing}
       onOpenAgentArmy={onOpenAgentArmy}
-      centerSlot={centerSlot}
     />
   );
 };

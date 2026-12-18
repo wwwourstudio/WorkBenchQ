@@ -195,3 +195,160 @@ export const rewriteWithLocalLlm = async (input: LocalLlmRewriteInput): Promise<
   }
   return out.trim();
 };
+
+export interface LocalLlmCommandCandidate {
+  id: string;
+  label: string;
+  section: string;
+  hint?: string;
+}
+
+/**
+ * Uses the already-loaded on-device WebLLM to map a natural-language request
+ * to one of the available app action IDs. Returns null immediately if the local
+ * model is not loaded yet so the deterministic local NLU fallback handles it with 0 latency.
+ */
+export const translatePlainLanguageCommandWithLocalLlm = async (
+  requestText: string,
+  actions: LocalLlmCommandCandidate[],
+): Promise<{ actionId: string; reason: string; modelLabel: string } | null> => {
+  if (!engine || status.phase !== 'ready' || !status.loadedModelId) return null;
+  const trimmed = requestText.trim();
+  if (trimmed.length < 3 || actions.length === 0) return null;
+
+  const catalog = actions
+    .slice(0, 48)
+    .map((a) => `${a.id} | ${a.section}: ${a.label}${a.hint ? ` (${a.hint})` : ''}`)
+    .join('\n');
+
+  setStatus({ phase: 'generating' });
+  try {
+    const resp = await engine.chat.completions.create({
+      stream: false,
+      temperature: 0.1,
+      max_tokens: 96,
+      messages: [
+        {
+          role: 'system',
+          content:
+            'Map the user request to the single best ACTION ID from the catalog. Reply strictly as JSON: {"actionId":"<id>","reason":"<short 10-word reason>"} or {"actionId":null,"reason":"none"}. Never invent an ID.',
+        },
+        {
+          role: 'user',
+          content: `CATALOG:\n${catalog}\n\nREQUEST: ${trimmed}`,
+        },
+      ],
+    });
+    const raw = String(resp?.choices?.[0]?.message?.content ?? '').trim();
+    const jsonMatch = raw.match(/\{[\s\S]*\}/);
+    if (!jsonMatch) return null;
+    const parsed = JSON.parse(jsonMatch[0]) as { actionId?: unknown; reason?: unknown };
+    const matchedId = typeof parsed.actionId === 'string' ? parsed.actionId.trim() : '';
+    if (!matchedId || !actions.some((a) => a.id === matchedId)) return null;
+    return {
+      actionId: matchedId,
+      reason:
+        typeof parsed.reason === 'string' && parsed.reason.trim()
+          ? parsed.reason.trim().slice(0, 140)
+          : 'Matched by local device model',
+      modelLabel: localLlmLabel(status.loadedModelId),
+    };
+  } catch {
+    return null;
+  } finally {
+    setStatus({ phase: 'ready' });
+  }
+};
+
+/**
+ * Generates a plain-language summary of an agent paper using the local device model.
+ * Strictly non-formal: kept visually and structurally separate from the Lean 4 proof.
+ */
+export const summarizePaperWithLocalLlm = async (input: {
+  title: string;
+  domain: string;
+  abstractText: string;
+  theoremName?: string;
+}): Promise<{ summary: string; modelLabel: string } | null> => {
+  if (!engine || status.phase !== 'ready' || !status.loadedModelId) return null;
+  setStatus({ phase: 'generating' });
+  try {
+    const resp = await engine.chat.completions.create({
+      stream: false,
+      temperature: 0.25,
+      max_tokens: 180,
+      messages: [
+        {
+          role: 'system',
+          content:
+            'Summarize this research note in 2-3 clear plain-English sentences for a human reader. Do NOT claim the proof was verified or invent numbers; this summary is strictly an informal reading aid kept separate from the formal proof.',
+        },
+        {
+          role: 'user',
+          content: `TITLE: ${input.title}\nDOMAIN: ${input.domain}\nTHEOREM: ${input.theoremName ?? 'n/a'}\nCONTENT:\n${input.abstractText.slice(0, 2400)}`,
+        },
+      ],
+    });
+    const text = String(resp?.choices?.[0]?.message?.content ?? '').trim();
+    if (!text) return null;
+    return { summary: text, modelLabel: localLlmLabel(status.loadedModelId) };
+  } catch {
+    return null;
+  } finally {
+    setStatus({ phase: 'ready' });
+  }
+};
+
+/**
+ * Summarizes a chat into a crisp 3–6 word title using the already-loaded on-device WebLLM.
+ * Returns null immediately if the model is not loaded so the instant deterministic
+ * summarizer can name the thread with zero added latency.
+ */
+export const summarizeChatTitleWithLocalLlm = async (
+  turns: Array<{ role: 'user' | 'assistant'; content: string }>,
+): Promise<string | null> => {
+  if (!engine || status.phase !== 'ready' || !status.loadedModelId) return null;
+  const excerpt = turns
+    .slice(0, 4)
+    .map(
+      (t) =>
+        `${t.role === 'user' ? 'User' : 'Assistant'}: ${t.content
+          .replace(/\[\[WB_ACTION:[\s\S]*?\]\]/g, '')
+          .slice(0, 360)}`,
+    )
+    .join('\n');
+  if (!excerpt.trim()) return null;
+
+  setStatus({ phase: 'generating' });
+  try {
+    const resp = await engine.chat.completions.create({
+      stream: false,
+      temperature: 0.2,
+      max_tokens: 24,
+      messages: [
+        {
+          role: 'system',
+          content:
+            'Summarize this conversation into a concise 3 to 6 word title in Title Case. Output ONLY the title with no quotes, prefix, or trailing punctuation.',
+        },
+        {
+          role: 'user',
+          content: excerpt,
+        },
+      ],
+    });
+    const raw = String(resp?.choices?.[0]?.message?.content ?? '')
+      .replace(/^["'`“”\s]+|["'`“”\s.!?]+$/g, '')
+      .replace(/^(?:title|summary)\s*:\s*/i, '')
+      .split(/\r?\n/)[0]
+      ?.trim();
+    if (!raw || raw.length < 3 || raw.length > 64) return null;
+    return raw;
+  } catch {
+    return null;
+  } finally {
+    setStatus({ phase: 'ready' });
+  }
+};
+
+

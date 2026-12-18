@@ -1,8 +1,14 @@
 /**
- * Multi-vendor public QPU status adapters (no API key needed).
+ * Multi-vendor QPU status adapters (public status feeds + authenticated live APIs).
  *
- * Complements `server/ionqLiveStatus.ts` by querying public status feeds for
- * IBM Quantum, Rigetti QCS, D-Wave Leap, Quantinuum, AWS Braket, and QuEra.
+ * Complements `server/ionqLiveStatus.ts` by querying:
+ * - Authenticated live vendor APIs when server secrets are configured in `process.env`:
+ *     - IBM Quantum Runtime (`IBM_QUANTUM_API_TOKEN`) -> real per-backend status & pending_jobs queue
+ *     - Amazon Braket (`AWS_BRAKET_API_TOKEN`) -> live Braket device status endpoint
+ *     - Google Quantum AI (`GOOGLE_QUANTUM_API_KEY`) -> live Quantum Engine processor status
+ * - Public Statuspage / AWS Health feeds (no API key needed) as automatic fallback for
+ *   IBM, Rigetti, D-Wave, Quantinuum, AWS Braket, and QuEra.
+ *
  * Every fetch is timeout-bounded (4 s), cached for 60 s, and fail-safe: a slow
  * or unreachable provider never blocks a response and leaves those fleet rows
  * honestly labeled `dataSource: 'modeled'`.
@@ -14,17 +20,25 @@ export type LiveAdapterProviderId =
   | 'dwave'
   | 'quantinuum'
   | 'aws_braket'
-  | 'quera';
+  | 'quera'
+  | 'google_quantum';
+
+export interface VendorComponentState {
+  status: string;
+  degraded: boolean;
+  pendingJobs?: number | null;
+}
 
 export interface VendorLiveStatus {
   providerId: LiveAdapterProviderId;
   providerLabel: string;
+  sourceKind: 'live_api' | 'public_status';
   indicator: 'none' | 'minor' | 'major' | 'critical' | 'maintenance' | 'unknown';
   description: string;
   degraded: boolean;
   available: boolean;
   calibrating: boolean;
-  componentStates: Map<string, { status: string; degraded: boolean }>;
+  componentStates: Map<string, VendorComponentState>;
   fetchedAtMs: number;
 }
 
@@ -36,7 +50,7 @@ export interface MultiVendorLiveStatusSnapshot {
 type Fetcher = (url: string, init?: RequestInit) => Promise<Response>;
 
 const PROVIDER_FEEDS: ReadonlyArray<{
-  providerId: LiveAdapterProviderId;
+  providerId: Exclude<LiveAdapterProviderId, 'google_quantum'>;
   providerLabel: string;
   url: string;
   format: 'statuspage_v2' | 'aws_health';
@@ -86,6 +100,223 @@ let snapshot: MultiVendorLiveStatusSnapshot | null = null;
 let inFlight: Promise<void> | null = null;
 let lastAttemptMs = 0;
 
+function readEnvToken(key: string): string {
+  const val = process.env[key]?.trim() ?? '';
+  return val.length >= 6 ? val : '';
+}
+
+/**
+ * Parses an authenticated IBM Quantum Runtime `/runtime/backends` payload.
+ */
+export function parseIbmAuthenticatedBackends(
+  raw: unknown,
+  nowMs = Date.now(),
+): VendorLiveStatus | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as { devices?: unknown[]; backends?: unknown[] };
+  const list = Array.isArray(obj.devices)
+    ? obj.devices
+    : Array.isArray(obj.backends)
+      ? obj.backends
+      : Array.isArray(raw)
+        ? (raw as unknown[])
+        : null;
+  if (!list || list.length === 0) return null;
+
+  const componentStates = new Map<string, VendorComponentState>();
+  let anyOnline = false;
+  let anyDegraded = false;
+  let calibratingCount = 0;
+
+  for (const item of list.slice(0, 64)) {
+    if (typeof item === 'string') {
+      componentStates.set(item.toLowerCase().trim(), { status: 'operational', degraded: false });
+      anyOnline = true;
+      continue;
+    }
+    if (!item || typeof item !== 'object') continue;
+    const b = item as {
+      name?: unknown;
+      backend_name?: unknown;
+      status?: unknown;
+      operational?: unknown;
+      pending_jobs?: unknown;
+      status_msg?: unknown;
+    };
+    const name = (typeof b.name === 'string' ? b.name : typeof b.backend_name === 'string' ? b.backend_name : '')
+      .toLowerCase()
+      .trim()
+      .slice(0, 80);
+    if (!name) continue;
+    const rawStatus = typeof b.status === 'string'
+      ? b.status.toLowerCase().trim()
+      : b.operational === false
+        ? 'major_outage'
+        : 'operational';
+    const pendingJobs = typeof b.pending_jobs === 'number' && Number.isFinite(b.pending_jobs)
+      ? Math.max(0, Math.round(b.pending_jobs))
+      : null;
+
+    const normalized =
+      rawStatus === 'online' || rawStatus === 'active' || rawStatus === 'operational'
+        ? 'operational'
+        : rawStatus.includes('maint') || rawStatus.includes('calib')
+          ? 'under_maintenance'
+          : rawStatus.includes('degrad') || rawStatus.includes('paused')
+            ? 'degraded_performance'
+            : 'major_outage';
+
+    if (normalized === 'operational') anyOnline = true;
+    if (normalized === 'degraded_performance') anyDegraded = true;
+    if (normalized === 'under_maintenance') calibratingCount += 1;
+
+    componentStates.set(name, {
+      status: normalized,
+      degraded: normalized !== 'operational',
+      pendingJobs,
+    });
+  }
+
+  if (componentStates.size === 0) return null;
+
+  return {
+    providerId: 'ibm',
+    providerLabel: 'IBM Quantum Runtime API',
+    sourceKind: 'live_api',
+    indicator: !anyOnline ? 'major' : anyDegraded ? 'minor' : calibratingCount === componentStates.size ? 'maintenance' : 'none',
+    description: `IBM Runtime API live (${componentStates.size} backends)`,
+    degraded: anyDegraded,
+    available: anyOnline,
+    calibrating: !anyOnline && calibratingCount > 0,
+    componentStates,
+    fetchedAtMs: nowMs,
+  };
+}
+
+/**
+ * Parses an authenticated Amazon Braket devices response (JSON list of devices with deviceName/deviceStatus).
+ */
+export function parseAwsBraketAuthenticatedDevices(
+  raw: unknown,
+  nowMs = Date.now(),
+): VendorLiveStatus | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as { devices?: unknown[] };
+  const list = Array.isArray(obj.devices) ? obj.devices : Array.isArray(raw) ? (raw as unknown[]) : null;
+  if (!list || list.length === 0) return null;
+
+  const componentStates = new Map<string, VendorComponentState>();
+  let anyOnline = false;
+  let anyDegraded = false;
+
+  for (const item of list.slice(0, 64)) {
+    if (!item || typeof item !== 'object') continue;
+    const d = item as {
+      deviceName?: unknown;
+      deviceArn?: unknown;
+      deviceStatus?: unknown;
+      queueDepth?: unknown;
+    };
+    const nameRaw =
+      typeof d.deviceName === 'string'
+        ? d.deviceName
+        : typeof d.deviceArn === 'string'
+          ? d.deviceArn.split('/').pop() ?? ''
+          : '';
+    const key = nameRaw.toLowerCase().trim().slice(0, 80);
+    if (!key) continue;
+    const rawSt = typeof d.deviceStatus === 'string' ? d.deviceStatus.toUpperCase().trim() : 'ONLINE';
+    const normalized =
+      rawSt === 'ONLINE'
+        ? 'operational'
+        : rawSt === 'RETIRED' || rawSt === 'OFFLINE'
+          ? 'major_outage'
+          : 'degraded_performance';
+    if (normalized === 'operational') anyOnline = true;
+    else anyDegraded = true;
+    const pendingJobs =
+      typeof d.queueDepth === 'number' && Number.isFinite(d.queueDepth)
+        ? Math.max(0, Math.round(d.queueDepth))
+        : null;
+    componentStates.set(key, { status: normalized, degraded: normalized !== 'operational', pendingJobs });
+  }
+
+  if (componentStates.size === 0) return null;
+
+  return {
+    providerId: 'aws_braket',
+    providerLabel: 'AWS Braket Live API',
+    sourceKind: 'live_api',
+    indicator: !anyOnline ? 'major' : anyDegraded ? 'minor' : 'none',
+    description: `AWS Braket API live (${componentStates.size} devices)`,
+    degraded: anyDegraded,
+    available: anyOnline,
+    calibrating: false,
+    componentStates,
+    fetchedAtMs: nowMs,
+  };
+}
+
+/**
+ * Parses an authenticated Google Quantum Engine `/processors` payload.
+ */
+export function parseGoogleQuantumProcessors(
+  raw: unknown,
+  nowMs = Date.now(),
+): VendorLiveStatus | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as { quantumProcessors?: unknown[]; processors?: unknown[] };
+  const list = Array.isArray(obj.quantumProcessors)
+    ? obj.quantumProcessors
+    : Array.isArray(obj.processors)
+      ? obj.processors
+      : Array.isArray(raw)
+        ? (raw as unknown[])
+        : null;
+  if (!list || list.length === 0) return null;
+
+  const componentStates = new Map<string, VendorComponentState>();
+  let anyOnline = false;
+  let anyDegraded = false;
+  let calibrating = false;
+
+  for (const item of list.slice(0, 32)) {
+    if (!item || typeof item !== 'object') continue;
+    const p = item as { name?: unknown; health?: unknown; status?: unknown };
+    const nameRaw = typeof p.name === 'string' ? p.name.split('/').pop() ?? p.name : '';
+    const key = nameRaw.toLowerCase().trim().slice(0, 80);
+    if (!key) continue;
+    const health = String(p.health ?? p.status ?? 'OK').toUpperCase().trim();
+    const normalized =
+      health === 'OK' || health === 'ONLINE' || health === 'OPERATIONAL'
+        ? 'operational'
+        : health === 'CALIBRATING' || health === 'MAINTENANCE'
+          ? 'under_maintenance'
+          : health === 'DOWN' || health === 'OFFLINE'
+            ? 'major_outage'
+            : 'degraded_performance';
+    if (normalized === 'operational') anyOnline = true;
+    if (normalized === 'degraded_performance') anyDegraded = true;
+    if (normalized === 'under_maintenance') calibrating = true;
+    componentStates.set(key, { status: normalized, degraded: normalized !== 'operational' });
+  }
+
+  if (componentStates.size === 0) return null;
+
+  return {
+    providerId: 'google_quantum',
+    providerLabel: 'Google Quantum Engine API',
+    sourceKind: 'live_api',
+    indicator: !anyOnline ? 'major' : anyDegraded ? 'minor' : calibrating ? 'maintenance' : 'none',
+    description: `Google Quantum Engine live (${componentStates.size} processors)`,
+    degraded: anyDegraded,
+    available: anyOnline,
+    calibrating: !anyOnline && calibrating,
+    componentStates,
+    fetchedAtMs: nowMs,
+  };
+}
+
 /**
  * Defensively parses a standard Atlassian Statuspage `/api/v2/summary.json` payload.
  * Returns null if the shape is unrecognizable.
@@ -120,7 +351,7 @@ export function parseStatuspageSummary(
         ? 'All Systems Operational'
         : indicator;
 
-  const componentStates = new Map<string, { status: string; degraded: boolean }>();
+  const componentStates = new Map<string, VendorComponentState>();
   if (Array.isArray(obj.components)) {
     for (const item of obj.components.slice(0, 80)) {
       if (!item || typeof item !== 'object') continue;
@@ -142,6 +373,7 @@ export function parseStatuspageSummary(
   return {
     providerId,
     providerLabel,
+    sourceKind: 'public_status',
     indicator,
     description,
     degraded,
@@ -166,7 +398,7 @@ export function parseAwsBraketHealthFeed(
   }
   if (!Array.isArray(raw)) return null;
 
-  const componentStates = new Map<string, { status: string; degraded: boolean }>();
+  const componentStates = new Map<string, VendorComponentState>();
   let worstIndicator: VendorLiveStatus['indicator'] = 'none';
   let worstDescription = 'Amazon Braket Operational';
 
@@ -222,6 +454,7 @@ export function parseAwsBraketHealthFeed(
   return {
     providerId: 'aws_braket',
     providerLabel,
+    sourceKind: 'public_status',
     indicator: worstIndicator,
     description: worstDescription,
     degraded: worstIndicator === 'minor' || worstIndicator === 'major',
@@ -244,6 +477,8 @@ export function resolveVendorNodeLiveStatus(
   nodeStatus: 'online' | 'calibrating' | 'degraded' | 'offline';
   rawStatus: string;
   degraded: boolean;
+  pendingJobs: number | null;
+  sourceKind: 'live_api' | 'public_status';
 } {
   const needles = [backendId?.toLowerCase() ?? '', nodeName.toLowerCase()]
     .map((s) => s.replace(/[^a-z0-9]+/g, ' ').trim())
@@ -252,43 +487,47 @@ export function resolveVendorNodeLiveStatus(
   for (const [compName, comp] of vendor.componentStates.entries()) {
     const normComp = compName.replace(/[^a-z0-9]+/g, ' ').trim();
     if (needles.some((n) => normComp.includes(n) || n.includes(normComp))) {
+      const pendingJobs = typeof comp.pendingJobs === 'number' ? comp.pendingJobs : null;
       if (comp.status === 'major_outage') {
-        return { nodeStatus: 'offline', rawStatus: comp.status, degraded: true };
+        return { nodeStatus: 'offline', rawStatus: comp.status, degraded: true, pendingJobs, sourceKind: vendor.sourceKind };
       }
       if (comp.status === 'under_maintenance') {
-        return { nodeStatus: 'calibrating', rawStatus: comp.status, degraded: false };
+        return { nodeStatus: 'calibrating', rawStatus: comp.status, degraded: false, pendingJobs, sourceKind: vendor.sourceKind };
       }
       if (comp.status === 'degraded_performance' || comp.status === 'partial_outage') {
-        return { nodeStatus: 'degraded', rawStatus: comp.status, degraded: true };
+        return { nodeStatus: 'degraded', rawStatus: comp.status, degraded: true, pendingJobs, sourceKind: vendor.sourceKind };
       }
-      return { nodeStatus: 'online', rawStatus: comp.status, degraded: false };
+      return { nodeStatus: 'online', rawStatus: comp.status, degraded: false, pendingJobs, sourceKind: vendor.sourceKind };
     }
   }
 
   if (!vendor.available) {
-    return { nodeStatus: 'offline', rawStatus: vendor.description, degraded: true };
+    return { nodeStatus: 'offline', rawStatus: vendor.description, degraded: true, pendingJobs: null, sourceKind: vendor.sourceKind };
   }
   if (vendor.calibrating) {
-    return { nodeStatus: 'calibrating', rawStatus: vendor.description, degraded: false };
+    return { nodeStatus: 'calibrating', rawStatus: vendor.description, degraded: false, pendingJobs: null, sourceKind: vendor.sourceKind };
   }
   if (vendor.degraded) {
-    return { nodeStatus: 'degraded', rawStatus: vendor.description, degraded: true };
+    return { nodeStatus: 'degraded', rawStatus: vendor.description, degraded: true, pendingJobs: null, sourceKind: vendor.sourceKind };
   }
-  return { nodeStatus: 'online', rawStatus: vendor.description, degraded: false };
+  return { nodeStatus: 'online', rawStatus: vendor.description, degraded: false, pendingJobs: null, sourceKind: vendor.sourceKind };
 }
 
-async function fetchOne(
-  feed: (typeof PROVIDER_FEEDS)[number],
+async function fetchJsonBounded(
+  url: string,
+  headers: Record<string, string>,
   fetcher: Fetcher,
-): Promise<VendorLiveStatus | null> {
+): Promise<unknown | null> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
   try {
-    const res = await fetcher(feed.url, {
+    const res = await fetcher(url, {
       signal: controller.signal,
+      redirect: 'error',
       headers: {
         Accept: 'application/json',
         'User-Agent': 'WorkBenchQ/1.0 (+https://workbenchq.ai.studio)',
+        ...headers,
       },
     });
     if (!res.ok) return null;
@@ -296,11 +535,7 @@ async function fetchOne(
     if (!text || text.length > 512_000) return null;
     const trimmed = text.trim();
     if (!trimmed.startsWith('{') && !trimmed.startsWith('[')) return null;
-    const json = JSON.parse(trimmed) as unknown;
-    if (feed.format === 'aws_health') {
-      return parseAwsBraketHealthFeed(json, feed.providerLabel, Date.now());
-    }
-    return parseStatuspageSummary(json, feed.providerId, feed.providerLabel, Date.now());
+    return JSON.parse(trimmed) as unknown;
   } catch {
     return null;
   } finally {
@@ -308,12 +543,76 @@ async function fetchOne(
   }
 }
 
+async function fetchAuthenticatedVendorStatus(
+  providerId: 'ibm' | 'aws_braket' | 'google_quantum',
+  fetcher: Fetcher,
+): Promise<VendorLiveStatus | null> {
+  if (providerId === 'ibm') {
+    const token = readEnvToken('IBM_QUANTUM_API_TOKEN');
+    if (!token) return null;
+    const json = await fetchJsonBounded(
+      'https://api.quantum-computing.ibm.com/runtime/backends',
+      { Authorization: `Bearer ${token}` },
+      fetcher,
+    );
+    return parseIbmAuthenticatedBackends(json, Date.now());
+  }
+
+  if (providerId === 'aws_braket') {
+    const token = readEnvToken('AWS_BRAKET_API_TOKEN');
+    if (!token) return null;
+    const region = process.env.AWS_BRAKET_REGION?.trim() || 'us-east-1';
+    if (!/^[a-z0-9-]{4,24}$/.test(region)) return null;
+    const json = await fetchJsonBounded(
+      `https://braket.${region}.amazonaws.com/devices`,
+      { Authorization: `Bearer ${token}` },
+      fetcher,
+    );
+    return parseAwsBraketAuthenticatedDevices(json, Date.now());
+  }
+
+  if (providerId === 'google_quantum') {
+    const token = readEnvToken('GOOGLE_QUANTUM_API_KEY');
+    const projectId = process.env.GOOGLE_QUANTUM_PROJECT_ID?.trim() ?? '';
+    if (!token || !projectId || !/^[a-z0-9-]{4,64}$/i.test(projectId)) return null;
+    const json = await fetchJsonBounded(
+      `https://quantum.googleapis.com/v1alpha1/projects/${encodeURIComponent(projectId)}/processors`,
+      { Authorization: `Bearer ${token}` },
+      fetcher,
+    );
+    return parseGoogleQuantumProcessors(json, Date.now());
+  }
+
+  return null;
+}
+
+async function fetchOne(
+  feed: (typeof PROVIDER_FEEDS)[number],
+  fetcher: Fetcher,
+): Promise<VendorLiveStatus | null> {
+  // Prefer authenticated live API for IBM and AWS Braket when keys are configured in server secrets
+  if (feed.providerId === 'ibm' || feed.providerId === 'aws_braket') {
+    const authed = await fetchAuthenticatedVendorStatus(feed.providerId, fetcher);
+    if (authed) return authed;
+  }
+
+  const json = await fetchJsonBounded(feed.url, {}, fetcher);
+  if (!json) return null;
+  if (feed.format === 'aws_health') {
+    return parseAwsBraketHealthFeed(json, feed.providerLabel, Date.now());
+  }
+  return parseStatuspageSummary(json, feed.providerId, feed.providerLabel, Date.now());
+}
+
 async function refresh(fetcher: Fetcher): Promise<void> {
   lastAttemptMs = Date.now();
-  const results = await Promise.all(PROVIDER_FEEDS.map((feed) => fetchOne(feed, fetcher)));
+  const [feedResults, googleResult] = await Promise.all([
+    Promise.all(PROVIDER_FEEDS.map((feed) => fetchOne(feed, fetcher))),
+    fetchAuthenticatedVendorStatus('google_quantum', fetcher),
+  ]);
   const merged = new Map<LiveAdapterProviderId, VendorLiveStatus>(snapshot?.providers ?? []);
   let updatedAny = false;
-  for (const item of results) {
+  for (const item of [...feedResults, googleResult]) {
     if (item) {
       merged.set(item.providerId, item);
       updatedAny = true;
@@ -330,6 +629,15 @@ function startRefreshIfDue(fetcher: Fetcher): void {
       inFlight = null;
     });
   }
+}
+
+export function getVendorKeyConfigStatus(): Record<'ibm' | 'aws_braket' | 'google_quantum' | 'ionq', boolean> {
+  return {
+    ibm: Boolean(readEnvToken('IBM_QUANTUM_API_TOKEN')),
+    aws_braket: Boolean(readEnvToken('AWS_BRAKET_API_TOKEN')),
+    google_quantum: Boolean(readEnvToken('GOOGLE_QUANTUM_API_KEY') && process.env.GOOGLE_QUANTUM_PROJECT_ID?.trim()),
+    ionq: Boolean(readEnvToken('IONQ_API_KEY')),
+  };
 }
 
 export function getMultiVendorLiveStatus(

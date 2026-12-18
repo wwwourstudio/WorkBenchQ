@@ -1,6 +1,6 @@
 import { auth } from '../lib/firebase';
 import { isVerifiedAccount } from '../lib/accountTrust';
-import { saveQuantumWorkspace } from '../services/firestoreService';
+import { saveQuantumWorkspace } from '../services/localWorkStore';
 import { sha256HexSync } from './formalMath';
 import { hilbertJepaController } from './hilbertJepaController';
 import { jepaFunctionBus } from './jepaFunctionBus';

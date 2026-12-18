@@ -1,7 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { Activity, OctagonX, Search, X } from 'lucide-react';
+import { Activity, CornerDownLeft, OctagonX, Search, Sparkles, X } from 'lucide-react';
 import { hilbertJepaController } from '../engine/hilbertJepaController';
 import { jepaFunctionBus } from '../engine/jepaFunctionBus';
+import {
+  matchPlainLanguageCommandLocal,
+  resolvePlainLanguageCommand,
+  type PlainLanguageCommandMatch,
+} from '../engine/plainLanguageCommands';
+import { getLocalLlmStatus, subscribeLocalLlm } from '../services/localLlm';
 import { useHilbertJepaSnapshot } from './useHilbertJepa';
 
 export interface CommandPaletteAction {
@@ -19,6 +25,8 @@ interface CommandPaletteProps {
 
 export const CommandPalette: React.FC<CommandPaletteProps> = ({ open, onClose, actions }) => {
   const [query, setQuery] = useState('');
+  const [llmMatch, setLlmMatch] = useState<PlainLanguageCommandMatch | null>(null);
+  const [resolvingLlm, setResolvingLlm] = useState(false);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
 
@@ -27,11 +35,18 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ open, onClose, a
     jepaFunctionBus.getSnapshot,
     jepaFunctionBus.getSnapshot,
   );
+  const llmStatus = useSyncExternalStore(
+    subscribeLocalLlm,
+    getLocalLlmStatus,
+    getLocalLlmStatus,
+  );
   const hilbertSnap = useHilbertJepaSnapshot();
 
   useEffect(() => {
     if (!open) {
       setQuery('');
+      setLlmMatch(null);
+      setResolvingLlm(false);
       return;
     }
     const onKey = (e: KeyboardEvent) => {
@@ -41,14 +56,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ open, onClose, a
     return () => window.removeEventListener('keydown', onKey);
   }, [open]);
 
-  const rankedActions = useMemo(() => {
-    const predictedMods = new Map<string, number>();
-    busSnap.predictedNextActions.forEach((p, idx) => {
-      if (!predictedMods.has(p.moduleId)) {
-        predictedMods.set(p.moduleId, p.confidencePct + (4 - idx) * 5);
-      }
-    });
-
+  const allActions = useMemo<CommandPaletteAction[]>(() => {
     const jepaBuiltins: CommandPaletteAction[] = [
       {
         id: 'jepa-toggle-killswitch',
@@ -69,10 +77,62 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ open, onClose, a
         },
       },
     ];
+    return [...actions, ...jepaBuiltins];
+  }, [actions, busSnap.backendSyncStatus, busSnap.totalInvocations, hilbertSnap.killSwitchEngaged]);
 
-    const combined = [...actions, ...jepaBuiltins];
+  const candidates = useMemo(
+    () =>
+      allActions.map((a) => ({
+        id: a.id,
+        label: a.label,
+        section: a.id.startsWith('jepa-') ? 'JEPA' : 'Workspace',
+        hint: a.detail,
+      })),
+    [allActions],
+  );
+
+  // Instant deterministic plain-language match (0 ms)
+  const instantPlainMatch = useMemo(() => {
+    if (query.trim().length < 3) return null;
+    return matchPlainLanguageCommandLocal(query, candidates);
+  }, [candidates, query]);
+
+  // Debounced local WebLLM refinement when the local on-device model is ready
+  useEffect(() => {
+    const trimmed = query.trim();
+    if (!open || trimmed.length < 4 || llmStatus.phase !== 'ready') {
+      setLlmMatch(null);
+      setResolvingLlm(false);
+      return;
+    }
+    let cancelled = false;
+    setResolvingLlm(true);
+    const timer = window.setTimeout(() => {
+      void resolvePlainLanguageCommand(trimmed, candidates).then((res) => {
+        if (!cancelled) {
+          setLlmMatch(res);
+          setResolvingLlm(false);
+        }
+      });
+    }, 240);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [candidates, llmStatus.phase, open, query]);
+
+  const activePlainMatch = llmMatch ?? instantPlainMatch;
+
+  const rankedActions = useMemo(() => {
+    const predictedMods = new Map<string, number>();
+    busSnap.predictedNextActions.forEach((p, idx) => {
+      if (!predictedMods.has(p.moduleId)) {
+        predictedMods.set(p.moduleId, p.confidencePct + (4 - idx) * 5);
+      }
+    });
+
     const q = query.trim().toLowerCase();
-    const filtered = combined.filter(
+    const filtered = allActions.filter(
       (a) => a.label.toLowerCase().includes(q) || a.detail.toLowerCase().includes(q),
     );
 
@@ -97,9 +157,23 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ open, onClose, a
         ) + (b.id.startsWith('jepa-') ? 12 : 0);
       return scoreB - scoreA;
     });
-  }, [actions, busSnap.backendSyncStatus, busSnap.predictedNextActions, busSnap.totalInvocations, hilbertSnap.killSwitchEngaged, query]);
+  }, [allActions, busSnap.predictedNextActions, query]);
+
+  const executeAction = (item: CommandPaletteAction, source = 'palette') => {
+    jepaFunctionBus.invoke(
+      busSnap.activeModuleId,
+      `${source}:${item.id}`,
+      () => item.run(),
+      { summary: `Command Palette: ${item.label}` },
+    );
+    onClose();
+  };
 
   if (!open) return null;
+
+  const plainActionObj = activePlainMatch
+    ? allActions.find((a) => a.id === activePlainMatch.actionId) ?? null
+    : null;
 
   return (
     <div
@@ -123,7 +197,17 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ open, onClose, a
             autoFocus
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Jump to studio, deploy Willow, run chains, or audit..."
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                if (plainActionObj) {
+                  executeAction(plainActionObj, 'plain_language');
+                } else if (rankedActions[0]) {
+                  executeAction(rankedActions[0]);
+                }
+              }
+            }}
+            placeholder='Type a command in plain English, e.g. "run 200k proof audit" or "open hardware"...'
             className="min-w-0 flex-1 bg-transparent text-sm text-white placeholder-[#6E7891] focus:outline-none"
           />
           <button
@@ -136,25 +220,44 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ open, onClose, a
           </button>
         </div>
 
-        <div className="relative z-10 max-h-[68dvh] sm:max-h-80 overflow-y-auto p-2.5 space-y-1">
-          {rankedActions.length === 0 ? (
+        <div className="relative z-10 max-h-[68dvh] sm:max-h-96 overflow-y-auto p-2.5 space-y-1.5">
+          {query.trim().length >= 3 && plainActionObj && activePlainMatch && (
+            <button
+              type="button"
+              onClick={() => executeAction(plainActionObj, 'plain_language')}
+              className="flex w-full items-center justify-between gap-3 rounded-xl border border-[#ff4d00]/45 bg-[#ff4d00]/[0.09] px-3 py-2.5 text-left transition-colors hover:bg-[#ff4d00]/[0.15]"
+            >
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-1.5 text-[10.5px] font-mono text-[#ff9362]">
+                  <Sparkles className="h-3 w-3 shrink-0" />
+                  <span>
+                    {resolvingLlm ? 'Refining with local model…' : activePlainMatch.engineLabel}
+                  </span>
+                  <span className="text-white/25">·</span>
+                  <span>{Math.round(activePlainMatch.confidence * 100)}% match</span>
+                </div>
+                <div className="mt-0.5 truncate text-xs font-semibold text-white">
+                  Run: {plainActionObj.label}
+                </div>
+                <div className="truncate text-[11px] text-[#B8BECB]">{activePlainMatch.reason}</div>
+              </div>
+              <span className="inline-flex shrink-0 items-center gap-1 rounded-md border border-[#ff4d00]/40 bg-black/30 px-2 py-1 font-mono text-[10px] text-[#ffb592]">
+                <CornerDownLeft className="h-3 w-3" />
+                Enter
+              </span>
+            </button>
+          )}
+
+          {rankedActions.length === 0 && !plainActionObj ? (
             <div className="px-3 py-6 text-center text-xs text-[#8E98B0]">
-              No matching commands found.
+              No matching command yet. Try plain English like &ldquo;open compiler&rdquo;, &ldquo;open hardware fleet&rdquo;, or &ldquo;run proof audit&rdquo;.
             </div>
           ) : (
             rankedActions.map((item) => (
               <button
                 key={item.id}
                 type="button"
-                onClick={() => {
-                  jepaFunctionBus.invoke(
-                    busSnap.activeModuleId,
-                    `palette:${item.id}`,
-                    () => item.run(),
-                    { summary: `Command Palette: ${item.label}` },
-                  );
-                  onClose();
-                }}
+                onClick={() => executeAction(item)}
                 className="wb-jepa-card wb-jepa-card--interactive flex min-h-[42px] w-full flex-col justify-center gap-0.5 px-3 py-2 text-left sm:min-h-0 sm:flex-row sm:items-center sm:justify-between sm:gap-3"
               >
                 <span className="relative z-10 truncate text-xs font-medium text-white">{item.label}</span>
@@ -173,9 +276,11 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ open, onClose, a
             )}
             <span>{hilbertSnap.killSwitchEngaged ? 'JEPA Halted' : 'JEPA Active'}</span>
             <span className="text-white/20">·</span>
-            <span>Hilbert {hilbertSnap.hilbertFidelityPct.toFixed(1)}%</span>
+            <span>
+              {llmStatus.phase === 'ready' ? 'Local LLM Ready' : 'Local NLU Active'}
+            </span>
           </span>
-          <span className="text-[#6E7588]">⌘J Chains · Esc Close</span>
+          <span className="text-[#6E7588]">Enter Run · Esc Close</span>
         </div>
       </div>
     </div>

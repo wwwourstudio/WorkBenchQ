@@ -232,6 +232,12 @@ export const ChatWorkspacePickerModal: React.FC<ChatWorkspacePickerModalProps> =
         return;
       }
 
+      if (!data.url.startsWith('https://github.com/login/oauth/')) {
+        setGhConnecting(false);
+        setGhError('Refused unexpected OAuth redirect destination.');
+        return;
+      }
+
       const popup = window.open(data.url, 'workbenchq_github_oauth', 'width=600,height=720');
       if (!popup) {
         setGhConnecting(false);

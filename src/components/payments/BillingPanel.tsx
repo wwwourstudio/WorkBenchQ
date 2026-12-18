@@ -202,8 +202,8 @@ export const BillingPanel: React.FC = () => {
 
       {msg && <p role="status" className="text-[11px] text-[#C8CDD9]">{msg}</p>}
       <p className="text-[10px] text-[#7E8494]">
-        Card details are stored by PayPal, never by WorkBenchQ. <a href="/terms.html" target="_blank" rel="noreferrer" className="underline decoration-white/20 hover:text-accent">Terms</a> ·{' '}
-        <a href="/privacy.html" target="_blank" rel="noreferrer" className="underline decoration-white/20 hover:text-accent">Privacy</a>
+        Card details are stored by PayPal, never by WorkBenchQ. <a href="/terms.html" target="_blank" rel="noopener noreferrer" className="underline decoration-white/20 hover:text-accent">Terms</a> ·{' '}
+        <a href="/privacy.html" target="_blank" rel="noopener noreferrer" className="underline decoration-white/20 hover:text-accent">Privacy</a>
       </p>
       <ReceiptDialog receipt={open ? toReceiptData(open, live) : null} onClose={() => setOpen(null)} />
     </div>

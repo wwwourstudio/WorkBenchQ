@@ -15,6 +15,11 @@ import {
   matchQuantumMasteryCapabilities,
 } from '../src/engine/quantumMasteryCatalog.ts';
 import type { ModalityKind } from '../src/types/workbench.ts';
+import {
+  parseOpenQasmCircuit,
+  partitionCircuitAcrossTiles,
+  resolveTargetTiles,
+} from './circuitKnitter.ts';
 
 export interface JepaChatLinkedQpu {
   providerId: string;
@@ -648,8 +653,8 @@ function buildSuperAgentNarrative(params: {
 
   if (axiomReport.attackedAndResolved) {
     out.push(
-      `## Hardened Solution — All Assumptions Discharged`,
-      `Every flagged assumption and JEPA neural-net edge case has been formally attacked, tightened, and closed under Tier-1 Lean 4 axioms (\`${axiomReport.theoremName}\`, 0 sorrys, 0 open premises; 32-tick Q15 closed-loop OOD MSE improved **${oodBefore} → ${oodAfter} Q15** with **${rollout.shotSuppressionPct}%** shot suppression and ${rollout.freivaldsRounds}-round Freivalds parity ${rollout.freivaldsPassed ? 'PASS' : 'FAIL'}).`,
+      `## Hardened Envelope — Lean 4 Kernel Verified`,
+      `Tightened Q15 envelope bounds passed native Lean 4 kernel verification (\`${axiomReport.theoremName}\`, 0 sorrys; 32-tick Q15 closed-loop OOD MSE improved **${oodBefore} → ${oodAfter} Q15** with **${rollout.shotSuppressionPct}%** shot suppression and ${rollout.freivaldsRounds}-round Freivalds parity ${rollout.freivaldsPassed ? 'PASS' : 'FAIL'}).`,
       '',
     );
   }
@@ -1028,8 +1033,8 @@ export async function runJepaChatSynthesis(input: JepaChatSynthesisInput): Promi
       id: `jepa_cfg_${Date.now().toString(36)}`,
       tool: 'auto_configure_mesh',
       status: 'done',
-      title: `Auto-configured ${meshPlan.hardwareLabel} × ${meshPlan.activeTiles} tiles`,
-      detail: `${meshPlan.effectiveQubits.toLocaleString()}Q effective tiled mesh · ${meshPlan.regime} · eps ${meshPlan.epsQ15}`,
+      title: `Configured ${meshPlan.hardwareLabel} · ${meshPlan.nodeQubits}Q per tile`,
+      detail: `Classical circuit-cutting across ${meshPlan.activeTiles} shot partitions · ${meshPlan.regime} · eps ${meshPlan.epsQ15}`,
     },
   });
 
@@ -1295,14 +1300,22 @@ export async function runJepaChatSynthesis(input: JepaChatSynthesisInput): Promi
       },
     });
 
+    const parsedForCut = parseOpenQasmCircuit(chosen.qasm);
+    const tilePreview = partitionCircuitAcrossTiles(
+      parsedForCut,
+      resolveTargetTiles(linkedQpus.map((n) => n.backendId)),
+    );
+    const previewGamma = Math.pow(3, Math.min(tilePreview.cutSeams.length, 6));
+
     simSummaryBlock = [
-      `### Verified QIR & Statevector Telemetry (${chosen.label})`,
-      `| Metric | Measured Value | Guardrail |`,
+      `### Verified QIR, Circuit-Cut Preview & Local Statevector Telemetry (${chosen.label})`,
+      `| Metric | Measured Value | Provenance |`,
       `| :--- | :--- | :--- |`,
-      `| Qubits / Modality | \`${sim.numQubits}Q\` · \`${chosen.modality}\` | Q15 bounded |`,
+      `| Circuit Width / Modality | \`${sim.numQubits}Q\` · \`${chosen.modality}\` | Local QIR + Statevector |`,
       `| Gate Reduction | \`${totalGates} → ${optimizedGateCount}\` gates (\`-${latencyReductionPct}%\` latency) | Unrolled QIR |`,
       `| Mitigated Fidelity (DD+ZNE) | \`${fidelityPct}%\` | ${guardrailPassed ? 'PASS' : 'GUARD'} |`,
-      `| Expectation ⟨Z⟩ & Top State | \`⟨Z⟩ = ${sim.expectationZ}\` · \`∣${topBitstring}⟩\` (${topProbPct}%) | Exact statevector |`,
+      `| Expectation ⟨Z⟩ & Top State | \`⟨Z⟩ = ${sim.expectationZ}\` · \`∣${topBitstring}⟩\` (${topProbPct}%) | Exact local statevector |`,
+      `| Multi-QPU Circuit Cut Preview | \`${tilePreview.partitions.length}\` tiles (max \`${Math.max(...tilePreview.partitions.map((p) => p.localWidth))}Q\`/tile) · \`${tilePreview.cutSeams.length}\` cut gate(s) · \`γ=${previewGamma}\` | Classical quasi-probability stitch |`,
       '',
       '```qasm',
       emittedQasm,
@@ -1400,8 +1413,8 @@ export async function runJepaChatSynthesis(input: JepaChatSynthesisInput): Promi
 
   sections.push(
     '',
-    `### Auto-Configured Quantum Mesh Allocation`,
-    `Tuned the workspace for this query using **${meshPlan.hardwareLabel}** across **${meshPlan.activeTiles} 4D tiles** (**${meshPlan.effectiveQubits.toLocaleString()}Q effective tiled capacity**), **${meshPlan.regime}** coupling, and **Q15 \`eps=${meshPlan.epsQ15}\`** (32-tick shot suppression **${rollout.shotSuppressionPct}%**, peak drift \`${rollout.maxObservedDriftQ15} Q15\`). ${meshPlan.rationale}`,
+    `### Classical Circuit-Cutting & QPU Mesh Allocation`,
+    `Configured **${meshPlan.hardwareLabel}** (**${meshPlan.nodeQubits}Q** physical register per tile; classical circuit cutting across parallel shot partitions — not physically entangled across tiles), **${meshPlan.regime}** coupling, and **Q15 \`eps=${meshPlan.epsQ15}\`** (32-tick local simulation shot suppression **${rollout.shotSuppressionPct}%**, peak drift \`${rollout.maxObservedDriftQ15} Q15\`). ${meshPlan.rationale}`,
   );
 
   if (knowledgeContext.length > 0) {

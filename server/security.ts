@@ -223,14 +223,24 @@ export function signSandboxPayload(payload: Record<string, unknown>): string {
     .digest('base64url');
 }
 
+/**
+ * Constant-time UTF-8 string comparison that safely checks byte length
+ * before calling `crypto.timingSafeEqual` (preventing RangeError crashes
+ * on multi-byte or mismatched-length inputs).
+ */
+export function timingSafeEqualStrings(a: string, b: string): boolean {
+  if (typeof a !== 'string' || typeof b !== 'string') return false;
+  const bufA = Buffer.from(a, 'utf8');
+  const bufB = Buffer.from(b, 'utf8');
+  if (bufA.length === 0 || bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
 export function verifySandboxSignature(
   payload: Record<string, unknown>,
   signature: string,
 ): boolean {
   if (!signature || typeof signature !== 'string') return false;
   const expected = signSandboxPayload(payload);
-  const a = Buffer.from(expected, 'utf8');
-  const b = Buffer.from(signature, 'utf8');
-  if (a.length !== b.length) return false;
-  return crypto.timingSafeEqual(a, b);
+  return timingSafeEqualStrings(expected, signature);
 }

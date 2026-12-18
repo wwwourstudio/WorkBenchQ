@@ -318,11 +318,11 @@ export const CardCheckout: React.FC<CardCheckoutProps> = ({ purpose, params, amo
         Encrypted and processed by PayPal. Your card number never touches WorkBenchQ.
         {savesCard ? ' Your card is stored securely by PayPal for renewals; cancel anytime in Billing.' : ''} Appears on your
         statement as PAYPAL *WORKBENCHQ. By paying you agree to our{' '}
-        <a href="/terms.html" target="_blank" rel="noreferrer" className="underline decoration-white/20 hover:text-accent">
+        <a href="/terms.html" target="_blank" rel="noopener noreferrer" className="underline decoration-white/20 hover:text-accent">
           Terms
         </a>{' '}
         and{' '}
-        <a href="/privacy.html" target="_blank" rel="noreferrer" className="underline decoration-white/20 hover:text-accent">
+        <a href="/privacy.html" target="_blank" rel="noopener noreferrer" className="underline decoration-white/20 hover:text-accent">
           Privacy Policy
         </a>
         .{cfg.mode === 'sandbox' ? ' Sandbox: use a PayPal test card; no real money moves.' : ''}

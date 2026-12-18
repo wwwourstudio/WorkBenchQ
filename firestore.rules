@@ -702,8 +702,10 @@ service cloud.firestore {
 
     // 5. Online Multi-QPU Quantum Meshes
     match /meshes/{meshId} {
-      allow get: if isValidId(meshId) && isVerified() && (existing().ownerId == request.auth.uid || isMeshMember(meshId) || isAdmin());
-      allow list: if isVerified() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow get: if isValidId(meshId) && isVerified() && (
+        (resource != null && existing().ownerId == request.auth.uid) || isMeshMember(meshId) || isAdmin()
+      );
+      allow list: if isVerified() && ((resource != null && existing().ownerId == request.auth.uid) || isAdmin());
 
       allow create: if isValidId(meshId)
         && isVerified()
@@ -759,10 +761,16 @@ service cloud.firestore {
 
       match /qpus/{qpuId} {
         allow get: if isValidId(meshId) && isValidId(qpuId) && isVerified() && (
-          existing().ownerId == request.auth.uid || isMeshMember(meshId) || isAdmin()
+          (resource != null && existing().ownerId == request.auth.uid)
+          || get(/databases/$(database)/documents/meshes/$(meshId)).data.ownerId == request.auth.uid
+          || isMeshMember(meshId)
+          || isAdmin()
         );
         allow list: if isValidId(meshId) && isVerified() && (
-          existing().ownerId == request.auth.uid || isMeshMember(meshId) || isAdmin()
+          (resource != null && existing().ownerId == request.auth.uid)
+          || get(/databases/$(database)/documents/meshes/$(meshId)).data.ownerId == request.auth.uid
+          || isMeshMember(meshId)
+          || isAdmin()
         );
 
         allow create: if isValidId(meshId)
@@ -915,8 +923,8 @@ service cloud.firestore {
 
     // 10. Immutable Hash-Chained Automatic JEPA Releases & Backup Snapshots
     match /jepaReleases/{releaseId} {
-      allow get: if isValidId(releaseId) && isVerified() && (existing().ownerId == request.auth.uid || isAdmin());
-      allow list: if isVerified() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow get: if isValidId(releaseId) && isVerified() && ((resource != null && existing().ownerId == request.auth.uid) || isAdmin());
+      allow list: if isVerified() && ((resource != null && existing().ownerId == request.auth.uid) || isAdmin());
 
       allow create: if isValidId(releaseId)
         && isVerified()
@@ -979,7 +987,7 @@ service cloud.firestore {
 
     // 12. Owner-Isolated Agent Army Mission Receipts
     match /agentMissions/{missionId} {
-      allow get: if isValidId(missionId) && isVerified() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow get: if isValidId(missionId) && isVerified() && (resource == null || existing().ownerId == request.auth.uid || isAdmin());
       allow list: if isVerified() && (existing().ownerId == request.auth.uid || isAdmin());
 
       allow create: if isValidId(missionId)
@@ -1007,7 +1015,7 @@ service cloud.firestore {
 
     // 13. Owner-Isolated Batch QIR + Quil Transpilation Job Receipts
     match /batchTranspileJobs/{jobId} {
-      allow get: if isValidId(jobId) && isVerified() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow get: if isValidId(jobId) && isVerified() && (resource == null || existing().ownerId == request.auth.uid || isAdmin());
       allow list: if isVerified() && (existing().ownerId == request.auth.uid || isAdmin());
 
       allow create: if isValidId(jobId)

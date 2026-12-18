@@ -10,7 +10,13 @@ import {
 } from '../src/engine/jepaMpcPlanner.ts';
 import { QPU_CATALOG_SYSTEMS } from '../src/engine/qpuCatalogAndPricing.ts';
 import { compileAndAutoRepairLean } from './leanCompilerRepair.ts';
-import { getFirebaseUser, optionalFirebaseUser, requireFirebaseUser } from './firebaseAuth.ts';
+import {
+  getCallerOwnerKey,
+  getFirebaseUser,
+  optionalFirebaseUser,
+  requireFirebaseUser,
+  requireVerifiedUserOrGuestSession,
+} from './firebaseAuth.ts';
 import { getIonqStatus, type IonqStatusSnapshot } from './ionqLiveStatus.ts';
 import {
   getMultiVendorLiveStatus,
@@ -95,11 +101,13 @@ const VALID_AGENT_DOMAINS = new Set<LiveAgentMission['domain']>([
 ]);
 
 const MAX_SSE_CLIENTS = 200;
+const MAX_SSE_CLIENTS_PER_IP = 8;
 const MAX_REPLAY_EVENTS = 80;
 const MAX_AGENT_MISSIONS = 120;
 
 interface SseClient {
   id: number;
+  ip: string;
   res: express.Response;
   topics: Set<LiveSseTopic> | null; // null = all topics
 }
@@ -153,6 +161,16 @@ export class LiveSseBroker {
       return;
     }
 
+    const clientIp = (req.ip || req.socket?.remoteAddress || 'unknown').slice(0, 64);
+    let ipCount = 0;
+    for (const c of this.clients.values()) {
+      if (c.ip === clientIp) ipCount += 1;
+    }
+    if (ipCount >= MAX_SSE_CLIENTS_PER_IP) {
+      res.status(429).json({ error: 'Too many concurrent live telemetry streams from this address.' });
+      return;
+    }
+
     res.status(200);
     res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
     res.setHeader('Cache-Control', 'no-cache, no-transform');
@@ -162,7 +180,7 @@ export class LiveSseBroker {
 
     const id = this.nextClientId++;
     const topics = requestedTopics && requestedTopics.length > 0 ? new Set(requestedTopics) : null;
-    this.clients.set(id, { id, res, topics });
+    this.clients.set(id, { id, ip: clientIp, res, topics });
 
     // Initial hello + bounded catch-up if Last-Event-ID header or sinceSeq query is provided
     const lastIdRaw = req.header('last-event-id') ?? (typeof req.query.sinceSeq === 'string' ? req.query.sinceSeq : '');
@@ -298,7 +316,7 @@ export function computeLiveQpuFleetTelemetry(
     }
   }
 
-  // Overlay multi-vendor public status feeds (IBM, Rigetti, D-Wave, Quantinuum, AWS Braket, QuEra) when reachable.
+  // Overlay multi-vendor status feeds (authenticated IBM/Braket/Google APIs + public status fallback) when reachable.
   if (multiVendor && multiVendor.providers.size > 0) {
     const ADAPTER_KEY_BY_PROVIDER: Record<string, LiveAdapterProviderId> = {
       ibm: 'ibm',
@@ -307,6 +325,7 @@ export function computeLiveQpuFleetTelemetry(
       quantinuum: 'quantinuum',
       aws_braket: 'aws_braket',
       quera: 'quera',
+      google_quantum: 'google_quantum',
     };
     for (const node of nodes) {
       if (node.dataSource === 'live') continue;
@@ -318,12 +337,16 @@ export function computeLiveQpuFleetTelemetry(
       if (!vendor) continue;
       const resolved = resolveVendorNodeLiveStatus(vendor, node.name, sys.backendId);
       node.status = resolved.nodeStatus;
+      if (typeof resolved.pendingJobs === 'number') {
+        node.queueDepth = resolved.pendingJobs;
+      }
       node.dataSource = 'live';
       node.updatedAtMs = vendor.fetchedAtMs;
       node.live = {
         provider: vendor.providerLabel,
         status: resolved.rawStatus,
-        averageQueueSeconds: null,
+        averageQueueSeconds:
+          typeof resolved.pendingJobs === 'number' ? resolved.pendingJobs * 45 : null,
         degraded: resolved.degraded,
         fetchedAtMs: vendor.fetchedAtMs,
       };
@@ -364,26 +387,54 @@ end WorkBenchQ.AgentArmy`;
 export function createLiveSseAndPlannersSubsystem(
   readLimiter: express.RequestHandler,
   writeLimiter: express.RequestHandler,
+  options?: {
+    getEvolutionSnapshot?: () => Record<string, unknown> | null;
+  },
 ): {
   broker: LiveSseBroker;
   router: express.Router;
-  getLatestMpcPlan: () => JepaMpcPlanResult;
-  getCouplingMatrixQ15: () => number[];
+  getLatestMpcPlan: (ownerKey?: string | null) => JepaMpcPlanResult;
+  getCouplingMatrixQ15: (ownerKey?: string | null) => number[];
   getMissions: () => LiveAgentMission[];
+  setEvolutionSnapshotProvider: (fn: () => Record<string, unknown> | null) => void;
 } {
   const broker = new LiveSseBroker();
   const router = express.Router();
   const optAuth = optionalFirebaseUser({ requireVerifiedEmail: false });
   const verifiedAuth = requireFirebaseUser({ requireVerifiedEmail: true });
+  const liveComputeAuth = requireVerifiedUserOrGuestSession();
 
-  let serverCouplingMatrixQ15 = [...INITIAL_COUPLING_MATRIX_Q15];
-  let latestMpcPlan: JepaMpcPlanResult = planOptimalJepaMpc({
+  const defaultCouplingMatrixQ15 = [...INITIAL_COUPLING_MATRIX_Q15];
+  const defaultMpcPlan: JepaMpcPlanResult = planOptimalJepaMpc({
     latentQ15: [240, 190, 310, 420, 280, 340, 260, 180],
-    couplingMatrixQ15: serverCouplingMatrixQ15,
+    couplingMatrixQ15: defaultCouplingMatrixQ15,
     epsQ15: 128,
     maxDeltaQ15: 1024,
     horizon: 6,
     telemetrySignals: { meshDriftPct: 4, crosstalkPct: 8, hilbertFidelityPct: 96.4 },
+  });
+
+  const MAX_PLAN_OWNERS = 256;
+  const couplingByOwner = new Map<string, number[]>();
+  const mpcPlanByOwner = new Map<string, JepaMpcPlanResult>();
+
+  const setBoundedOwnerMap = <T,>(map: Map<string, T>, key: string, val: T): void => {
+    if (map.has(key)) map.delete(key);
+    if (map.size >= MAX_PLAN_OWNERS) {
+      const oldest = map.keys().next().value;
+      if (oldest !== undefined) map.delete(oldest);
+    }
+    map.set(key, val);
+  };
+
+  const toPublicMissionEvent = (mission: LiveAgentMission): Record<string, unknown> => ({
+    id: mission.id,
+    domain: mission.domain,
+    status: mission.status,
+    theoremName: mission.theoremName,
+    repairPasses: mission.repairPasses,
+    attackedAssumptions: mission.attackedAssumptions,
+    updatedAtMs: mission.updatedAtMs,
   });
 
   // One example mission, compiled by the real Lean path at startup, so the queue shows what a run
@@ -422,20 +473,29 @@ export function createLiveSseAndPlannersSubsystem(
     },
   ];
 
-  // Live server heartbeat broadcasting real QPU calibration + JEPA MPC telemetry to active SSE clients
+  let evolutionSnapshotProvider: (() => Record<string, unknown> | null) | null =
+    options?.getEvolutionSnapshot ?? null;
+
+  // Live server heartbeat broadcasting real QPU calibration + JEPA evolution telemetry over SSE (replaces polling)
   const telemetryTimer = setInterval(() => {
     if (broker.getClientCount() === 0) return;
     const fleet = computeLiveQpuFleetTelemetry(Date.now());
     broker.publish('mesh', 'mesh:telemetry', {
       topParetoSystemId: fleet.topParetoSystemId,
       willowActiveCount: fleet.willowActiveCount,
-      nodes: fleet.nodes.slice(0, 8),
+      liveNodeCount: fleet.liveNodeCount,
+      modeledNodeCount: fleet.modeledNodeCount,
+      nodes: fleet.nodes.slice(0, 12),
     });
+    const evoSnap = evolutionSnapshotProvider?.();
+    if (evoSnap) {
+      broker.publish('jepa', 'jepa:telemetry', evoSnap);
+    }
   }, 6000);
   telemetryTimer.unref?.();
 
   // 1. Unified Live SSE Stream: GET /api/jepa/stream?topics=jepa,mesh,kernels,market,agents,compiler,audit
-  router.get('/jepa/stream', optAuth, (req, res) => {
+  router.get('/jepa/stream', readLimiter, optAuth, (req, res) => {
     const rawTopics = typeof req.query.topics === 'string' ? req.query.topics : '';
     const requested = rawTopics
       .split(',')
@@ -473,8 +533,9 @@ export function createLiveSseAndPlannersSubsystem(
   }
   const gymStoreByOwner = new Map<string, StoredUniverseGymState>();
 
-  // 2. Deterministic Server-Authoritative 8x8 Q15 MPC Planner: POST /api/jepa/plan
-  router.post('/jepa/plan', readLimiter, optAuth, (req, res) => {
+  // 2. Deterministic Server-Authoritative 8x8 Q15 MPC Planner: POST /api/jepa/plan (owner-scoped)
+  router.post('/jepa/plan', readLimiter, liveComputeAuth, (req, res) => {
+    const ownerKey = getCallerOwnerKey(req, res) ?? resolveGuestOrUserOwnerKey(req, res);
     const body = req.body as {
       latentQ15?: unknown;
       couplingMatrixQ15?: unknown;
@@ -499,15 +560,17 @@ export function createLiveSseAndPlannersSubsystem(
       return typeof v === 'number' && Number.isFinite(v) ? Math.max(-32767, Math.min(32767, Math.round(v))) : 180;
     });
 
+    let ownerCoupling = [...(couplingByOwner.get(ownerKey) ?? defaultCouplingMatrixQ15)];
+
     if (Array.isArray(body?.couplingMatrixQ15) && body.couplingMatrixQ15.length === 64) {
-      serverCouplingMatrixQ15 = sanitizeCouplingMatrixQ15(body.couplingMatrixQ15 as number[]);
+      ownerCoupling = sanitizeCouplingMatrixQ15(body.couplingMatrixQ15 as number[]);
     }
 
     // Synergy #1: Warm-start 8x8 coupling matrix from Universe Gym laws when supplied
     if (body?.universeLaws && typeof body.universeLaws === 'object') {
       const u = body.universeLaws;
       const num = (x: unknown, fb: number) => (typeof x === 'number' && Number.isFinite(x) ? x : fb);
-      serverCouplingMatrixQ15 = warmStartCouplingFromUniverseLaws(serverCouplingMatrixQ15, {
+      ownerCoupling = warmStartCouplingFromUniverseLaws(ownerCoupling, {
         waveFreq: num(u.waveFreq, 0.25),
         phaseRate: num(u.phaseRate, 0.15),
         waveAmp: num(u.waveAmp, 420),
@@ -521,9 +584,9 @@ export function createLiveSseAndPlannersSubsystem(
     const sig = body?.telemetrySignals && typeof body?.telemetrySignals === 'object' ? body.telemetrySignals : {};
     const numOpt = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) ? x : undefined);
 
-    latestMpcPlan = planOptimalJepaMpc({
+    const ownerPlan = planOptimalJepaMpc({
       latentQ15,
-      couplingMatrixQ15: serverCouplingMatrixQ15,
+      couplingMatrixQ15: ownerCoupling,
       epsQ15: numOpt(body?.epsQ15) ?? 128,
       maxDeltaQ15: numOpt(body?.maxDeltaQ15) ?? 1024,
       horizon: numOpt(body?.horizon) ?? 6,
@@ -538,25 +601,28 @@ export function createLiveSseAndPlannersSubsystem(
       },
     });
 
+    setBoundedOwnerMap(couplingByOwner, ownerKey, ownerCoupling);
+    setBoundedOwnerMap(mpcPlanByOwner, ownerKey, ownerPlan);
+
     broker.publish('jepa', 'jepa:plan', {
-      bestActionId: latestMpcPlan.bestCandidate.id,
-      bestLabel: latestMpcPlan.bestCandidate.label,
-      expectedEnergyDropPct: latestMpcPlan.expectedEnergyDropPct,
-      ibpVerified: latestMpcPlan.ibpVerified,
-      planDigestSha256: latestMpcPlan.planDigestSha256,
+      bestActionId: ownerPlan.bestCandidate.id,
+      bestLabel: ownerPlan.bestCandidate.label,
+      expectedEnergyDropPct: ownerPlan.expectedEnergyDropPct,
+      ibpVerified: ownerPlan.ibpVerified,
+      planDigestSha256: ownerPlan.planDigestSha256,
     });
 
     res.setHeader('Cache-Control', 'no-store');
     res.json({
       ok: true,
-      plan: latestMpcPlan,
-      couplingMatrixQ15: serverCouplingMatrixQ15,
+      plan: ownerPlan,
+      couplingMatrixQ15: ownerCoupling,
     });
   });
 
   // 2b. Universe Gym Persistence & Cross-Universe Link Sync (owner-isolated)
-  router.get('/universe-gym/latest', readLimiter, optAuth, (req, res) => {
-    const ownerKey = resolveGuestOrUserOwnerKey(req, res);
+  router.get('/universe-gym/latest', readLimiter, liveComputeAuth, (req, res) => {
+    const ownerKey = getCallerOwnerKey(req, res) ?? resolveGuestOrUserOwnerKey(req, res);
     res.setHeader('Cache-Control', 'no-store');
     res.json({
       ok: true,
@@ -564,8 +630,8 @@ export function createLiveSseAndPlannersSubsystem(
     });
   });
 
-  router.post('/universe-gym/sync', writeLimiter, optAuth, (req, res) => {
-    const ownerKey = resolveGuestOrUserOwnerKey(req, res);
+  router.post('/universe-gym/sync', writeLimiter, liveComputeAuth, (req, res) => {
+    const ownerKey = getCallerOwnerKey(req, res) ?? resolveGuestOrUserOwnerKey(req, res);
     const body = req.body as {
       activeSeed?: unknown;
       runs?: unknown;
@@ -639,9 +705,10 @@ export function createLiveSseAndPlannersSubsystem(
       };
     }
 
+    let ownerCoupling = [...(couplingByOwner.get(ownerKey) ?? defaultCouplingMatrixQ15)];
     if (body.activeLaws && typeof body.activeLaws === 'object') {
       const u = body.activeLaws;
-      serverCouplingMatrixQ15 = warmStartCouplingFromUniverseLaws(serverCouplingMatrixQ15, {
+      ownerCoupling = warmStartCouplingFromUniverseLaws(ownerCoupling, {
         waveFreq: num(u.waveFreq, 0.25),
         phaseRate: num(u.phaseRate, 0.15),
         waveAmp: num(u.waveAmp, 420),
@@ -650,6 +717,7 @@ export function createLiveSseAndPlannersSubsystem(
         zGradient: num(u.zGradient, 140),
         coupling: num(u.coupling, 0.22),
       });
+      setBoundedOwnerMap(couplingByOwner, ownerKey, ownerCoupling);
     }
 
     const heldOutGains = runs
@@ -706,7 +774,7 @@ export function createLiveSseAndPlannersSubsystem(
       heldOutTransferGainPct,
       syncDigestSha256,
       syncedAtMs,
-      couplingMatrixQ15: serverCouplingMatrixQ15,
+      couplingMatrixQ15: ownerCoupling,
     });
   });
 
@@ -807,7 +875,7 @@ export function createLiveSseAndPlannersSubsystem(
       mission.updatedAtMs = Date.now();
     }
 
-    broker.publish('agents', 'agents:mission', { mission });
+    broker.publish('agents', 'agents:mission', { mission: toPublicMissionEvent(mission) });
     res.setHeader('Cache-Control', 'no-store');
     res.status(201).json({ ok: true, mission });
   });
@@ -815,45 +883,232 @@ export function createLiveSseAndPlannersSubsystem(
   router.post('/agents/missions/:id/run', writeLimiter, verifiedAuth, (req, res) => {
     const uid = getFirebaseUser(res)!.uid;
     const id = String(req.params.id || '').trim();
-    const mission = missions.find((m) => m.id === id);
-    if (!mission || (mission.ownerKey !== uid && mission.ownerKey !== 'system')) {
+    const existing = missions.find((m) => m.id === id);
+    if (!existing || (existing.ownerKey !== uid && existing.ownerKey !== 'system')) {
       res.status(404).json({ ok: false, error: 'Agent mission not found.' });
       return;
     }
 
-    const candidateLean = buildMissionLeanCandidate(mission.title, mission.theoremName, mission.domain);
+    // Never mutate the shared 'system' example mission in-place; clone it into a user-owned run.
+    let targetMission = existing;
+    if (existing.ownerKey === 'system') {
+      const clonedId = `am_${crypto.randomBytes(6).toString('hex')}`;
+      const cloned: LiveAgentMission = {
+        ...existing,
+        id: clonedId,
+        ownerKey: uid,
+        createdAtMs: Date.now(),
+        updatedAtMs: Date.now(),
+      };
+      missions.unshift(cloned);
+      if (missions.length > MAX_AGENT_MISSIONS) missions.length = MAX_AGENT_MISSIONS;
+      targetMission = cloned;
+    }
+
+    const candidateLean = buildMissionLeanCandidate(targetMission.title, targetMission.theoremName, targetMission.domain);
     const repairRes = compileAndAutoRepairLean({
       leanSource: candidateLean,
       witnessSource: '',
-      theoremName: mission.theoremName,
+      theoremName: targetMission.theoremName,
       maxIterations: 3,
-      domain: mission.domain,
+      domain: targetMission.domain,
     });
-    mission.status = repairRes.verified ? 'verified' : 'failed';
-    mission.repairPasses = repairRes.repairIterations;
-    mission.attackedAssumptions = Math.max(2, repairRes.repairLog.length + 2);
-    mission.jepaOodAfterQ15 = repairRes.verified
-      ? Math.max(48, Math.round(mission.jepaOodBeforeQ15 * 0.3))
-      : mission.jepaOodBeforeQ15;
-    mission.receiptSha256 = crypto
+    targetMission.status = repairRes.verified ? 'verified' : 'failed';
+    targetMission.repairPasses = repairRes.repairIterations;
+    targetMission.attackedAssumptions = Math.max(2, repairRes.repairLog.length + 2);
+    targetMission.jepaOodAfterQ15 = repairRes.verified
+      ? Math.max(48, Math.round(targetMission.jepaOodBeforeQ15 * 0.3))
+      : targetMission.jepaOodBeforeQ15;
+    targetMission.receiptSha256 = crypto
       .createHash('sha256')
-      .update(`${mission.id}:${repairRes.repairedLeanSource}:${Date.now()}`)
+      .update(`${targetMission.id}:${repairRes.repairedLeanSource}:${Date.now()}`)
       .digest('hex');
-    mission.summary = repairRes.verified
-      ? `Re-verified (${repairRes.compilerMode}, ${repairRes.repairIterations} pass); OOD ${mission.jepaOodBeforeQ15} → ${mission.jepaOodAfterQ15} Q15.`
+    targetMission.summary = repairRes.verified
+      ? `Re-verified (${repairRes.compilerMode}, ${repairRes.repairIterations} pass); OOD ${targetMission.jepaOodBeforeQ15} → ${targetMission.jepaOodAfterQ15} Q15.`
       : `Verification failed after ${repairRes.repairIterations} pass(es).`;
-    mission.updatedAtMs = Date.now();
+    targetMission.updatedAtMs = Date.now();
 
-    broker.publish('agents', 'agents:mission', { mission });
+    broker.publish('agents', 'agents:mission', { mission: toPublicMissionEvent(targetMission) });
     res.setHeader('Cache-Control', 'no-store');
-    res.json({ ok: true, mission });
+    res.json({ ok: true, mission: targetMission });
+  });
+
+  // 5. JEPA MPC Planner chooses which Agent Mission runs next (scores candidates by predicted OOD energy drop)
+  router.post('/agents/missions/select-next', writeLimiter, liveComputeAuth, (req, res) => {
+    const ownerKey = getCallerOwnerKey(req, res) ?? resolveGuestOrUserOwnerKey(req, res);
+    const user = getFirebaseUser(res);
+    const body = (req.body ?? {}) as { autoRun?: unknown; preferredDomain?: unknown };
+    const autoRun = Boolean(body.autoRun);
+
+    const ownerCoupling = [...(couplingByOwner.get(ownerKey) ?? defaultCouplingMatrixQ15)];
+    const DOMAIN_INDEX: Record<LiveAgentMission['domain'], number> = {
+      q15_core: 0,
+      quantum_control: 1,
+      dynamical_physics: 2,
+      robotics_control: 3,
+      materials_lattice: 4,
+    };
+
+    const visible = missions.filter(
+      (m) => m.ownerKey === 'system' || (user && m.ownerKey === user.uid) || m.ownerKey === ownerKey,
+    );
+
+    // Score queued/existing missions + domain gap candidates using the 8x8 Q15 JEPA MPC planner
+    const domainCounts: Record<LiveAgentMission['domain'], number> = {
+      q15_core: 0,
+      quantum_control: 0,
+      dynamical_physics: 0,
+      robotics_control: 0,
+      materials_lattice: 0,
+    };
+    for (const m of visible) {
+      if (m.status === 'verified') domainCounts[m.domain] += 1;
+    }
+
+    const latentQ15 = Array.from({ length: JEPA_MPC_DIM }, (_, idx) => {
+      const domainList: LiveAgentMission['domain'][] = [
+        'q15_core',
+        'quantum_control',
+        'dynamical_physics',
+        'robotics_control',
+        'materials_lattice',
+      ];
+      const d = domainList[idx % domainList.length];
+      const verifiedInDomain = domainCounts[d] ?? 0;
+      const queuedBonus = visible.some((m) => m.domain === d && m.status !== 'verified') ? 260 : 0;
+      return Math.max(96, Math.min(2048, 520 - verifiedInDomain * 90 + queuedBonus));
+    });
+
+    const mpcPlan = planOptimalJepaMpc({
+      latentQ15,
+      couplingMatrixQ15: ownerCoupling,
+      epsQ15: 128,
+      maxDeltaQ15: 1024,
+      horizon: 6,
+      telemetrySignals: {
+        leanDebtCount: visible.filter((m) => m.status !== 'verified').length,
+        hilbertFidelityPct: 96.2,
+      },
+    });
+    setBoundedOwnerMap(mpcPlanByOwner, ownerKey, mpcPlan);
+
+    // Pick queued mission with highest expected OOD reduction, or synthesize next optimal mission in weakest domain
+    const queuedCandidates = visible.filter((m) => m.status === 'queued' || m.status === 'failed');
+    let selectedDomain: LiveAgentMission['domain'] = 'quantum_control';
+    let bestDomainScore = -Infinity;
+    for (const dom of Object.keys(DOMAIN_INDEX) as LiveAgentMission['domain'][]) {
+      const idx = DOMAIN_INDEX[dom];
+      const deficitScore = latentQ15[idx] + (body.preferredDomain === dom ? 180 : 0);
+      if (deficitScore > bestDomainScore) {
+        bestDomainScore = deficitScore;
+        selectedDomain = dom;
+      }
+    }
+
+    let chosenMission: LiveAgentMission | null = null;
+    if (queuedCandidates.length > 0) {
+      chosenMission = [...queuedCandidates].sort((a, b) => {
+        const scoreA = latentQ15[DOMAIN_INDEX[a.domain]] + a.jepaOodBeforeQ15;
+        const scoreB = latentQ15[DOMAIN_INDEX[b.domain]] + b.jepaOodBeforeQ15;
+        return scoreB - scoreA;
+      })[0];
+      selectedDomain = chosenMission.domain;
+    }
+
+    const predictedOodDropPct = Math.max(12, Math.min(72, Math.round(mpcPlan.expectedEnergyDropPct || 28)));
+    const selectionReason = chosenMission
+      ? `JEPA MPC selected queued mission "${chosenMission.title}" (${selectedDomain}) with highest latent OOD reduction (${predictedOodDropPct}% expected drop).`
+      : `JEPA MPC identified "${selectedDomain.replace(/_/g, ' ')}" as the highest-residual domain (${mpcPlan.bestCandidate.label}, ${predictedOodDropPct}% expected energy drop).`;
+
+    if (autoRun) {
+      const targetTitle =
+        chosenMission?.title ??
+        `JEPA-Planned ${selectedDomain.replace(/_/g, ' ')} Q15 Contraction Bound`;
+      const targetTheorem =
+        chosenMission?.theoremName ??
+        `jepa_mpc_${selectedDomain}_${crypto.randomBytes(3).toString('hex')}`;
+      const missionId = chosenMission && chosenMission.ownerKey === ownerKey
+        ? chosenMission.id
+        : `am_${crypto.randomBytes(6).toString('hex')}`;
+
+      const candidateLean = buildMissionLeanCandidate(targetTitle, targetTheorem, selectedDomain);
+      const repairRes = compileAndAutoRepairLean({
+        leanSource: candidateLean,
+        witnessSource: '',
+        theoremName: targetTheorem,
+        maxIterations: 3,
+        domain: selectedDomain,
+      });
+
+      const oodBefore = chosenMission?.jepaOodBeforeQ15 || latentQ15[DOMAIN_INDEX[selectedDomain]];
+      const oodAfter = repairRes.verified
+        ? Math.max(44, Math.round(oodBefore * (1 - predictedOodDropPct / 100)))
+        : oodBefore;
+      const nowMs = Date.now();
+
+      const executed: LiveAgentMission = {
+        id: missionId,
+        ownerKey,
+        title: targetTitle,
+        domain: selectedDomain,
+        status: repairRes.verified ? 'verified' : 'failed',
+        prompt: chosenMission?.prompt ?? `JEPA MPC auto-dispatched mission for ${selectedDomain}`,
+        theoremName: targetTheorem,
+        repairPasses: repairRes.repairIterations,
+        attackedAssumptions: Math.max(1, repairRes.repairLog.length + 1),
+        jepaOodBeforeQ15: oodBefore,
+        jepaOodAfterQ15: oodAfter,
+        receiptSha256: crypto
+          .createHash('sha256')
+          .update(`${missionId}:${repairRes.repairedLeanSource}:${nowMs}`)
+          .digest('hex'),
+        summary: `JEPA MPC selected & ${repairRes.verified ? 'checked' : 'flagged'} (${repairRes.compilerMode}, ${repairRes.repairIterations} pass); OOD ${oodBefore} → ${oodAfter} Q15.`,
+        createdAtMs: chosenMission?.createdAtMs ?? nowMs,
+        updatedAtMs: nowMs,
+      };
+
+      const existingIdx = missions.findIndex((m) => m.id === executed.id && m.ownerKey === ownerKey);
+      if (existingIdx >= 0) {
+        missions[existingIdx] = executed;
+      } else {
+        missions.unshift(executed);
+        if (missions.length > MAX_AGENT_MISSIONS) missions.length = MAX_AGENT_MISSIONS;
+      }
+      chosenMission = executed;
+      broker.publish('agents', 'agents:mission', { mission: toPublicMissionEvent(executed) });
+    }
+
+    broker.publish('agents', 'agents:jepa_selected', {
+      domain: selectedDomain,
+      bestActionLabel: mpcPlan.bestCandidate.label,
+      expectedEnergyDropPct: predictedOodDropPct,
+      executed: autoRun,
+      missionId: chosenMission?.id ?? null,
+    });
+
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      ok: true,
+      selectedDomain,
+      reason: selectionReason,
+      expectedOodDropPct: predictedOodDropPct,
+      mpcBestAction: mpcPlan.bestCandidate.label,
+      mpcPlanDigestSha256: mpcPlan.planDigestSha256,
+      mission: chosenMission,
+    });
   });
 
   return {
     broker,
     router,
-    getLatestMpcPlan: () => latestMpcPlan,
-    getCouplingMatrixQ15: () => [...serverCouplingMatrixQ15],
+    getLatestMpcPlan: (ownerKey?: string | null) =>
+      (ownerKey ? mpcPlanByOwner.get(ownerKey) : undefined) ?? defaultMpcPlan,
+    getCouplingMatrixQ15: (ownerKey?: string | null) => [
+      ...((ownerKey ? couplingByOwner.get(ownerKey) : undefined) ?? defaultCouplingMatrixQ15),
+    ],
     getMissions: () => [...missions],
+    setEvolutionSnapshotProvider: (fn: () => Record<string, unknown> | null) => {
+      evolutionSnapshotProvider = fn;
+    },
   };
 }

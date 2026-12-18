@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { LocalResearchFilesBar } from './research/LocalResearchFilesBar';
+import { isSafeHttpUrl } from '../lib/safeUrl';
 import {
   ArrowRight,
   ArrowUp,
@@ -2232,25 +2233,36 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
                     <p className="text-xs text-[#7D8291]">Citations will populate as synthesis completes.</p>
                   ) : (
                     <div className="space-y-1.5">
-                      {activeReportCitations.map((c, idx) => (
-                        <a
-                          key={`${c.url}_${idx}`}
-                          href={c.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="block rounded-lg border border-white/[0.06] bg-[#161922] px-2.5 py-2 transition-colors hover:border-white/[0.18]"
-                        >
-                          <div className="flex items-start justify-between gap-1.5">
+                      {activeReportCitations.map((c, idx) =>
+                        isSafeHttpUrl(c.url) ? (
+                          <a
+                            key={`${c.url}_${idx}`}
+                            href={c.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="block rounded-lg border border-white/[0.06] bg-[#161922] px-2.5 py-2 transition-colors hover:border-white/[0.18]"
+                          >
+                            <div className="flex items-start justify-between gap-1.5">
+                              <span className="line-clamp-2 text-[11.5px] font-medium text-[#E4E6EE]">
+                                {idx + 1}. {c.title}
+                              </span>
+                              <ExternalLink className="mt-0.5 h-3 w-3 shrink-0 text-[#8C919F]" />
+                            </div>
+                            <div className="mt-0.5 truncate font-mono text-[10px] text-[#7D8291]">
+                              {safeParseCitationDomain(c.url)}
+                            </div>
+                          </a>
+                        ) : (
+                          <div
+                            key={`${c.url}_${idx}`}
+                            className="block rounded-lg border border-white/[0.06] bg-[#161922] px-2.5 py-2"
+                          >
                             <span className="line-clamp-2 text-[11.5px] font-medium text-[#E4E6EE]">
                               {idx + 1}. {c.title}
                             </span>
-                            <ExternalLink className="mt-0.5 h-3 w-3 shrink-0 text-[#8C919F]" />
                           </div>
-                          <div className="mt-0.5 truncate font-mono text-[10px] text-[#7D8291]">
-                            {safeParseCitationDomain(c.url)}
-                          </div>
-                        </a>
-                      ))}
+                        ),
+                      )}
                     </div>
                   )}
                 </div>
@@ -3552,7 +3564,7 @@ export const KnowledgeStudioView: React.FC<KnowledgeStudioViewProps> = ({
                                     {meta.label}
                                   </span>
                                   <span aria-hidden="true" className="text-[#5F6575]">·</span>
-                                  {claim.sourceUrl ? (
+                                  {isSafeHttpUrl(claim.sourceUrl) ? (
                                     <a
                                       href={claim.sourceUrl}
                                       target="_blank"

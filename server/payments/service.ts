@@ -16,6 +16,7 @@
  * create and changes nothing.
  */
 import crypto from 'crypto';
+import { timingSafeEqualStrings } from '../security.ts';
 import {
   feeSplit,
   PLATFORM_FEE_BPS,
@@ -709,7 +710,10 @@ export function createPaymentsService(deps: PaymentsDeps) {
     if (!kernels) throw new PaymentError('Kernels are unavailable.', 503);
     const k = await kernels.get(kernelId);
     if (!k || k.status !== 'solved') throw new PaymentError('No solved kernel with that id.', 404);
-    const bySecret = Boolean(k.claimSecretHash && claimSecret && sha256(claimSecret) === k.claimSecretHash);
+    const computedHash = claimSecret ? sha256(claimSecret) : '';
+    const bySecret = Boolean(
+      k.claimSecretHash && timingSafeEqualStrings(computedHash, k.claimSecretHash),
+    );
     if (k.solverUid && k.solverUid !== uid) throw new PaymentError('Another account already claimed this bounty.', 403);
     if (!k.solverUid) {
       if (!bySecret) throw new PaymentError('Only the solver can claim this bounty.', 403);

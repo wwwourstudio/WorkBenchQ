@@ -1002,7 +1002,7 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
           </>
         }
         footer={
-          <div className="grid w-full grid-cols-2 gap-3 sm:grid-cols-4">
+          <div className="grid w-full grid-cols-2 items-stretch gap-2.5 sm:grid-cols-4">
             <button
               type="button"
               onClick={() => {
@@ -1010,37 +1010,42 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
                 setOpenTelemetryFutures(true);
                 setTelemetryMode('savings');
               }}
-              className="group min-w-0 rounded-lg px-1 py-0.5 text-left transition-colors hover:bg-white/[0.03]"
+              className="group flex h-full min-h-[74px] min-w-0 flex-col justify-between rounded-xl border border-white/[0.07] bg-[#0E1016]/75 px-3 py-2.5 text-left transition-colors hover:border-[#ff4d00]/40 hover:bg-white/[0.04]"
             >
-              <div className="text-[10px] font-mono uppercase tracking-[0.14em] text-[#8E98B0] group-hover:text-white">
+              <div className="text-[10px] font-mono uppercase tracking-[0.12em] text-[#8E98B0] group-hover:text-white">
                 QPU Compute Saved
               </div>
-              <div className="mt-1 font-mono text-sm font-semibold tabular-nums text-emerald-400">
+              <div className="mt-1 font-mono text-base font-semibold tabular-nums text-emerald-400">
                 {latestReport ? `${latestReport.savingsPct.toFixed(1)}%` : '—'}
-                <span className="ml-1.5 text-[11px] font-normal text-[#8E98B0]">
-                  {readbackSavedPct > 0 ? `−${readbackSavedPct}% IO` : 'prefix'}
-                </span>
+              </div>
+              <div className="truncate font-mono text-[10.5px] text-[#7E89A1] tabular-nums">
+                {readbackSavedPct > 0 ? `−${readbackSavedPct}% compacted IO` : 'prefix stream'}
               </div>
             </button>
 
             <button
               type="button"
               onClick={() => setStatusFilter((prev) => (prev === 'divergent' ? 'all' : 'divergent'))}
-              className="group min-w-0 rounded-lg px-1 py-0.5 text-left transition-colors hover:bg-white/[0.03]"
+              className={`group flex h-full min-h-[74px] min-w-0 flex-col justify-between rounded-xl border px-3 py-2.5 text-left transition-colors ${
+                statusFilter === 'divergent'
+                  ? 'border-[#ff4d00]/55 bg-[#ff4d00]/10'
+                  : 'border-white/[0.07] bg-[#0E1016]/75 hover:border-[#ff4d00]/40 hover:bg-white/[0.04]'
+              }`}
             >
-              <div className="flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-[0.14em] text-[#8E98B0] group-hover:text-white">
-                <span>Divergent Tiles</span>
+              <div className="flex items-center justify-between gap-1 text-[10px] font-mono uppercase tracking-[0.12em] text-[#8E98B0] group-hover:text-white">
+                <span className="truncate">Divergent Tiles</span>
                 {statusFilter === 'divergent' && (
-                  <span className="text-[#ff6e30]">· Filtered</span>
+                  <span className="shrink-0 text-[#ff6e30]">Active</span>
                 )}
               </div>
-              <div className="mt-1 font-mono text-sm font-semibold tabular-nums text-white">
+              <div className="mt-1 font-mono text-base font-semibold tabular-nums text-white">
                 <span className={statusCounts.divergent > 0 ? 'text-[#ff6e30]' : 'text-white'}>
                   {statusCounts.divergent}
                 </span>
-                <span className="text-[11px] font-normal text-[#8E98B0]">
-                  {' '}/ {tileCount} · RMSE {latestReport ? latestReport.rmseQ15.toFixed(1) : '0.0'}
-                </span>
+                <span className="text-xs font-normal text-[#8E98B0]"> / {tileCount}</span>
+              </div>
+              <div className="truncate font-mono text-[10.5px] text-[#7E89A1] tabular-nums">
+                RMSE {latestReport ? latestReport.rmseQ15.toFixed(1) : '0.0'} Q15 · ε={envelope.epsQ15}
               </div>
             </button>
 
@@ -1050,16 +1055,16 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
                 setStudioMode('live');
                 setOpenSurprisePanel(true);
               }}
-              className="group min-w-0 rounded-lg px-1 py-0.5 text-left transition-colors hover:bg-white/[0.03]"
+              className="group flex h-full min-h-[74px] min-w-0 flex-col justify-between rounded-xl border border-white/[0.07] bg-[#0E1016]/75 px-3 py-2.5 text-left transition-colors hover:border-sky-400/40 hover:bg-white/[0.04]"
             >
-              <div className="text-[10px] font-mono uppercase tracking-[0.14em] text-[#8E98B0] group-hover:text-white">
+              <div className="text-[10px] font-mono uppercase tracking-[0.12em] text-[#8E98B0] group-hover:text-white">
                 Spacetime Flatness
               </div>
-              <div className="mt-1 font-mono text-sm font-semibold tabular-nums text-white">
+              <div className="mt-1 font-mono text-base font-semibold tabular-nums text-white">
                 {(reggeSnapshot.flatnessPct ?? 0).toFixed(0)}% flat
-                <span className="ml-1.5 text-[11px] font-normal text-[#8E98B0]">
-                  {blackHoleLinks.length} bridges
-                </span>
+              </div>
+              <div className="truncate font-mono text-[10.5px] text-[#7E89A1] tabular-nums">
+                {blackHoleLinks.length} ER=EPR bridges · R̄ {reggeSnapshot.meanRicciScalar.toFixed(2)}
               </div>
             </button>
 
@@ -1069,16 +1074,16 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
                 setStudioMode('hilbert_bounds');
                 setOpenHilbertPanel(true);
               }}
-              className="group min-w-0 rounded-lg px-1 py-0.5 text-left transition-colors hover:bg-white/[0.03]"
+              className="group flex h-full min-h-[74px] min-w-0 flex-col justify-between rounded-xl border border-white/[0.07] bg-[#0E1016]/75 px-3 py-2.5 text-left transition-colors hover:border-emerald-400/40 hover:bg-white/[0.04]"
             >
-              <div className="text-[10px] font-mono uppercase tracking-[0.14em] text-[#8E98B0] group-hover:text-white">
+              <div className="text-[10px] font-mono uppercase tracking-[0.12em] text-[#8E98B0] group-hover:text-white">
                 Hilbert &amp; Scale
               </div>
-              <div className="mt-1 font-mono text-sm font-semibold tabular-nums text-white">
+              <div className="mt-1 font-mono text-base font-semibold tabular-nums text-white">
                 {stitchedPlan.globalFidelityPct.toFixed(1)}%
-                <span className="ml-1.5 text-[11px] font-normal text-[#8E98B0]">
-                  {effectiveQubits.toLocaleString()}Q · χ={hilbertConfig.bondChi}
-                </span>
+              </div>
+              <div className="truncate font-mono text-[10.5px] text-[#7E89A1] tabular-nums">
+                {effectiveQubits.toLocaleString()}Q modeled · K={hilbertConfig.partitionCount} · χ={hilbertConfig.bondChi}
               </div>
             </button>
           </div>
@@ -1404,10 +1409,10 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
       />
 
       {/* ===================================================================== */}
-      {/* 4D OPTICAL CONSTELLATION STAGE + 3-MODE INSPECTOR RAIL                */}
+      {/* 4D OPTICAL CONSTELLATION STAGE + EQUAL-HEIGHT 3-MODE INSPECTOR RAIL   */}
       {/* ===================================================================== */}
       <div
-        className={`grid grid-cols-1 items-start gap-4 ${
+        className={`grid grid-cols-1 items-stretch gap-4 ${
           theaterMode ? 'lg:grid-cols-1' : 'lg:grid-cols-12'
         }`}
       >
@@ -1415,7 +1420,7 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
         <section
           aria-label="4D quantum constellation viewport"
           className={`wb-market-card wb-lattice-glass flex flex-col overflow-hidden ${
-            theaterMode ? 'lg:col-span-1' : 'lg:col-span-8'
+            theaterMode ? 'lg:col-span-1 lg:h-[680px]' : 'lg:col-span-8 lg:h-[700px]'
           }`}
         >
           {/* Single-Row Optical Stage Control Bar */}
@@ -1550,8 +1555,9 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
           <MobileVisualizerFrame
             title="Lattice"
             subtitle={`Tick ${tick} · ${tileCount} tiles · ${activeModalityMeta.label}`}
-            previewHeightClass="h-[270px]"
-            className="flex-1 bg-[#0D0F14]"
+            previewHeightClass="h-[300px]"
+            fillHeight
+            className="bg-[#0D0F14]"
             fullscreenControls={
               <div className="flex items-center gap-1">
                 <button
@@ -1607,16 +1613,12 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
               externalRicciOverlay={ricciOverlay}
               stitchedPlan={stitchedPlan}
               showSchmidtSeams={showSchmidtSeams}
-              heightClass={
-                theaterMode
-                  ? 'h-full md:h-[64vh] md:min-h-[460px]'
-                  : 'h-full md:h-[500px] lg:h-[580px]'
-              }
+              heightClass="h-full min-h-[300px] lg:min-h-0"
             />
           </MobileVisualizerFrame>
 
           {/* 4D Causal Time-Scrub + Unified Stage Footer */}
-          <div className="border-t border-white/[0.08] bg-[#101218]/95">
+          <div className="mt-auto shrink-0 border-t border-white/[0.08] bg-[#101218]/95">
             {frameHistory.length > 1 && (
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] px-3 py-1.5 font-mono text-[10px] text-[#9BA1B0] sm:px-4">
                 <div className="flex items-center gap-2">
@@ -1839,11 +1841,11 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
           </div>
         </section>
 
-        {/* Streamlined 3-Mode Precision Inspector Rail */}
+        {/* Streamlined Equal-Height 3-Mode Precision Inspector Rail */}
         <aside
           aria-label="Viewport 3-mode inspector rail"
           className={`wb-cart-glass relative flex flex-col overflow-hidden rounded-2xl ${
-            theaterMode ? 'lg:col-span-1 lg:max-h-[580px]' : 'lg:sticky lg:top-4 lg:col-span-4 lg:h-[710px]'
+            theaterMode ? 'lg:col-span-1 lg:h-[560px]' : 'lg:col-span-4 lg:h-[700px]'
           }`}
         >
           <div
@@ -2641,7 +2643,340 @@ export const ViewportView: React.FC<ViewportViewProps> = ({
               />
             )}
           </div>
+
+          {/* Pinned Equal-Height Rail Action Footer */}
+          <div className="mt-auto flex shrink-0 items-center justify-between gap-2 border-t border-white/[0.08] bg-[#0E1016]/95 px-3 py-2.5">
+            <button
+              type="button"
+              onClick={handleSendStitchedToCompiler}
+              className="inline-flex h-8 flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#ff4d00] px-3 text-[11.5px] font-semibold text-white whitespace-nowrap transition-colors hover:bg-[#ff621f]"
+            >
+              <Scissors className="h-3.5 w-3.5 shrink-0" />
+              <span>Cut &amp; Compile ({stitchedPlan.partitions.length})</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleSyncStitchedToMesh}
+              className="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border border-white/[0.12] bg-[#161923] px-2.5 text-[11px] font-medium text-[#DCE2EE] whitespace-nowrap transition-colors hover:border-emerald-400/50 hover:text-white"
+            >
+              <Network className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
+              <span>Mesh</span>
+            </button>
+            {onNavigateTab && (
+              <button
+                type="button"
+                onClick={() => onNavigateTab('audit')}
+                className="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border border-white/[0.12] bg-[#161923] px-2.5 text-[11px] font-medium text-[#DCE2EE] whitespace-nowrap transition-colors hover:border-[#ff4d00]/50 hover:text-white"
+              >
+                <ShieldCheck className="h-3.5 w-3.5 text-[#ff6e30] shrink-0" />
+                <span>Proofs</span>
+              </button>
+            )}
+          </div>
         </aside>
+      </div>
+
+      {/* ===================================================================== */}
+      {/* EQUAL-HEIGHT 3-COLUMN ANALYTICAL & VERIFICATION DECK                  */}
+      {/* ===================================================================== */}
+      <div className="grid grid-cols-1 items-stretch gap-4 xl:grid-cols-3">
+        {/* Column 1: Live Pipeline Telemetry */}
+        <section
+          aria-label="Lattice pipeline telemetry"
+          className="flex h-full min-h-[320px] flex-col justify-between rounded-2xl border border-white/[0.08] bg-[#13151A]/95 p-4"
+        >
+          <div className="flex flex-1 flex-col">
+            <WebGpuTelemetryGraph
+              compact
+              title="Pipeline Telemetry"
+              subtitle={
+                latestReport
+                  ? `${latestReport.totalTiles} tiles · ${(latestReport.executionUs / 1000).toFixed(2)} ms · ${latestReport.readbackBytes} B`
+                  : 'Awaiting frames'
+              }
+              ticks={telemetryTicks}
+              series={telemetrySeries}
+              yUnit={
+                telemetryMode === 'savings' ? '%' : telemetryMode === 'latency' ? 'ms' : 'KB'
+              }
+              fixedYDomain={telemetryMode === 'savings' ? [0, 100] : undefined}
+              height={168}
+              defaultSmoothingMode="ema"
+              defaultSmoothingStrength={0.62}
+              headerRight={
+                <div className="inline-flex items-center rounded-md border border-white/[0.08] bg-[#0E1016] p-0.5 font-mono text-[10px]">
+                  {(['savings', 'latency', 'bandwidth'] as const).map((tm) => (
+                    <button
+                      key={tm}
+                      type="button"
+                      onClick={() => setTelemetryMode(tm)}
+                      className={`rounded px-2 py-0.5 transition-colors whitespace-nowrap ${
+                        telemetryMode === tm
+                          ? 'bg-[#ff4d00] font-semibold text-white'
+                          : 'text-[#8E98B0] hover:text-white'
+                      }`}
+                    >
+                      {tm === 'savings' ? 'Save' : tm === 'latency' ? 'Lat' : 'IO'}
+                    </button>
+                  ))}
+                </div>
+              }
+            />
+          </div>
+
+          <div className="mt-4 grid grid-cols-3 items-stretch gap-2 border-t border-white/[0.07] pt-3 font-mono tabular-nums">
+            <div className="flex h-full flex-col justify-between rounded-lg border border-white/[0.06] bg-[#0E1016]/85 px-2.5 py-2">
+              <span className="text-[9.5px] text-[#7E89A1]">QPU Saved</span>
+              <span className="mt-0.5 text-xs font-semibold text-emerald-400">
+                {latestReport ? `${latestReport.savingsPct.toFixed(1)}%` : '—'}
+              </span>
+            </div>
+            <div className="flex h-full flex-col justify-between rounded-lg border border-white/[0.06] bg-[#0E1016]/85 px-2.5 py-2">
+              <span className="text-[9.5px] text-[#7E89A1]">Dispatch</span>
+              <span className="mt-0.5 text-xs font-semibold text-white">
+                {latestReport ? `${(latestReport.executionUs / 1000).toFixed(2)} ms` : '—'}
+              </span>
+            </div>
+            <div className="flex h-full flex-col justify-between rounded-lg border border-white/[0.06] bg-[#0E1016]/85 px-2.5 py-2">
+              <span className="text-[9.5px] text-[#7E89A1]">IO Saved</span>
+              <span className="mt-0.5 text-xs font-semibold text-sky-300">
+                {readbackSavedPct}%
+              </span>
+            </div>
+          </div>
+        </section>
+
+        {/* Column 2: Syndrome Futures & Speculative Commits */}
+        <section
+          aria-label="Syndrome futures and rollback telemetry"
+          className="flex h-full min-h-[320px] flex-col justify-between rounded-2xl border border-white/[0.08] bg-[#13151A]/95 p-4"
+        >
+          <div className="flex flex-1 flex-col space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <h3 className="flex items-center gap-1.5 font-display text-sm font-semibold text-white">
+                  <GitBranch className="h-4 w-4 text-emerald-400 shrink-0" />
+                  <span className="truncate">Syndrome Futures</span>
+                </h3>
+                <p className="font-mono text-[10.5px] text-[#8E98B0] tabular-nums">
+                  {latestReport
+                    ? `${latestReport.branches.length} branches · ${latestReport.rollbackCount} rollbacks`
+                    : 'Speculative QEC branch commits'}
+                </p>
+              </div>
+              {statusCounts.rolled_back > 0 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setStatusFilter((cur) => (cur === 'rolled_back' ? 'all' : 'rolled_back'))
+                  }
+                  className={`shrink-0 rounded-md border px-2 py-1 font-mono text-[10px] whitespace-nowrap transition-colors ${
+                    statusFilter === 'rolled_back'
+                      ? 'border-rose-400/60 bg-rose-500/20 text-rose-200'
+                      : 'border-rose-400/30 bg-rose-500/10 text-rose-300 hover:bg-rose-500/15'
+                  }`}
+                >
+                  Filter {statusCounts.rolled_back} rollbacks
+                </button>
+              )}
+            </div>
+
+            {latestReport && latestReport.branches.length > 0 ? (
+              <div className="flex-1 space-y-2 overflow-y-auto pr-0.5">
+                {latestReport.branches.slice(0, 5).map((br, idx) => {
+                  const pct = Math.min(100, Math.round((br.probabilityQ15 / 32768) * 100));
+                  const isHovered = hoveredBranchIdx === idx;
+                  return (
+                    <div
+                      key={br.branchId}
+                      onMouseEnter={() => setHoveredBranchIdx(idx)}
+                      onMouseLeave={() => setHoveredBranchIdx(null)}
+                      className={`rounded-lg border px-3 py-2 transition-colors ${
+                        br.committed
+                          ? 'border-emerald-500/35 bg-emerald-500/[0.07]'
+                          : isHovered
+                            ? 'border-white/20 bg-[#1A1D27]'
+                            : 'border-white/[0.07] bg-[#0E1016]/85'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2 font-mono text-[11px] tabular-nums">
+                        <span className="truncate font-medium text-white">
+                          B{br.branchId} · {br.syndromePattern}
+                        </span>
+                        <div className="flex shrink-0 items-center gap-2">
+                          <span className="text-[#9AA4BA]">{pct}%</span>
+                          <span
+                            className={
+                              br.committed
+                                ? 'font-semibold text-emerald-400'
+                                : br.rolledBack
+                                  ? 'text-rose-400'
+                                  : 'text-[#758099]'
+                            }
+                          >
+                            {br.committed ? 'Commit' : br.rolledBack ? 'Rollback' : 'Pruned'}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-white/[0.06]">
+                        <div
+                          className={
+                            br.committed
+                              ? 'h-full bg-emerald-400'
+                              : br.rolledBack
+                                ? 'h-full bg-rose-400'
+                                : 'h-full bg-slate-500'
+                          }
+                          style={{ width: `${Math.max(4, pct)}%` }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="flex flex-1 items-center justify-center rounded-xl border border-white/[0.06] bg-[#0E1016]/75 px-4 py-6 text-center text-xs text-[#8E98B0]">
+                Press Live or Step to evaluate speculative syndrome futures.
+              </div>
+            )}
+          </div>
+
+          <div className="mt-4 flex items-center justify-between gap-2 border-t border-white/[0.07] pt-3 font-mono text-[10.5px] tabular-nums text-[#8E98B0]">
+            <span>
+              ε={envelope.epsQ15} · Δ≤{envelope.maxDeltaQ15} · R={envelope.maxResyncTicks}t
+            </span>
+            {onNavigateTab && (
+              <button
+                type="button"
+                onClick={() => onNavigateTab('audit')}
+                className="inline-flex items-center gap-1 text-[#ff6e30] hover:text-[#ff8a4c] whitespace-nowrap"
+              >
+                <span>Verify Q15 Proofs</span>
+              </button>
+            )}
+          </div>
+        </section>
+
+        {/* Column 3: Spacetime Geometry & Hilbert Stitch Health */}
+        <section
+          aria-label="Spacetime geometry and Hilbert stitch status"
+          className="flex h-full min-h-[320px] flex-col justify-between rounded-2xl border border-white/[0.08] bg-[#13151A]/95 p-4"
+        >
+          <div className="flex flex-1 flex-col space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <h3 className="flex items-center gap-1.5 font-display text-sm font-semibold text-white">
+                  <Activity className="h-4 w-4 text-sky-400 shrink-0" />
+                  <span className="truncate">Spacetime &amp; Hilbert Seam</span>
+                </h3>
+                <p className="font-mono text-[10.5px] text-[#8E98B0] tabular-nums">
+                  Axis {stitchedPlan.config.axis.toUpperCase()} · K={hilbertConfig.partitionCount} · χ={hilbertConfig.bondChi}
+                </p>
+              </div>
+              <span
+                className={`shrink-0 font-mono text-[10.5px] font-medium ${
+                  erEprCheck.passed ? 'text-emerald-400' : 'text-amber-300'
+                }`}
+              >
+                {erEprCheck.passed ? '● ER=EPR Nominal' : '▲ Check Drift'}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 items-stretch gap-2 font-mono tabular-nums">
+              <div className="flex h-full flex-col justify-between rounded-lg border border-white/[0.06] bg-[#0E1016]/85 px-3 py-2">
+                <span className="text-[9.5px] text-[#7E89A1]">Regge Flatness</span>
+                <span className="mt-1 text-sm font-semibold text-white">
+                  {(reggeSnapshot.flatnessPct ?? 0).toFixed(1)}%
+                </span>
+              </div>
+              <div className="flex h-full flex-col justify-between rounded-lg border border-white/[0.06] bg-[#0E1016]/85 px-3 py-2">
+                <span className="text-[9.5px] text-[#7E89A1]">Hilbert Fidelity</span>
+                <span className="mt-1 text-sm font-semibold text-emerald-400">
+                  {stitchedPlan.globalFidelityPct.toFixed(1)}%
+                </span>
+              </div>
+              <div className="flex h-full flex-col justify-between rounded-lg border border-white/[0.06] bg-[#0E1016]/85 px-3 py-2">
+                <span className="text-[9.5px] text-[#7E89A1]">Mean Entropy S_vN</span>
+                <span className="mt-1 text-sm font-semibold text-sky-300">
+                  {stitchedPlan.meanEntropyBits.toFixed(2)} bits
+                </span>
+              </div>
+              <div className="flex h-full flex-col justify-between rounded-lg border border-white/[0.06] bg-[#0E1016]/85 px-3 py-2">
+                <span className="text-[9.5px] text-[#7E89A1]">Sampling γ²</span>
+                <span className="mt-1 text-sm font-semibold text-[#ff7a3d]">
+                  {stitchedPlan.totalSamplingOverhead.toFixed(2)}×
+                </span>
+              </div>
+            </div>
+
+            {stitchedPlan.seams[0] && (
+              <div className="rounded-lg border border-white/[0.06] bg-[#0E1016]/85 px-3 py-2 space-y-1.5">
+                <div className="flex items-center justify-between font-mono text-[10px] text-[#8E98B0] tabular-nums">
+                  <span>Primary Schmidt Spectrum (H_0 ↔ H_1)</span>
+                  <span className="text-emerald-300">{stitchedPlan.seams[0].seamFidelityPct.toFixed(1)}%</span>
+                </div>
+                <div className="flex h-5 items-end gap-1">
+                  {stitchedPlan.seams[0].schmidtValues.map((lam, idx) => (
+                    <div
+                      key={idx}
+                      title={`λ_${idx + 1} = ${lam}`}
+                      className="flex-1 rounded-t bg-gradient-to-t from-emerald-500/45 to-[#ff6e30]/85"
+                      style={{ height: `${Math.max(14, Math.round(lam * 100))}%` }}
+                    />
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.07] pt-3">
+            <div className="flex items-center gap-1.5 font-mono text-[10.5px]">
+              <button
+                type="button"
+                onClick={() => setRicciOverlay((v) => !v)}
+                className={`rounded-md border px-2 py-1 transition-colors ${
+                  ricciOverlay
+                    ? 'border-[#ff4d00]/55 bg-[#ff4d00]/18 text-[#ff8a4c]'
+                    : 'border-white/[0.09] bg-[#0E1016] text-[#9AA4BA] hover:text-white'
+                }`}
+              >
+                Ricci
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowBlackHoleLinks((v) => !v)}
+                className={`rounded-md border px-2 py-1 transition-colors ${
+                  showBlackHoleLinks
+                    ? 'border-sky-400/50 bg-sky-500/15 text-sky-200'
+                    : 'border-white/[0.09] bg-[#0E1016] text-[#9AA4BA] hover:text-white'
+                }`}
+              >
+                ER=EPR
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowSchmidtSeams((v) => !v)}
+                className={`rounded-md border px-2 py-1 transition-colors ${
+                  showSchmidtSeams
+                    ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-300'
+                    : 'border-white/[0.09] bg-[#0E1016] text-[#9AA4BA] hover:text-white'
+                }`}
+              >
+                Seams
+              </button>
+            </div>
+
+            <button
+              type="button"
+              disabled={stitchCertLoading}
+              onClick={() => void handleCertifyStitchOnServer()}
+              className="inline-flex items-center gap-1.5 rounded-md border border-white/[0.12] bg-[#181B24] px-2.5 py-1 font-mono text-[10.5px] font-medium text-[#DCE2EE] whitespace-nowrap transition-colors hover:border-[#ff4d00]/50 hover:text-white disabled:opacity-60"
+            >
+              <ShieldCheck className="h-3 w-3 text-[#ff6e30]" />
+              <span>{stitchCertLoading ? 'Certifying…' : 'Certify Stitch'}</span>
+            </button>
+          </div>
+        </section>
       </div>
     </div>
   );

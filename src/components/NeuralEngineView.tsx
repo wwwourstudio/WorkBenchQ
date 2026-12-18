@@ -244,20 +244,8 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
     [],
   );
   const [qirModalOpen, setQirModalOpen] = useState(false);
-  const [guideOpen, setGuideOpen] = useState<boolean>(() => {
-    try {
-      return window.localStorage.getItem(NEURAL_GUIDE_STORAGE_KEY) === 'open';
-    } catch {
-      return false;
-    }
-  });
-  const toggleGuide = (next: boolean) => {
-    setGuideOpen(next);
-    try {
-      window.localStorage.setItem(NEURAL_GUIDE_STORAGE_KEY, next ? 'open' : 'closed');
-    } catch {
-      // ignore storage restriction
-    }
+  const openSharedGuide = () => {
+    window.dispatchEvent(new CustomEvent('wb:open-guide', { detail: { section: 'neural' } }));
   };
   const [freeWillBusy, setFreeWillBusy] = useState(false);
   const [freeWillStatusMsg, setFreeWillStatusMsg] = useState<{ tone: Tone; text: string } | null>(null);
@@ -532,13 +520,8 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
           <>
             <button
               type="button"
-              onClick={() => toggleGuide(!guideOpen)}
-              aria-expanded={guideOpen}
-              className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium whitespace-nowrap transition-colors ${
-                guideOpen
-                  ? 'border-[#ff4d00]/50 bg-[#ff4d00]/12 text-white'
-                  : 'border-white/[0.1] bg-[#181B23] text-[#D6DAE6] hover:border-white/20 hover:bg-[#1E222D] hover:text-white'
-              }`}
+              onClick={openSharedGuide}
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#181B23] px-2.5 text-xs font-medium text-[#D6DAE6] whitespace-nowrap transition-colors hover:border-white/20 hover:bg-[#1E222D] hover:text-white"
             >
               <HelpCircle className="h-3.5 w-3.5 text-[#ff6e30]" />
               <span>Guide</span>
@@ -675,98 +658,7 @@ export const NeuralEngineView: React.FC<NeuralEngineViewProps> = ({
         }
       />
 
-      {/* Compact Glassmorphic Expandable Workflow Guide (matches Proofs & Releases) */}
-      <section
-        aria-label="Neural Engine workflow guide"
-        className={`wb-guide-glass ${guideOpen ? 'wb-guide-glass--expanded' : ''}`}
-      >
-        <div aria-hidden="true" className="wb-guide-blur-a" />
-        <div aria-hidden="true" className="wb-guide-blur-b" />
-
-        <button
-          type="button"
-          onClick={() => toggleGuide(!guideOpen)}
-          aria-expanded={guideOpen}
-          className="relative z-10 flex w-full items-center justify-between gap-3 px-4 py-2.5 text-left transition-colors hover:bg-white/[0.02]"
-        >
-          <div className="flex min-w-0 items-center gap-2.5">
-            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-[#ff4d00]/35 bg-[#ff4d00]/15 text-[#ff6e30]">
-              <BookOpen className="h-3.5 w-3.5" />
-            </span>
-            <span className="truncate font-display text-xs font-semibold text-white sm:text-[13px]">
-              How to use Neural Engine
-            </span>
-            <span className="hidden truncate font-mono text-[11px] text-[#8E95A6] md:inline">
-              · 4-step workflow &amp; quick recipes
-            </span>
-          </div>
-
-          <span className="inline-flex shrink-0 items-center gap-1.5 font-mono text-[11px] text-[#B6BCCB]">
-            <span className="hidden sm:inline">{guideOpen ? 'Collapse' : 'Expand'}</span>
-            <ChevronDown
-              className={`h-3.5 w-3.5 text-[#ff6e30] transition-transform duration-200 ${
-                guideOpen ? 'rotate-180' : ''
-              }`}
-            />
-          </span>
-        </button>
-
-        <div className={`wb-guide-collapse relative z-10 ${guideOpen ? 'wb-guide-collapse--open' : ''}`}>
-          <div>
-            <div className="space-y-3 border-t border-white/[0.08] px-4 pb-3.5 pt-3">
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-4">
-                <button
-                  type="button"
-                  onClick={() => setActiveWorkspace('train')}
-                  className="group flex items-start gap-2.5 rounded-lg border border-white/[0.07] bg-[#0B0D13]/75 px-3 py-2 text-left transition-colors hover:border-[#ff4d00]/40 hover:bg-[#131620]"
-                >
-                  <span className="font-mono text-[11px] font-semibold text-[#ff6e30] tabular-nums">01</span>
-                  <div className="min-w-0">
-                    <div className="text-xs font-semibold text-white">Train Flywheel</div>
-                    <div className="truncate text-[11px] text-[#8E95A6]">Evolve &amp; promote Q15 weights across 6 domains.</div>
-                  </div>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setActiveWorkspace('world_model')}
-                  className="group flex items-start gap-2.5 rounded-lg border border-white/[0.07] bg-[#0B0D13]/75 px-3 py-2 text-left transition-colors hover:border-cyan-400/40 hover:bg-[#131620]"
-                >
-                  <span className="font-mono text-[11px] font-semibold text-cyan-300 tabular-nums">02</span>
-                  <div className="min-w-0">
-                    <div className="text-xs font-semibold text-white">World Model</div>
-                    <div className="truncate text-[11px] text-[#8E95A6]">Step latent JEPA rollouts &amp; VICReg checks.</div>
-                  </div>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setActiveWorkspace('kernels')}
-                  className="group flex items-start gap-2.5 rounded-lg border border-white/[0.07] bg-[#0B0D13]/75 px-3 py-2 text-left transition-colors hover:border-emerald-400/40 hover:bg-[#131620]"
-                >
-                  <span className="font-mono text-[11px] font-semibold text-emerald-400 tabular-nums">03</span>
-                  <div className="min-w-0">
-                    <div className="text-xs font-semibold text-white">GPU Kernels</div>
-                    <div className="truncate text-[11px] text-[#8E95A6]">Stream compaction &amp; tiled WGSL contraction.</div>
-                  </div>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setActiveWorkspace('guardrails')}
-                  className="group flex items-start gap-2.5 rounded-lg border border-white/[0.07] bg-[#0B0D13]/75 px-3 py-2 text-left transition-colors hover:border-white/25 hover:bg-[#131620]"
-                >
-                  <span className="font-mono text-[11px] font-semibold text-[#D4D4DC] tabular-nums">04</span>
-                  <div className="min-w-0">
-                    <div className="text-xs font-semibold text-white">Guardrails &amp; Sim</div>
-                    <div className="truncate text-[11px] text-[#8E95A6]">Run solved kernel regressions &amp; route circuits.</div>
-                  </div>
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
+      {/* Shared guide is now unified in SharedWorkspaceGuideModal (opened via Guide button or top workflow bar) */}
 
       <div role="tabpanel" id="neural-tabpanel" aria-labelledby={`neural-tab-${activeWorkspace}`}>
         {/* ================================================================= */}

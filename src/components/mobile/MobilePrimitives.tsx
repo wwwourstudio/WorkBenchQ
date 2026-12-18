@@ -176,6 +176,8 @@ export interface MobileVisualizerFrameProps {
   previewHeightClass?: string;
   /** Optional compact control strip displayed in the fullscreen top bar. */
   fullscreenControls?: React.ReactNode;
+  /** When true, stretches to fill a fixed-height flex parent on md+ viewports. */
+  fillHeight?: boolean;
   children: React.ReactNode;
   className?: string;
 }
@@ -190,6 +192,7 @@ export const MobileVisualizerFrame: React.FC<MobileVisualizerFrameProps> = ({
   subtitle,
   previewHeightClass = 'h-[240px]',
   fullscreenControls,
+  fillHeight = false,
   children,
   className = '',
 }) => {
@@ -221,7 +224,7 @@ export const MobileVisualizerFrame: React.FC<MobileVisualizerFrameProps> = ({
       className={
         fullscreen
           ? 'wb-lightbox-backdrop fixed inset-0 z-[75] flex h-dvh w-screen flex-col pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]'
-          : `relative ${className}`
+          : `relative ${fillHeight ? 'flex min-h-0 flex-1 flex-col' : ''} ${className}`
       }
     >
       {/* Fullscreen Header Bar */}
@@ -257,7 +260,9 @@ export const MobileVisualizerFrame: React.FC<MobileVisualizerFrameProps> = ({
         className={
           fullscreen
             ? 'relative min-h-0 flex-1 overflow-auto p-2'
-            : `relative w-full ${previewHeightClass} overflow-hidden md:h-auto md:overflow-visible`
+            : fillHeight
+              ? `relative w-full ${previewHeightClass} overflow-hidden md:h-full md:min-h-0 md:flex-1`
+              : `relative w-full ${previewHeightClass} overflow-hidden md:h-auto md:overflow-visible`
         }
       >
         {children}

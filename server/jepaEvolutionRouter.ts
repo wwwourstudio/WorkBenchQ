@@ -1,4 +1,4 @@
-import { optionalFirebaseUser, requireFirebaseUser } from './firebaseAuth.ts';
+import { optionalFirebaseUser, requireFirebaseUser, requireVerifiedUserOrGuestSession } from './firebaseAuth.ts';
 import express from 'express';
 import type { NextFunction, Request, Response, Router } from 'express';
 import crypto from 'crypto';
@@ -501,6 +501,7 @@ export function createJepaEvolutionSubsystem(
 ): {
   telemetryMiddleware: express.RequestHandler;
   router: Router;
+  getSnapshot: () => BackendEvolutionSnapshot;
 } {
   const engine = new ServerJepaEvolutionEngine();
   const verifiedAuth = requireFirebaseUser({ requireVerifiedEmail: true });
@@ -558,6 +559,7 @@ export function createJepaEvolutionSubsystem(
       recentChangesCount: snapshot.recentChanges.length,
       evaluatedAtMs: snapshot.evaluatedAtMs,
     });
+    onBroadcast?.('jepa:telemetry', snapshot as unknown as Record<string, unknown>);
     res.setHeader('Cache-Control', 'no-store');
     res.json(snapshot);
   });
@@ -650,7 +652,7 @@ export function createJepaEvolutionSubsystem(
   });
 
   // Bidirectional frontend JEPA Function Bus <-> Backend Evolution Engine sync
-  router.post('/sync', readLimiter, optAuth, (req, res) => {
+  router.post('/sync', readLimiter, requireVerifiedUserOrGuestSession(), (req, res) => {
     const body = req.body as {
       activeModuleId?: unknown;
       totalInvocations?: unknown;
@@ -682,6 +684,7 @@ export function createJepaEvolutionSubsystem(
       syncDigestSha256: syncDigest,
       evaluatedAtMs: snapshot.evaluatedAtMs,
     });
+    onBroadcast?.('jepa:telemetry', snapshot as unknown as Record<string, unknown>);
     res.setHeader('Cache-Control', 'no-store');
     res.json({
       ok: true,
@@ -699,5 +702,5 @@ export function createJepaEvolutionSubsystem(
     });
   });
 
-  return { telemetryMiddleware, router };
+  return { telemetryMiddleware, router, getSnapshot: () => engine.getSnapshot() };
 }

@@ -29,6 +29,7 @@ import { createResearchRouter } from './server/researchRouter.ts';
 import { createOpenAiMathRouter } from './server/openAiMathRouter.ts';
 import {
   authenticateRequest,
+  getCallerOwnerKey,
   getFirebaseUser,
   isAdminUser,
   isVerifiedAccount,
@@ -171,6 +172,9 @@ async function startServer() {
       liveSse.broker.publish('jepa', eventType, payload);
     },
   );
+  liveSse.setEvolutionSnapshotProvider(
+    () => jepaEvolution.getSnapshot() as unknown as Record<string, unknown>,
+  );
   app.use(jepaEvolution.telemetryMiddleware);
 
   app.get('/api/health', (_req, res) => {
@@ -288,7 +292,7 @@ async function startServer() {
   app.post(
     '/api/lattice/stitch',
     evolutionReadLimiter,
-    optionalFirebaseUser({ requireVerifiedEmail: false }),
+    liveComputeAuth,
     (req, res) => {
     const body = req.body as {
       axis?: unknown;
@@ -427,9 +431,13 @@ async function startServer() {
       return;
     }
 
-    const livePlan = liveSse.getLatestMpcPlan();
+    const callerOwnerKey = getCallerOwnerKey(req, res);
+    const livePlan = liveSse.getLatestMpcPlan(callerOwnerKey);
     const liveFleet = computeLiveQpuFleetTelemetry(Date.now());
-    const verifiedMissionsCount = liveSse.getMissions().filter((m) => m.status === 'verified').length;
+    const verifiedMissionsCount = liveSse
+      .getMissions()
+      .filter((m) => m.status === 'verified' && (m.ownerKey === 'system' || (callerOwnerKey && m.ownerKey === callerOwnerKey)))
+      .length;
     const liveJepaContextLine = `[Live Server JEPA MPC] best=${livePlan.bestCandidate.id} (energyDrop=${livePlan.expectedEnergyDropPct}%, ibp=${livePlan.ibpVerified}, norm=${livePlan.couplingSpectralNormQ15}Q15) · topParetoQpu=${liveFleet.topParetoSystemId} · willowActive=${liveFleet.willowActiveCount} · verifiedAgentMissions=${verifiedMissionsCount}`;
     const safeTelemetry = `${
       typeof body?.telemetryContext === 'string' ? body.telemetryContext.slice(0, 2000) : ''

@@ -69,6 +69,11 @@ import {
 } from '../engine/wikiAgentArmyEngine';
 import { WikiAgentArmyPanel } from './WikiAgentArmyPanel';
 import { formatTimeAgo } from '../lib/format.ts';
+import {
+  buildExtractivePaperSummary,
+  generateLocalPaperSummary,
+  type PaperPlainSummary,
+} from '../engine/localPaperSummary';
 
 interface LeanWikiViewProps {
   papers: WikiPaperDoc[];
@@ -136,6 +141,8 @@ export const LeanWikiView: React.FC<LeanWikiViewProps> = ({
   const [expandedQaIds, setExpandedQaIds] = useState<Record<string, boolean>>({});
   const [showProofCode, setShowProofCode] = useState<boolean>(true);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [paperSummary, setPaperSummary] = useState<PaperPlainSummary | null>(null);
+  const [summarizingPaper, setSummarizingPaper] = useState<boolean>(false);
 
   // In-article user Q&A input
   const [articleQuestion, setArticleQuestion] = useState('');
@@ -1561,6 +1568,63 @@ export const LeanWikiView: React.FC<LeanWikiViewProps> = ({
 
                   {/* Lead Abstract */}
                   <p className="text-[15px] leading-[1.72] text-[#E2E5EE]">{activePaper.abstract}</p>
+
+                  {/* Clearly Separated Non-Formal Local Model Summary (Kept Apart from Formal Proof) */}
+                  {(() => {
+                    const effectiveSummary =
+                      paperSummary && paperSummary.paperId === activePaper.id
+                        ? paperSummary
+                        : buildExtractivePaperSummary({
+                            id: activePaper.id,
+                            title: activePaper.title,
+                            domain: activePaper.domain,
+                            summary: activePaper.abstract,
+                            theoremName: activePaper.theoremName,
+                            axioms: activePaper.axioms,
+                          });
+                    return (
+                      <aside
+                        aria-label="Plain-language local model summary (non-formal)"
+                        className="my-5 rounded-xl border border-amber-400/25 bg-amber-500/[0.05] px-4 py-3"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 text-[11.5px] font-mono text-amber-200">
+                            <Sparkles className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+                            <span>{effectiveSummary.sourceLabel}</span>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={summarizingPaper}
+                            onClick={() => {
+                              setSummarizingPaper(true);
+                              void generateLocalPaperSummary(
+                                {
+                                  id: activePaper.id,
+                                  title: activePaper.title,
+                                  domain: activePaper.domain,
+                                  summary: `${activePaper.abstract} ${activePaper.summaryPoints.join(' ')}`,
+                                  theoremName: activePaper.theoremName,
+                                  axioms: activePaper.axioms,
+                                },
+                                true,
+                              )
+                                .then((res) => setPaperSummary(res))
+                                .finally(() => setSummarizingPaper(false));
+                            }}
+                            className="rounded-md border border-amber-400/30 bg-black/25 px-2.5 py-1 font-mono text-[10.5px] text-amber-200 hover:border-amber-300 hover:text-white disabled:opacity-50"
+                          >
+                            {summarizingPaper ? 'Summarizing on device…' : 'Refresh Local Summary'}
+                          </button>
+                        </div>
+                        <p className="mt-2 text-[13.5px] leading-relaxed text-[#E7EAF2]">
+                          {effectiveSummary.text}
+                        </p>
+                        <p className="mt-2 border-t border-amber-400/15 pt-1.5 font-mono text-[10.5px] text-amber-200/75">
+                          {effectiveSummary.disclaimer} See Section 3 below for the formal Lean 4 artifact.
+                        </p>
+                      </aside>
+                    );
+                  })()}
 
                   {/* Wikipedia Table of Contents */}
                   <nav

@@ -225,9 +225,11 @@ const SSE_EVENT_TYPES = [
   'stream:connected',
   'jepa:plan',
   'jepa:evolution',
+  'jepa:telemetry',
   'jepa:freewill',
   'jepa:gym_synced',
   'mesh:telemetry',
+  'mesh:tile_executed',
   'mesh:willow_deployed',
   'mesh:willow',
   'mesh:heal',
@@ -238,6 +240,7 @@ const SSE_EVENT_TYPES = [
   'kernels:update',
   'market:book',
   'agents:mission',
+  'agents:jepa_selected',
   'compiler:batch',
   'audit:certified',
   'audit:monte_carlo',
@@ -317,21 +320,49 @@ class LiveSseClientManager {
     };
 
     if (raw.type === 'mesh:telemetry' && Array.isArray(raw.payload?.nodes)) {
+      const nodes = raw.payload.nodes as LiveQpuTelemetryNodeClient[];
+      const liveCount =
+        typeof raw.payload.liveNodeCount === 'number'
+          ? raw.payload.liveNodeCount
+          : nodes.filter((n) => n.dataSource === 'live').length;
+      const modeledCount =
+        typeof raw.payload.modeledNodeCount === 'number'
+          ? raw.payload.modeledNodeCount
+          : Math.max(0, nodes.length - liveCount);
       patch.qpuFleetTelemetry = {
-        nodes: raw.payload.nodes as LiveQpuTelemetryNodeClient[],
+        nodes,
         topParetoSystemId: String(raw.payload.topParetoSystemId ?? 'google_willow_105q'),
         willowActiveCount: Number(raw.payload.willowActiveCount ?? 2),
+        liveNodeCount: liveCount,
+        modeledNodeCount: modeledCount,
         generatedAtMs: raw.tsMs || Date.now(),
       };
     }
 
     if (raw.type === 'agents:mission' && raw.payload?.mission) {
-      const m = raw.payload.mission as LiveServerAgentMission;
-      const filtered = this.snap.agentMissions.filter((x) => x.id !== m.id);
-      patch.agentMissions = [m, ...filtered].slice(0, 40);
+      const partial = raw.payload.mission as Partial<LiveServerAgentMission>;
+      if (typeof partial.id === 'string') {
+        const existingIdx = this.snap.agentMissions.findIndex((x) => x.id === partial.id);
+        if (existingIdx >= 0) {
+          const merged: LiveServerAgentMission = {
+            ...this.snap.agentMissions[existingIdx],
+            status: partial.status ?? this.snap.agentMissions[existingIdx].status,
+            repairPasses: partial.repairPasses ?? this.snap.agentMissions[existingIdx].repairPasses,
+            attackedAssumptions:
+              partial.attackedAssumptions ?? this.snap.agentMissions[existingIdx].attackedAssumptions,
+            updatedAtMs: partial.updatedAtMs ?? Date.now(),
+          };
+          const next = [...this.snap.agentMissions];
+          next[existingIdx] = merged;
+          patch.agentMissions = next;
+        } else if (typeof partial.title === 'string' && typeof partial.ownerKey === 'string') {
+          const filtered = this.snap.agentMissions.filter((x) => x.id !== partial.id);
+          patch.agentMissions = [partial as LiveServerAgentMission, ...filtered].slice(0, 40);
+        }
+      }
     }
 
-    if (raw.type === 'jepa:evolution') {
+    if (raw.type === 'jepa:evolution' || raw.type === 'jepa:telemetry') {
       patch.latestEvolutionEventAtMs = raw.tsMs || Date.now();
     }
 
@@ -563,14 +594,71 @@ class LiveSseClientManager {
         generatedAtMs?: number;
       };
       if (!Array.isArray(data.nodes)) return null;
+      const liveCount =
+        typeof (data as { liveNodeCount?: unknown }).liveNodeCount === 'number'
+          ? (data as { liveNodeCount: number }).liveNodeCount
+          : data.nodes.filter((n) => n.dataSource === 'live').length;
+      const modeledCount =
+        typeof (data as { modeledNodeCount?: unknown }).modeledNodeCount === 'number'
+          ? (data as { modeledNodeCount: number }).modeledNodeCount
+          : Math.max(0, data.nodes.length - liveCount);
       const snapshot: LiveQpuFleetTelemetrySnapshot = {
         nodes: data.nodes,
         topParetoSystemId: data.topParetoSystemId ?? 'google_willow_105q',
         willowActiveCount: data.willowActiveCount ?? 2,
+        liveNodeCount: liveCount,
+        modeledNodeCount: modeledCount,
         generatedAtMs: data.generatedAtMs ?? Date.now(),
       };
       this.update({ qpuFleetTelemetry: snapshot });
       return snapshot;
+    } catch {
+      return null;
+    }
+  }
+
+  async selectNextMissionWithJepa(options?: {
+    autoRun?: boolean;
+    preferredDomain?: WikiDomainId;
+  }): Promise<{
+    selectedDomain: WikiDomainId;
+    reason: string;
+    expectedOodDropPct: number;
+    mpcBestAction: string;
+    mission: LiveServerAgentMission | null;
+  } | null> {
+    if (typeof fetch === 'undefined') return null;
+    try {
+      const headers = await buildApiHeaders();
+      const res = await fetch('/api/agents/missions/select-next', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...headers },
+        body: JSON.stringify({
+          autoRun: options?.autoRun ?? true,
+          preferredDomain: options?.preferredDomain,
+        }),
+      });
+      if (!res.ok) return null;
+      const data = (await res.json()) as {
+        ok?: boolean;
+        selectedDomain?: WikiDomainId;
+        reason?: string;
+        expectedOodDropPct?: number;
+        mpcBestAction?: string;
+        mission?: LiveServerAgentMission | null;
+      };
+      if (!data.ok || !data.selectedDomain) return null;
+      if (data.mission) {
+        const filtered = this.snap.agentMissions.filter((m) => m.id !== data.mission!.id);
+        this.update({ agentMissions: [data.mission, ...filtered].slice(0, 40) });
+      }
+      return {
+        selectedDomain: data.selectedDomain,
+        reason: data.reason ?? 'JEPA MPC selected highest-residual mission.',
+        expectedOodDropPct: Number(data.expectedOodDropPct ?? 25),
+        mpcBestAction: data.mpcBestAction ?? 'MPC Q15 Plan',
+        mission: data.mission ?? null,
+      };
     } catch {
       return null;
     }

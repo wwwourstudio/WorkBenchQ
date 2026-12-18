@@ -23,6 +23,7 @@ import {
   X,
 } from 'lucide-react';
 import { NavTab } from '../types/workbench';
+import { GlobalJepaControlStrip, SidebarJepaMenu } from './GlobalJepaControlStrip';
 
 interface AppSidebarProps {
   activeTab: NavTab;
@@ -34,6 +35,11 @@ interface AppSidebarProps {
   onOpenMeshSync?: () => void;
   onOpenCommandPalette?: () => void;
   onOpenJepaInspector?: () => void;
+  onOpenCommandConsole?: () => void;
+  onOpenHilbertInspector?: () => void;
+  onOpenDossiers?: () => void;
+  hasConnectedQpu?: boolean;
+  onShowToast?: (msg: string) => void;
   wikiPaperCount?: number;
   syncedQpuCount?: number;
   releaseCount?: number;
@@ -102,6 +108,11 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
   onOpenMeshSync,
   onOpenCommandPalette,
   onOpenJepaInspector,
+  onOpenCommandConsole,
+  onOpenHilbertInspector,
+  onOpenDossiers,
+  hasConnectedQpu = false,
+  onShowToast,
   wikiPaperCount,
   syncedQpuCount,
   releaseCount,
@@ -448,12 +459,29 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
           </nav>
         </div>
 
-        {/* Footer account & auth actions */}
-        <div
-          className={`flex flex-col gap-1 border-t border-white/[0.08] pt-2.5 ${
-            expanded ? 'w-full' : 'items-center'
-          }`}
-        >
+        {/* Bottom dock: collapsible chart-icon JEPA menu directly above the Account divider line */}
+        <div className={`mt-auto flex flex-col gap-2 ${expanded ? 'w-full' : 'items-center'}`}>
+          {(onOpenCommandConsole || onOpenHilbertInspector || onOpenJepaInspector) && (
+            <SidebarJepaMenu
+              sidebarExpanded={expanded}
+              onOpenCommandConsole={onOpenCommandConsole ?? onOpenCommandPalette ?? (() => {})}
+              onOpenHilbertInspector={onOpenHilbertInspector ?? onOpenJepaInspector ?? (() => {})}
+              onOpenDossiers={onOpenDossiers}
+              onOpenMeshSync={onOpenMeshSync}
+              onOpenQpuConnect={onOpenQpuConnect}
+              hasConnectedQpu={hasConnectedQpu}
+              connectedQpuCount={syncedQpuCount ?? 0}
+              isSignedIn={isSignedIn}
+              onShowToast={onShowToast}
+            />
+          )}
+
+          {/* Footer account & auth actions */}
+          <div
+            className={`flex flex-col gap-1 border-t border-white/[0.08] pt-2.5 ${
+              expanded ? 'w-full' : 'items-center'
+            }`}
+          >
           {isSignedIn ? (
             <>
               <div className={`relative flex items-center ${expanded ? 'w-full' : 'justify-center'}`}>
@@ -573,6 +601,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
               )}
             </div>
           )}
+          </div>
         </div>
       </aside>
 
@@ -891,6 +920,28 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                       </button>
                     )}
                   </div>
+                  {(onOpenCommandConsole || onOpenHilbertInspector || onOpenJepaInspector) && (
+                    <GlobalJepaControlStrip
+                      className="mt-1.5"
+                      onOpenCommandConsole={() => {
+                        setMoreSheetOpen(false);
+                        (onOpenCommandConsole ?? onOpenCommandPalette)?.();
+                      }}
+                      onOpenHilbertInspector={() => {
+                        setMoreSheetOpen(false);
+                        (onOpenHilbertInspector ?? onOpenJepaInspector)?.();
+                      }}
+                      onOpenDossiers={
+                        onOpenDossiers
+                          ? () => {
+                              setMoreSheetOpen(false);
+                              onOpenDossiers();
+                            }
+                          : undefined
+                      }
+                      onShowToast={onShowToast}
+                    />
+                  )}
                 </section>
               </div>
 

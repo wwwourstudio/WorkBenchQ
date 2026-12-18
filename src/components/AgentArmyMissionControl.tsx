@@ -177,6 +177,27 @@ export const AgentArmyMissionControl: React.FC<AgentArmyMissionControlProps> = (
     }
   };
 
+  const handleJepaSelectNextMission = async () => {
+    if (serverBusyId) return;
+    setServerBusyId('jepa_select');
+    setServerFeedback(null);
+    try {
+      const picked = await liveSseClient.selectNextMissionWithJepa({
+        autoRun: true,
+        preferredDomain: selectedDomain === 'auto' ? undefined : selectedDomain,
+      });
+      if (picked) {
+        setServerFeedback(
+          `JEPA MPC (${picked.mpcBestAction}) chose ${picked.selectedDomain.replace(/_/g, ' ')} · ${picked.reason}`,
+        );
+      } else {
+        setServerFeedback('Unable to run JEPA MPC next-mission selection right now.');
+      }
+    } finally {
+      setServerBusyId(null);
+    }
+  };
+
   const handleAttackAssumptions = async () => {
     if (serverBusyId) return;
     setServerBusyId('attack');
@@ -664,6 +685,14 @@ export const AgentArmyMissionControl: React.FC<AgentArmyMissionControlProps> = (
               <Button
                 size="sm"
                 variant="primary"
+                busy={serverBusyId === 'jepa_select'}
+                icon={<Compass className="h-3.5 w-3.5" />}
+                onClick={() => void handleJepaSelectNextMission()}
+              >
+                JEPA Pick &amp; Run Next
+              </Button>
+              <Button
+                size="sm"
                 busy={serverBusyId === 'new'}
                 icon={<Sparkles className="h-3.5 w-3.5" />}
                 onClick={() => void handleDispatchServerMission()}

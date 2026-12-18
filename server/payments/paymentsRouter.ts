@@ -68,7 +68,7 @@ export function createPaymentsRouter(opts: PaymentsRouterOptions): express.Route
     };
 
   /** Public config for the browser: is checkout on, which card SDK, and the fee table. */
-  router.get('/config', (_req, res) => {
+  router.get('/config', limit, (_req, res) => {
     const cfg = opts.paypal?.config ?? null;
     res.setHeader('Cache-Control', 'no-store');
     res.json({
@@ -234,7 +234,7 @@ export function createPaymentsRouter(opts: PaymentsRouterOptions): express.Route
       res.json({ ok: true, summary: await service.summary() });
     }),
   );
-  router.post('/sweep', async (req, res) => {
+  router.post('/sweep', limit, async (req, res) => {
     const secret = opts.cronSecret ?? '';
     const given = String(req.headers['x-cron-secret'] ?? '');
     if (!secret || !given || !safeEqual(given, secret)) {

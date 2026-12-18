@@ -16,6 +16,7 @@ import express from 'express';
 import fs from 'fs';
 import path from 'path';
 import { ZEPTO_WINDOW, receiptField, type ZeptoEnvelope } from '../src/engine/zeptoWire.ts';
+import { timingSafeEqualStrings } from './security.ts';
 import { NO_PAYMENT } from '../src/engine/paymentsCore.ts';
 import {
   checkKernelProposal,
@@ -229,7 +230,7 @@ export function createKernelsRouter(opts: KernelsRouterOptions): express.Router 
   const router = express.Router();
   router.use(express.json({ limit: '64kb' }));
 
-  router.get('/', async (_req, res) => {
+  router.get('/', limiter, async (_req, res) => {
     const t = now();
     const kernels = (await store.list()).map((k) => toPublicKernel(k, t));
     kernels.sort((a, b) => (b.solvedAtMs ?? b.createdAtMs) - (a.solvedAtMs ?? a.createdAtMs));
@@ -454,7 +455,10 @@ export function createKernelsRouter(opts: KernelsRouterOptions): express.Router 
     const who = await identify(req);
     // The claim secret proves it on this browser; the solving account proves it on any device,
     // so clearing browser storage does not cost a signed-in solver their credit.
-    const bySecret = Boolean(k?.claimSecretHash && secret && sha256(secret) === k.claimSecretHash);
+    const computedHash = secret ? sha256(secret) : '';
+    const bySecret = Boolean(
+      k?.claimSecretHash && timingSafeEqualStrings(computedHash, k.claimSecretHash),
+    );
     const byAccount = Boolean(k?.solverUid && who && who.uid === k.solverUid);
     if (!k || (!bySecret && !byAccount)) {
       res.status(403).json({ error: 'Only the solver can change the credit.' });
